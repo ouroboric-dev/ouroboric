@@ -29,6 +29,7 @@
 # local reviewer gets no reasoning line whatever --reviewer-reasoning says, and the plan says so. Only an
 # opencode role on openrouter/... is paid per token: only then does the config have usd lines and the credentials
 # file need OPENROUTER_API_KEY (claude-code needs CLAUDE_CODE_OAUTH_TOKEN; a local role needs no credential).
+# --design DIR (needed for a new run) is the design input the software graph takes: a company's identity folder.
 # The task is client-gallery-lite (YGG_PROOF_TASK names another, for tests); its suite is the `suite` key of its
 # task.toml.
 # In order, it
@@ -92,7 +93,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 usage() {
-  echo "usage: ygg-proof-run.sh --name NAME [--mode MODE] [--planner|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
+  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
   echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume)" >&2
   echo "                        [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]" >&2
   exit 2
@@ -103,7 +104,7 @@ fail() { echo "proof-run: $*" >&2; exit 2; }
 # umask, as in the smoke scripts: no umask is set for the whole script.
 private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; what it holds stays
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
-models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0
+models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design=""
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
 cont="" gate_in="" reject_in="" reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
@@ -114,7 +115,7 @@ dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/..
 suites="$HOME/ygg-it/hidden-suites" ygg_dir="$HERE/../../yggdrasil"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name | --mode | --planner | --implementer | --reviewer | --models | --reviewer-reasoning | --retro-* | --run-* | --day-* | --build | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
+    --name | --mode | --planner | --implementer | --reviewer | --models | --reviewer-reasoning | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
   esac
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -131,6 +132,7 @@ while [ $# -gt 0 ]; do
     --retro-model) [ $# -ge 2 ] || usage; retro_model="$2"; shift 2 ;;
     --clip) clip=1; shift ;;
     --name) [ $# -ge 2 ] || usage; name="$2"; shift 2 ;;
+    --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
     --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
     --planner) [ $# -ge 2 ] || usage; planner="$2"; shift 2 ;;
     --implementer) [ $# -ge 2 ] || usage; implementer="$2"; shift 2 ;;
@@ -319,6 +321,11 @@ if [ -z "$cont" ]; then
   for f in "$tasks" "$suites"; do
     if inside "$f" "$work"; then fail "$f is inside the project folder $work"; fi
   done
+  # The design input: ygg reads and checks it, from another folder, so it is passed as an absolute path.
+  [ -n "$design" ] || fail "--design is needed: the design input (a company's identity folder), which the software graph takes"
+  design_raw="$design"
+  design="$(cd -P -- "$design" 2>/dev/null && pwd -P)" || fail "no design input folder at $design_raw (--design)"
+  if inside "$design" "$suites" || inside "$suites" "$design"; then fail "the design input $design and the suites folder $suites are inside one another"; fi
 else
   # 2. and 3. for --continue: the proof folder that holds the run, and what its setup recorded. The task, the suites
   # and the config were checked when the run was set up; the config stays as it was.
@@ -421,7 +428,7 @@ q() { printf '%q ' "$@"; }
 qt() { local t; t="$(q "$@")"; printf '%s' "${t% }"; } # q without its last space
 cont_what="" # for --continue: what the continuation does
 if [ -z "$cont" ]; then
-  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --mode "$mode")
+  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode")
 elif [ -n "$gate_in" ]; then
   run_argv=("${ygg_arr[@]}" approve "$cont" "$gate_in" --project "$project")
   [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")

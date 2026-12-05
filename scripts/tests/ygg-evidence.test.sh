@@ -167,6 +167,13 @@ FAKE_ARGS_LOG="$T/args.log" FAKE_RUN_RC=0 run "$S/ygg-smoke-realms.sh" "${rargs[
 check "the graph and the brief are given to the run" grep -q -- "--graph software --brief $T/brief.md" "$T/args.log"
 check "no run argument holds --realm" bash -c "! grep -q -- '--realm' '$T/args.log'"
 check "the files of the run carry the tag" test -f "$R/h15-run.txt" -a -f "$R/h15-report.txt"
+mkdir -p "$T/identity"
+sleep 1
+FAKE_ARGS_LOG="$T/args3.log" FAKE_RUN_RC=0 run "$S/ygg-smoke-realms.sh" "${rargs[@]}" --graph software --brief "$T/brief.md" --design "$T/identity" --tag h15
+check "the design input is given to the run" grep -q -- "--design $T/identity" "$T/args3.log"
+check "without --design the run is given none" bash -c "! grep -q -- '--design' '$T/args.log'"
+run "$S/ygg-smoke-realms.sh" "${rargs[@]}" --design "$T/nope"
+check "a design input that is not a folder is refused" bash -c "[ $rc = 2 ] && grep -q 'design input' '$T/out'"
 run "$S/ygg-smoke-realms.sh" "${rargs[@]}" --brief "$T/nope.md"
 check "a brief that is not there is refused" test "$rc" -eq 2
 sleep 1
