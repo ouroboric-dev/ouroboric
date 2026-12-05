@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the realms smoke run (v0-H13) with real agents, then print the evidence report.
-#   ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--tag TAG]
+#   ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--design DIR] [--tag TAG]
 # The run builds a tiny product from two realm leaves (smoke-lead and smoke-api, in odin/testdata/smoke-realms):
 # real planners write the leaves file and the plan in scratch workspaces in sandboxes, Odin publishes them,
 # creates the leaves from their realms' templates, and a real implementer builds one task in each leaf.
@@ -17,13 +17,14 @@
 # The same script runs the content smoke run (v0-H15) with --graph software --brief BRIEF --tag h15: the real
 # realms, scripted agents, the real check ladder. --graph is the graph pack, a name or a folder (default: the
 # smoke-lead folder of odin/testdata/smoke-realms; a name needs a graphs section in factory.yaml), --brief the
-# brief the run is given, and --tag names the files of the run and its report in DIR (h13 by default).
+# brief the run is given, --design the design input (a company's identity folder) for a graph that declares it needs
+# one, and --tag names the files of the run and its report in DIR (h13 by default).
 # Defaults: DIR=$HOME/ygg-it, FILE=$HOME/.config/ouroboric/factory.env. For tests and other machines: YGG_CMD
 # (how ygg runs), YGG_ODIN (the odin folder), YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind) and
 # YGG_CLI_VERSION (default 0.89.0). The engine environment comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" build=0 clip=() graph="" brief="" tag=h13
+dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" build=0 clip=() graph="" brief="" design="" tag=h13
 while [ $# -gt 0 ]; do
   case "$1" in
     --build) build=1; shift ;;
@@ -32,8 +33,9 @@ while [ $# -gt 0 ]; do
     --clip) clip=(--clip); shift ;;
     --graph) graph="${2:?--graph needs a name or a folder}"; shift 2 ;;
     --brief) brief="${2:?--brief needs a file}"; shift 2 ;;
+    --design) design="${2:?--design needs a folder}"; shift 2 ;;
     --tag) tag="${2:?--tag needs a name}"; shift 2 ;;
-    *) echo "usage: ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--tag TAG]" >&2; exit 2 ;;
+    *) echo "usage: ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--design DIR] [--tag TAG]" >&2; exit 2 ;;
   esac
 done
 odin="${YGG_ODIN:-$HERE/../../yggdrasil/odin}"
@@ -51,6 +53,8 @@ fi
 grep -q '^realms:' "$dir/factory.yaml" || { echo "smoke-realms: $dir/factory.yaml has no realms section: realms.dir says where the leaf realms are" >&2; exit 2; }
 case "$graph" in */*) ;; *) grep -q '^graphs:' "$dir/factory.yaml" || { echo "smoke-realms: $dir/factory.yaml has no graphs section: the run is given a graph by name ($graph), and graphs.dir says where it is" >&2; exit 2; } ;; esac
 [ -z "$brief" ] || [ -f "$brief" ] || { echo "smoke-realms: the brief $brief is missing" >&2; exit 2; }
+[ -z "$design" ] || [ -d "$design" ] || { echo "smoke-realms: the design input $design is not a folder" >&2; exit 2; }
+[ -z "$design" ] || design="$(cd "$design" && pwd)" # ygg may run from the odin folder
 got="$(devcontainer --version 2>/dev/null | head -n 1 || true)"
 [ "$got" = "$want" ] || { echo "smoke-realms: devcontainer CLI is '${got:-missing}', want $want; put the right one first on PATH" >&2; exit 2; }
 [ -d "$bind" ] || { echo "smoke-realms: the bind mount $bind is missing; a WSL restart removes it (see Phase 3 v0-H07)" >&2; exit 2; }
@@ -77,7 +81,7 @@ set +e
   . "$envfile"
   set +a
   if [ "$build" -eq 1 ]; then eval "$ygg sandbox build --config '$dir/factory.yaml' --all"; fi
-  eval "$ygg run --project '$project' --config '$dir/factory.yaml' --graph '$graph' ${brief:+--brief '$brief'}"
+  eval "$ygg run --project '$project' --config '$dir/factory.yaml' --graph '$graph' ${brief:+--brief '$brief'} ${design:+--design '$design'}"
 ) 2>&1 | tee "$out"
 rc="${PIPESTATUS[0]}"
 set -e

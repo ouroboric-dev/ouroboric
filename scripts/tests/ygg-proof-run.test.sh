@@ -126,7 +126,8 @@ export YGG_CMD="$FB/ygg" PATH="$FB:$PATH"
 
 # The stub ygg is YGG_CMD, one executable file, so the guard checks it: the cases that are not about the guard pass
 # --any-ygg (BASE); the guard's own cases use GBASE, without it.
-GBASE=(--folder "$D" --env "$ENVF" --tasks "$TK" --suites "$SU" --yggdrasil "$YG")
+DI="$T/identity"; mkdir -p "$DI"
+GBASE=(--folder "$D" --env "$ENVF" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --design "$DI")
 BASE=("${GBASE[@]}" --any-ygg)
 proof() { "$SCRIPT" "${BASE[@]}" "$@"; }
 made() { find "$D" -maxdepth 1 -name 'proof-*' | head -n 1; }
@@ -137,6 +138,9 @@ check "the example is there" test -f "$S/testdata/proof/factory.proof.example.ya
 
 # --- refusals: exit 2, a reason, no project made
 runq "$SCRIPT" "${BASE[@]}";                          check "no --name is refused" refuses "--name"
+runq "$SCRIPT" --folder "$D" --env "$ENVF" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --any-ygg --name ok
+check "a proof run with no design input is refused" refuses "--design"
+runq proof --name ok --design "$T/nope";             check "a design input that is not a folder is refused" refuses "design input"
 runq proof --name Bad_Name;                           check "a name outside a-z0-9- is refused" refuses "a-z0-9-"
 runq proof --name ok --mode wild;                     check "a bad mode is refused" refuses "--mode"
 runq proof --name ok --planner nonsense;              check "a role without a colon is refused" refuses "--planner"
@@ -412,6 +416,7 @@ check "exit 4: the raw resume command is still there, as a fallback" bash -c 'gr
 runit 0 --mode unattended
 RL="$(grep '^run ' "$T/ygg.calls")"
 check "run gets the task's instruction.md as the brief" bash -c 'grep -q -F -- "--brief $1/tiny-task/instruction.md" <<<"$2"' _ "$TK" "$RL"
+check "run gets the design input, absolute" bash -c 'grep -q -F -- "--design $2" <<<"$1"' _ "$RL" "$(cd -P "$DI" && pwd -P)"
 check "run gets --graph software" bash -c 'grep -q -F -- "--graph software" <<<"$1"' _ "$RL"
 check "run gets the mode asked for" bash -c 'grep -q -F -- "--mode unattended" <<<"$1"' _ "$RL"
 check "run gets the filled config and the project" bash -c 'grep -q -E -- "--config [^ ]*/proof-go-[0-9-]+/factory.yaml" <<<"$1" && grep -q -E -- "--project [^ ]*/project" <<<"$1"' _ "$RL"
