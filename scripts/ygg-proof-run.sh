@@ -7,7 +7,7 @@
 #   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL]
 #                    [--implementer AGENT:MODEL] [--reviewer AGENT:MODEL]
 #                    [--retro-agent AGENT] [--retro-model MODEL]
-#                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--run-turns N] [--run-tokens N] [--run-usd N]
+#                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--run-turns N] [--run-tokens N] [--run-usd N]
 #                    [--day-turns N] [--day-tokens N] [--day-usd N] [--baseline RUN_ID] [--dry-run] [--build]
 #                    [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]
 #   ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] |
@@ -29,6 +29,9 @@
 # local reviewer gets no reasoning line whatever --reviewer-reasoning says, and the plan says so. Only an
 # opencode role on openrouter/... is paid per token: only then does the config have usd lines and the credentials
 # file need OPENROUTER_API_KEY (claude-code needs CLAUDE_CODE_OAUTH_TOKEN; a local role needs no credential).
+# --reviewer-images says the reviewer's model reads images: the role then has `images: true` in factory.yaml (for the
+# screen reviewers of a UI product). Only an opencode reviewer on openrouter/... takes it: claude-code reads images
+# by itself, and a local model's images are not built yet. The dry run prints it. Without the flag the line is left out.
 # --design DIR (needed for a new run) is the design input the software graph takes: a company's identity folder.
 # The task is client-gallery-lite (YGG_PROOF_TASK names another, for tests); its suite is the `suite` key of its
 # task.toml.
@@ -104,7 +107,7 @@ fail() { echo "proof-run: $*" >&2; exit 2; }
 # umask, as in the smoke scripts: no umask is set for the whole script.
 private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; what it holds stays
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
-models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design=""
+models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
 cont="" gate_in="" reject_in="" reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
@@ -115,7 +118,7 @@ dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/..
 suites="$HOME/ygg-it/hidden-suites" ygg_dir="$HERE/../../yggdrasil"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name | --mode | --planner | --implementer | --reviewer | --models | --reviewer-reasoning | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
+    --name | --mode | --planner | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
   esac
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -138,6 +141,7 @@ while [ $# -gt 0 ]; do
     --implementer) [ $# -ge 2 ] || usage; implementer="$2"; shift 2 ;;
     --reviewer) [ $# -ge 2 ] || usage; reviewer="$2"; shift 2 ;;
     --models) [ $# -ge 2 ] || usage; models="$2"; shift 2 ;;
+    --reviewer-images) reviewer_images=1; shift ;;
     --reviewer-reasoning) [ $# -ge 2 ] || usage; reviewer_reasoning="$2"; shift 2 ;;
     --run-turns) [ $# -ge 2 ] || usage; run_turns="$2"; shift 2 ;;
     --run-tokens) [ $# -ge 2 ] || usage; run_tokens="$2"; shift 2 ;;
@@ -250,6 +254,10 @@ roles_ok() { # sets paid, need_claude, need_router and need_local
   # A local reviewer sets no reasoning (ygg refuses it): --reviewer-reasoning does not apply to it.
   reviewer_is_local=0
   [[ ${reviewer#*:} != local/* ]] || reviewer_is_local=1
+  if [ "$reviewer_images" -eq 1 ]; then
+    [ "${reviewer%%:*}" = opencode ] || fail "--reviewer-images goes with an opencode reviewer; a claude-code reviewer reads images by itself"
+    [ "$reviewer_is_local" -eq 0 ] || fail "--reviewer-images does not go with a local reviewer: images for local models are not built yet"
+  fi
 }
 [ -n "$cont" ] || roles_ok
 if [ -z "$cont" ]; then
@@ -338,6 +346,9 @@ else
   meta() { sed -n "s/^$1 //p" "$work/proof.meta" | head -n 1; } # a key's value; each is checked below as a flag is
   name="$(meta name)" mode="$(meta mode)" planner="$(meta planner)" implementer="$(meta implementer)" reviewer="$(meta reviewer)"
   reviewer_reasoning="$(meta reviewer_reasoning)"
+  # A folder from before --reviewer-images has no such line: no images.
+  reviewer_images="$(meta reviewer_images)"
+  case "$reviewer_images" in 1) ;; *) reviewer_images=0 ;; esac
   retro="$(meta retrospective)" retro_agent="" retro_model=""
   if [ -n "$retro" ]; then retro_agent="${retro%%:*}" retro_model="${retro#*:}"; fi
   task="$(meta task)" suite="$(meta suite)" have="$(meta brief)"
@@ -396,6 +407,7 @@ if [ -z "$cont" ]; then
   fill IMPLEMENTER_AGENT "${implementer%%:*}"; fill IMPLEMENTER_MODEL "${implementer#*:}"
   fill REVIEWER_AGENT "${reviewer%%:*}"; fill REVIEWER_MODEL "${reviewer#*:}"
   if [ "$reviewer_is_local" -eq 1 ]; then fill REVIEWER_REASONING ""; else fill REVIEWER_REASONING ", reasoning: $reviewer_reasoning"; fi
+  if [ "$reviewer_images" -eq 1 ]; then fill REVIEWER_IMAGES ", images: true"; else fill REVIEWER_IMAGES ""; fi
   fill RETRO_AGENT "$retro_agent"; fill RETRO_MODEL "$retro_model"
   fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
   fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
@@ -412,8 +424,8 @@ if [ -z "$cont" ]; then
   [ "$paid" -eq 1 ] || echo "proof-run: no role is paid per token, so the config has no usd line"
   # What --continue needs to know about this proof run, one "key value" a line; every value was checked above.
   private "$work/proof.meta"
-  printf 'name %s\nmode %s\nplanner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
-    "$name" "$mode" "$planner" "$implementer" "$reviewer" "$reviewer_reasoning" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
+  printf 'name %s\nmode %s\nplanner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nreviewer_images %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
+    "$name" "$mode" "$planner" "$implementer" "$reviewer" "$reviewer_reasoning" "$reviewer_images" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
 else
   project="$work/project"
   echo "proof-run: continuing run $cont of the proof run $name in $work"
@@ -450,6 +462,7 @@ reasoning_note="" # for an old folder, why the reasoning is unset
 [ "$reviewer_reasoning" != unset ] || reasoning_note=": a folder from before --reviewer-reasoning"
 reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
 [ "$reviewer_is_local" -eq 0 ] || reasoning_desc="no reasoning: a local model sets none"
+[ "$reviewer_images" -eq 0 ] || reasoning_desc+=", reads images"
 echo "proof-run: the plan: mode $mode; planner $planner, implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
 echo "proof-run: the caps in $work/factory.yaml:"
 { grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'

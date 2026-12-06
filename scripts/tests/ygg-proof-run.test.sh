@@ -262,6 +262,24 @@ done
 runq proof --name ok --reviewer-reasoning extreme;    check "a reasoning outside low, medium, high and off is refused" refuses "--reviewer-reasoning"
 runq proof --name ok --reviewer-reasoning 'low }';    check "a reasoning with YAML characters is refused" refuses "--reviewer-reasoning"
 
+# --- reviewer-screenshots RS-T16: --reviewer-images writes the reviewer's images line
+rm -rf "$D"/proof-*
+run proof --name noimg --dry-run
+check "no images line unless the operator says the reviewer reads images" bash -c '! grep -q "^  reviewer:.*images" "$1"' _ "$(made)/factory.yaml"
+check "the plan says nothing of images by default" hasnt "reads images"
+rm -rf "$D"/proof-*
+run proof --name img --dry-run --reviewer-images
+P="$(made)"
+check "--reviewer-images: exit 0" test "$rc" -eq 0
+check "the config has images: true on the opencode reviewer" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium, images: true }' "$P/factory.yaml"
+check "the dry run prints that the reviewer reads images" has "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium, reads images)"
+check "proof.meta keeps reviewer_images" grep -q '^reviewer_images 1$' "$P/proof.meta"
+check "the config has no place left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$P/factory.yaml"
+runq proof --name img --dry-run --reviewer-images "${AC[@]}"
+check "--reviewer-images with a claude-code reviewer is refused" refuses "--reviewer-images"
+runq proof --name img --dry-run --env "$T/env-claude" --models "$T/models.yaml" --reviewer-images --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b
+check "--reviewer-images with a local reviewer is refused" refuses "--reviewer-images"
+
 # --- local-models LM-T13: opencode:local/<name> with --models FILE
 printf 'models: []\n' >"$T/models.yaml"; : >"$T/env-none"
 LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b)
