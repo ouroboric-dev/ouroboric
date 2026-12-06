@@ -220,6 +220,9 @@ check "the umbrella.yaml sets root: true" grep -q '^root: true$' "$P/project/umb
 check "the project folder is DIR/proof-<name>-<time>/project" bash -c '[[ $1 =~ /proof-first-[0-9]{8}-[0-9]{6}$ ]]' _ "$P"
 check "the config has the default mode" grep -q '^mode: key-points$' "$FY"
 check "the config has the planner" grep -q 'planner: { agent: claude-code, model: sonnet }' "$FY"
+check "the config has the designer, the planner's model, reasoning low" grep -q -x '  designer: { agent: claude-code, model: sonnet, reasoning: low }' "$FY"
+check "the plan names the designer" has "designer claude-code:sonnet"
+check "proof.meta keeps the designer" grep -q '^designer claude-code:sonnet$' "$P/proof.meta"
 check "the config has the reviewer" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$FY"
 check "the config has the run caps with usd" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$FY"
 check "the config has the day caps with usd" grep -q 'per_day: { tokens: 24000000, turns: 2000, usd: 10 }' "$FY"
@@ -246,6 +249,19 @@ rm -rf "$D"/proof-* "$T/ygg.calls"
 run proof --name reason --dry-run
 P="$(made)"; FY="$P/factory.yaml"
 check "the reviewer role asks for reasoning medium by default" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$FY"
+rm -rf "$D"/proof-*
+run proof --name desfollow --dry-run --planner claude-code:opus
+check "the designer follows the planner's model" grep -q -x '  designer: { agent: claude-code, model: opus, reasoning: low }' "$(made)/factory.yaml"
+rm -rf "$D"/proof-*
+run proof --name desown --dry-run --designer claude-code:haiku
+check "--designer sets the designer's model" grep -q -x '  designer: { agent: claude-code, model: haiku, reasoning: low }' "$(made)/factory.yaml"
+check "--designer leaves the planner alone" grep -q 'planner: { agent: claude-code, model: sonnet }' "$(made)/factory.yaml"
+rm -rf "$D"/proof-*
+runq proof --name desbad --dry-run --designer nonsense
+check "a designer without a colon is refused" refuses "--designer"
+rm -rf "$D"/proof-*
+run proof --name reason --dry-run
+P="$(made)"; FY="$P/factory.yaml"
 check "the planner and the implementer have no reasoning" bash -c '! grep -E "^  (planner|implementer):" "$1" | grep -q reasoning' _ "$FY"
 check "the plan says reviewer AGENT:MODEL (reasoning medium)" has "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium)"
 check "the config with reasoning passes ygg doctor" grep -q -- "^doctor --project .*/project --config $FY\$" "$T/ygg.calls"
@@ -290,7 +306,7 @@ check "the config has the local reviewer, with no reasoning" grep -q -x '  revie
 check "the config has models.file" grep -q -x "  file: $T/models.yaml" "$P/factory.yaml"
 check "the models section is the file's last" bash -c 'tail -n 2 "$1" | head -n 1 | grep -q -x "models:"' _ "$P/factory.yaml"
 check "no usd line when the other roles are claude-code" bash -c '! grep -q "usd:" "$1"' _ "$P/factory.yaml"
-check "no reasoning in the roles" bash -c '! grep -q "^  [a-z]*: {.*reasoning" "$1"' _ "$P/factory.yaml"
+check "no reasoning in the roles but the designer's" bash -c '! grep -E -q "^  (planner|implementer|reviewer|retrospective): {.*reasoning" "$1"' _ "$P/factory.yaml"
 check "it does not ask for OPENROUTER_API_KEY" hasnt OPENROUTER_API_KEY
 check "it says the reasoning is left out" has "the reviewer is a local model, so its reasoning is left out"
 check "the plan says no reasoning" has "reviewer opencode:local/qwen3.8-27b (no reasoning: a local model sets none)"
@@ -309,7 +325,7 @@ rm -rf "$D"/proof-*
 check "a relative --models path is made absolute" grep -q -x "  file: $T/models.yaml" "$(made)/factory.yaml"
 rm -rf "$D"/proof-*
 run proof --name localmix --dry-run --env "$T/env-claude" --models "$T/models.yaml" --reviewer-reasoning high --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b
-check "a local reviewer ignores --reviewer-reasoning" bash -c '! grep -q "^  [a-z]*: {.*reasoning" "$1"' _ "$(made)/factory.yaml"
+check "a local reviewer ignores --reviewer-reasoning" bash -c '! grep -E -q "^  (planner|implementer|reviewer|retrospective): {.*reasoning" "$1"' _ "$(made)/factory.yaml"
 rm -rf "$D"/proof-*
 run proof --name localpaid --dry-run --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
 check "a role on OpenRouter beside local ones: exit 0" test "$rc" -eq 0

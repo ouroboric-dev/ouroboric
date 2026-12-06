@@ -85,6 +85,7 @@ gates:
   ui: auto
 roles:
   planner: $role
+  designer: $role
   implementer: $role
   reviewer: $role
   retrospective: $role
