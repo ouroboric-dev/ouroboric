@@ -1,0 +1,194 @@
+# The scripted agents' answers for the capture smoke (ygg-smoke-captures.sh, change reviewer-screenshots, RS-T13): the
+# software graph builds the web leaf of a made-up Example Studio, with one task that builds one screen, status, with
+# one failure state, unavailable: the page that the studio's health check does not answer. The capture rung
+# photographs two views (the screen, and the screen with the state), each built and as its prototype, in light and
+# dark at three widths: 2 x 2 x 3 x 2 = 24 pictures. The reviewers answer no finding.
+# `images: true` is the scripted adapter's word that its sessions read images (gungnir.ImageReader): it is what lets
+# Odin deliver the pictures to the reviewers, and the transcript of such a session lists them. The documents are the
+# sessions' answers, each a contract's JSON, in the flow style and at the length they have.
+# yamllint disable rule:braces rule:line-length
+images: true
+steps:
+  design:
+    - result:
+        status: ok
+        summary: wrote the design
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status",
+           "summary": "Example Studio says on the web whether it takes bookings.",
+           "goals": "A visitor sees whether the studio takes bookings.", "non_goals": "No login, no API of its own.",
+           "success_criteria": "The status page says one thing, and says that the status cannot be read when the health check does not answer.",
+           "context": "Example Studio is a made-up photography studio.",
+           "product_at_user_level": "A visitor opens a page and reads whether the studio takes bookings.",
+           "decisions": [], "open_questions": []}
+  spec:
+    - result:
+        status: ok
+        summary: wrote the spec and named the leaf
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "summary": "A web app with a status page.",
+           "architecture": "repos/web only; it reads the health path of its contract.",
+           "interfaces": "GET /healthz, as the template's contract has it: 200 when the server is up, 503 when it is not.", "data_model": "None.",
+           "acceptance_criteria": "/status says whether the studio takes bookings. When GET /healthz answers 503, it says that the status cannot be read now.",
+           "security": "The page reads nothing private.", "testing": "A unit test of the view in each of its states.",
+           "decisions": [], "deviations": [],
+           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio."}}}}
+  conformance:
+    - result: { status: ok, summary: the spec stays inside the design, usage: { in: 500, out: 50, turns: 1 }, output: '{"deviation": false}' }
+  ui-design:
+    - result:
+        status: ok
+        summary: designed the status screen and its failure state
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "summary": "A visitor reads whether Example Studio takes bookings.",
+           "screens": [{"id": "status", "name": "Studio status", "address": "/status", "purpose": "Says whether Example Studio takes bookings.",
+             "layout": "A heading above one card.", "sections": [{"name": "Status", "content": "One sentence: checking, open or unavailable."}],
+             "base_components": ["message"], "product_components": ["status-card"],
+             "prototype": "<main><h1>Studio status</h1><div data-component=\"status-card\"><p data-part=\"text\">Example Studio takes bookings</p></div></main>",
+             "states": [{"id": "unavailable", "name": "Status cannot be read",
+               "requirement": "When the studio's health check does not answer, the page says that the status cannot be read now.",
+               "prototype": "<main><h1>Studio status</h1><div data-component=\"status-card\"><p data-part=\"text\">The status cannot be read now</p></div></main>"}]}],
+           "flows": [],
+           "components": [{"name": "status-card", "purpose": "Says one thing about the studio.", "parts": [
+             {"part": "root", "state": "base", "tokens": [{"property": "gap", "tokens": ["--space-2"]}], "layout": [{"property": "display", "value": "grid"}]},
+             {"part": "text", "state": "base", "tokens": [{"property": "padding", "tokens": ["--space-1"]}], "layout": []}]}]}
+  plan:
+    - result:
+        status: ok
+        summary: wrote the plan
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "goal": "The web app says whether Example Studio takes bookings.",
+           "decisions": [], "risks": [],
+           "tasks": [
+            {"id": "status-T001", "title": "The status page", "criteria": ["/status says whether the studio takes bookings.", "When GET /healthz answers 503 the page says that the status cannot be read now.", "The page uses the component status-card."],
+             "named_test": "src/screens/status/view.test.tsx", "layer": "repos/web", "size": "S", "depends_on": [],
+             "text": "Build the screen status at /status, with the component status-card of the UI design, and its state unavailable for the answer 503 of GET /healthz.",
+             "contract": "openapi: 3.1.0\ninfo: { title: API, version: 0.1.0 }\npaths:\n  /healthz:\n    get:\n      operationId: getHealth\n      responses:\n        \"200\":\n          description: The server is up.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [ok] } } }\n              example: { status: ok }\n        \"503\":\n          description: The server is up but its database does not answer.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [database unavailable] } } }\n              example: { status: database unavailable }\n",
+             "screens": [{"screen": "status"}, {"screen": "status", "state": "unavailable", "answer": {"method": "GET", "path": "/healthz", "status": 503}}]}]}
+  reuse-review:
+    - result: { status: ok, summary: nothing to remove, usage: { in: 500, out: 50, turns: 1 }, output: '{"verdict": "Nothing to remove.", "items": []}' }
+  status-t001-implement:
+    - actions:
+        - write:
+            path: src/components/status-card.tsx
+            content: |
+              /** The product's own card: one thing the studio says (the UI design's recipe status-card). */
+              export function StatusCard({ text }: { text: string }) {
+                return (
+                  <div data-component="status-card" className="grid gap-s2">
+                    <p data-part="text" className="p-s1">
+                      {text}
+                    </p>
+                  </div>
+                );
+              }
+        - write:
+            path: src/screens/status/view.test.tsx
+            content: |
+              import { render, screen } from "@testing-library/react";
+              import { describe, expect, it } from "vitest";
+              import { StatusView } from "./view";
+
+              describe("StatusView", () => {
+                it("says that the studio takes bookings", () => {
+                  render(<StatusView screen={{ state: "open" }} />);
+                  expect(screen.getByText("Example Studio takes bookings")).toBeInTheDocument();
+                });
+
+                it("says that the status cannot be read when the health check does not answer", () => {
+                  render(<StatusView screen={{ state: "unavailable" }} />);
+                  expect(screen.getByText("The status cannot be read now")).toBeInTheDocument();
+                });
+              });
+        - write:
+            path: src/screens/status/screen.ts
+            content: |
+              /** The status screen, in UI terms. */
+              export type StatusScreen = { state: "checking" } | { state: "open" } | { state: "unavailable" };
+        - write:
+            path: src/screens/status/hook.ts
+            content: |
+              import { useQuery } from "@tanstack/react-query";
+              import { api } from "@/lib/api";
+              import type { StatusScreen } from "./screen";
+
+              async function readOpen(): Promise<boolean> {
+                const { data } = await api.GET("/healthz");
+                return data !== undefined;
+              }
+
+              export function useStatus(): StatusScreen {
+                const open = useQuery({ queryKey: ["status"], queryFn: readOpen, retry: false });
+                if (open.isPending) return { state: "checking" };
+                return open.data ? { state: "open" } : { state: "unavailable" };
+              }
+        - write:
+            path: src/screens/status/view.tsx
+            content: |
+              import { StatusCard } from "@/components/status-card";
+              import type { StatusScreen } from "./screen";
+
+              const words = {
+                checking: "Example Studio is being asked",
+                open: "Example Studio takes bookings",
+                unavailable: "The status cannot be read now",
+              } as const;
+
+              export function StatusView({ screen }: { screen: StatusScreen }) {
+                return (
+                  <main className="mx-auto max-w-3xl p-s5">
+                    <h1>Studio status</h1>
+                    <StatusCard text={words[screen.state]} />
+                  </main>
+                );
+              }
+        - write:
+            path: src/routes/status.tsx
+            content: |
+              import { useStatus } from "@/screens/status/hook";
+              import { StatusView } from "@/screens/status/view";
+
+              export function Status() {
+                return <StatusView screen={useStatus()} />;
+              }
+        - write:
+            path: src/router.tsx
+            content: |
+              import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+              import { Home } from "@/routes";
+              import { Status } from "@/routes/status";
+              import { Styleguide } from "@/routes/styleguide";
+
+              const root = createRootRoute({ component: () => <Outlet /> });
+              const index = createRoute({ getParentRoute: () => root, path: "/", component: Home });
+              const status = createRoute({ getParentRoute: () => root, path: "/status", component: Status });
+              // Every component in every state. No page of the product links to it.
+              const styleguide = createRoute({ getParentRoute: () => root, path: "/styleguide", component: Styleguide });
+
+              /** The routes of the app. A page is a route here and a file under src/routes that joins a screen's hook and view. */
+              export const router = createRouter({ routeTree: root.addChildren([index, status, styleguide]) });
+
+              declare module "@tanstack/react-router" {
+                interface Register {
+                  router: typeof router;
+                }
+              }
+      result: { status: ok, summary: built the status page, usage: { in: 2000, out: 200, turns: 4 }, output: '{"summary": "done"}' }
+  status-t001-implement-spec-compliance:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t001-implement-simplicity:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t001-implement-quality:
+    - result: { status: ok, output: '{"findings": []}' }
+  retro:
+    - result:
+        status: ok
+        summary: looked back at the run
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"went_well": [{"category": "automated-checks", "severity": "low", "text": "The capture rung photographed the screen and its failure state.", "block": "implement", "evidence": ["task:status-T001"]}],
+           "went_wrong": [], "suggestions": []}
