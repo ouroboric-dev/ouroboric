@@ -169,8 +169,9 @@ check "both runs are of the software graph" [ "$(grep -c -F -- "--graph software
 W="$(dirname "$P")"
 check "the report is kept" grep -q '^PASS  ' "$W/report.txt"
 for n in first second; do
-  check "$n run: every role is scripted" [ "$(grep -c 'agent: scripted, model: none, script: ' "$W/$n.factory.yaml")" -eq 4 ]
+  check "$n run: every role is scripted" [ "$(grep -c 'agent: scripted, model: none, script: ' "$W/$n.factory.yaml")" -eq 5 ]
   check "$n run: no other agent" bash -c '! grep -E "agent: (claude-code|opencode)" "$1"' _ "$W/$n.factory.yaml"
+  check "$n run: the designer role is there" grep -q "^  designer: " "$W/$n.factory.yaml"
   check "$n run: the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/$n.factory.yaml"
   check "$n run: realms and graphs of the umbrella" grep -q -F "dir: $U/voluspa" "$W/$n.factory.yaml"
 done

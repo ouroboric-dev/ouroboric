@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Set up a proof run (v0-T290): the `software` graph on the real client-gallery-lite, with the realms, the roles the
-# operator names (planner, implementer, reviewer, retrospective) and caps the operator sets. Every proof run is set up
+# operator names (planner, designer, implementer, reviewer, retrospective) and caps the operator sets. Every proof run is set up
 # the same way, so that `ygg metrics --compare` compares two factories and not two setups. IT WILL COST MONEY (without
 # --dry-run): the script makes the project and the config, runs the factory (the run grades itself, and its retro
 # follows) and prints the evidence.
-#   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL]
+#   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL] [--designer AGENT:MODEL]
 #                    [--implementer AGENT:MODEL] [--reviewer AGENT:MODEL]
 #                    [--retro-agent AGENT] [--retro-model MODEL]
 #                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--run-turns N] [--run-tokens N] [--run-usd N]
@@ -96,7 +96,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 usage() {
-  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
+  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
   echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume)" >&2
   echo "                        [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]" >&2
   exit 2
@@ -111,14 +111,14 @@ models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_y
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
 cont="" gate_in="" reject_in="" reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
-planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
+designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
 dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir"
 suites="$HOME/ygg-it/hidden-suites" ygg_dir="$HERE/../../yggdrasil"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name | --mode | --planner | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
+    --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
   esac
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -138,6 +138,7 @@ while [ $# -gt 0 ]; do
     --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
     --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
     --planner) [ $# -ge 2 ] || usage; planner="$2"; shift 2 ;;
+    --designer) [ $# -ge 2 ] || usage; designer="$2"; shift 2 ;;
     --implementer) [ $# -ge 2 ] || usage; implementer="$2"; shift 2 ;;
     --reviewer) [ $# -ge 2 ] || usage; reviewer="$2"; shift 2 ;;
     --models) [ $# -ge 2 ] || usage; models="$2"; shift 2 ;;
@@ -233,7 +234,8 @@ role_ok() { # FLAG VALUE: sets agent_of and model_of
   esac
 }
 roles_ok() { # sets paid, need_claude, need_router and need_local
-  role_ok --planner "$planner"; role_ok --implementer "$implementer"; role_ok --reviewer "$reviewer"
+  [ -n "$designer" ] || designer="$planner" # the designer (per-screen UI design) is the planner's model unless --designer says another
+  role_ok --planner "$planner"; role_ok --designer "$designer"; role_ok --implementer "$implementer"; role_ok --reviewer "$reviewer"
   # A proof folder from before the retrospective role has none: retro stays empty and the role is left out.
   retro=""
   if [ -n "$retro_agent$retro_model" ]; then
@@ -243,7 +245,7 @@ roles_ok() { # sets paid, need_claude, need_router and need_local
   fi
   paid=0 need_claude=0 need_router=0 need_local=0
   local_models=""
-  for r in "$planner" "$implementer" "$reviewer" ${retro:+"$retro"}; do
+  for r in "$planner" "$designer" "$implementer" "$reviewer" ${retro:+"$retro"}; do
     case "${r%%:*}" in
       claude-code) need_claude=1 ;;
       opencode) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else need_router=1; paid=1; fi ;;
@@ -344,7 +346,7 @@ else
   [[ ${work##*/} =~ ^proof-[a-z0-9-]+-[0-9]{8}-[0-9]{6}$ ]] || fail "$work is not a proof folder (proof-NAME-TIME)"
   [ -f "$work/factory.yaml" ] && [ -f "$work/proof.meta" ] || fail "$work has no factory.yaml or proof.meta: this script did not set it up"
   meta() { sed -n "s/^$1 //p" "$work/proof.meta" | head -n 1; } # a key's value; each is checked below as a flag is
-  name="$(meta name)" mode="$(meta mode)" planner="$(meta planner)" implementer="$(meta implementer)" reviewer="$(meta reviewer)"
+  name="$(meta name)" mode="$(meta mode)" planner="$(meta planner)" designer="$(meta designer)" implementer="$(meta implementer)" reviewer="$(meta reviewer)"
   reviewer_reasoning="$(meta reviewer_reasoning)"
   # A folder from before --reviewer-images has no such line: no images.
   reviewer_images="$(meta reviewer_images)"
@@ -404,6 +406,8 @@ if [ -z "$cont" ]; then
   fill() { text="${text//@$1@/$2}"; }
   fill MODE "$mode"
   fill PLANNER_AGENT "${planner%%:*}"; fill PLANNER_MODEL "${planner#*:}"
+  fill DESIGNER_AGENT "${designer%%:*}"; fill DESIGNER_MODEL "${designer#*:}"
+  if [[ ${designer#*:} == local/* ]]; then fill DESIGNER_REASONING ""; else fill DESIGNER_REASONING ", reasoning: low"; fi
   fill IMPLEMENTER_AGENT "${implementer%%:*}"; fill IMPLEMENTER_MODEL "${implementer#*:}"
   fill REVIEWER_AGENT "${reviewer%%:*}"; fill REVIEWER_MODEL "${reviewer#*:}"
   if [ "$reviewer_is_local" -eq 1 ]; then fill REVIEWER_REASONING ""; else fill REVIEWER_REASONING ", reasoning: $reviewer_reasoning"; fi
@@ -424,8 +428,8 @@ if [ -z "$cont" ]; then
   [ "$paid" -eq 1 ] || echo "proof-run: no role is paid per token, so the config has no usd line"
   # What --continue needs to know about this proof run, one "key value" a line; every value was checked above.
   private "$work/proof.meta"
-  printf 'name %s\nmode %s\nplanner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nreviewer_images %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
-    "$name" "$mode" "$planner" "$implementer" "$reviewer" "$reviewer_reasoning" "$reviewer_images" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
+  printf 'name %s\nmode %s\nplanner %s\ndesigner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nreviewer_images %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
+    "$name" "$mode" "$planner" "$designer" "$implementer" "$reviewer" "$reviewer_reasoning" "$reviewer_images" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
 else
   project="$work/project"
   echo "proof-run: continuing run $cont of the proof run $name in $work"
@@ -463,7 +467,7 @@ reasoning_note="" # for an old folder, why the reasoning is unset
 reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
 [ "$reviewer_is_local" -eq 0 ] || reasoning_desc="no reasoning: a local model sets none"
 [ "$reviewer_images" -eq 0 ] || reasoning_desc+=", reads images"
-echo "proof-run: the plan: mode $mode; planner $planner, implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
+echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
 echo "proof-run: the caps in $work/factory.yaml:"
 { grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'
 [ -z "$cont_what" ] || echo "proof-run: the continuation: $cont_what"
@@ -595,7 +599,7 @@ step() { # TITLE CMD...: a heading, then the command's output; its exit code is 
 }
 evidence_part() {
   echo "# proof run $name: run $id, exit code $rc${cont_what:+ (continued: $cont_what)}"
-  echo "mode $mode; planner $planner, implementer $implementer, reviewer $reviewer ($reasoning_desc); brief SHA-256 $have"
+  echo "mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc); brief SHA-256 $have"
   echo
   case "$rc" in
     0 | 3 | 4 | 5) ;;
