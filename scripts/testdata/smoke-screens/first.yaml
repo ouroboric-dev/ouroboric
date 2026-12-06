@@ -1,0 +1,321 @@
+# The scripted agents' answers for the first run of the screen smoke (ygg-smoke-screens.sh, change screen-model,
+# SM-T09): the software graph builds the web leaf of a made-up Example Studio. The first task writes a screen in
+# the screen model's three parts. The second task's first attempt writes a view that calls fetch, which the rung
+# boundaries refuses, and its second attempt moves the call into a hook. ygg-smoke-screens.sh expects the fetch on
+# line 7 of src/screens/visit/view.tsx; its test holds this file to that.
+# The documents are the sessions' answers, each a contract's JSON, in the flow style and at the length they have.
+# yamllint disable rule:braces rule:line-length
+steps:
+  design:
+    - result:
+        status: ok
+        summary: wrote the design
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status",
+           "summary": "Example Studio says on the web whether it takes bookings and visits.",
+           "goals": "A visitor sees whether the studio takes bookings.", "non_goals": "No login, no API of its own.",
+           "success_criteria": "The status page and the visit page each say one thing.",
+           "context": "Example Studio is a made-up photography studio.",
+           "product_at_user_level": "A visitor opens a page and reads whether the studio takes bookings.",
+           "decisions": [], "open_questions": []}
+  spec:
+    - result:
+        status: ok
+        summary: wrote the spec and named the leaf
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "summary": "A web app with a status page and a visit page.",
+           "architecture": "repos/web only; it reads the health path of its contract.",
+           "interfaces": "GET /healthz, as the template's contract has it.", "data_model": "None.",
+           "acceptance_criteria": "/status and /visit each say whether the studio takes bookings.",
+           "security": "The pages read nothing private.", "testing": "A unit test of each view.",
+           "decisions": [], "deviations": [],
+           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio."}}}}
+  conformance:
+    - result: { status: ok, summary: the spec stays inside the design, usage: { in: 500, out: 50, turns: 1 }, output: '{"deviation": false}' }
+  ui-design:
+    - result:
+        status: ok
+        summary: designed the status screen
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "summary": "A visitor reads whether Example Studio takes bookings.",
+           "screens": [{"id": "status", "name": "Studio status", "purpose": "Says whether Example Studio takes bookings.",
+             "layout": "A heading above one card.", "sections": [{"name": "Status", "content": "One sentence: checking, open or closed."}],
+             "base_components": ["message"], "product_components": ["status-card"],
+             "prototype": "<main><h1>Studio status</h1><div data-component=\"status-card\"><p data-part=\"text\">Example Studio takes bookings</p></div></main>"}],
+           "flows": [],
+           "components": [{"name": "status-card", "purpose": "Says one thing about the studio.", "parts": [
+             {"part": "root", "state": "base", "tokens": [{"property": "gap", "tokens": ["--space-2"]}], "layout": [{"property": "display", "value": "grid"}]},
+             {"part": "text", "state": "base", "tokens": [{"property": "padding", "tokens": ["--space-1"]}], "layout": []}]}]}
+  plan:
+    - result:
+        status: ok
+        summary: wrote the plan
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio status", "slug": "status", "goal": "The web app says whether Example Studio takes bookings.",
+           "decisions": [], "risks": [],
+           "tasks": [
+            {"id": "status-T001", "title": "The status page", "criteria": ["/status says whether the studio takes bookings.", "The page uses the component status-card."],
+             "named_test": "src/screens/status/view.test.tsx", "layer": "repos/web", "size": "S", "depends_on": [],
+             "text": "Build the screen status at /status, with the component status-card of the UI design."},
+            {"id": "status-T002", "title": "The visit page", "criteria": ["/visit says whether a visit can be booked.", "The view does not call the API."],
+             "named_test": "src/screens/visit/view.test.tsx", "layer": "repos/web", "size": "S", "depends_on": ["status-T001"],
+             "text": "Build the screen visit at /visit, with the leaf's component status-card."}]}
+  reuse-review:
+    - result: { status: ok, summary: nothing to remove, usage: { in: 500, out: 50, turns: 1 }, output: '{"verdict": "Nothing to remove.", "items": []}' }
+  status-t001-implement:
+    - actions:
+        - write:
+            path: src/components/status-card.tsx
+            content: |
+              /** The product's own card: one thing the studio says (the UI design's recipe status-card). */
+              export function StatusCard({ text }: { text: string }) {
+                return (
+                  <div data-component="status-card" className="grid gap-s2">
+                    <p data-part="text" className="p-s1">
+                      {text}
+                    </p>
+                  </div>
+                );
+              }
+        - write:
+            path: src/screens/status/view.test.tsx
+            content: |
+              import { render, screen } from "@testing-library/react";
+              import { describe, expect, it } from "vitest";
+              import { StatusView } from "./view";
+
+              describe("StatusView", () => {
+                it("says that the studio takes bookings", () => {
+                  render(<StatusView screen={{ state: "open" }} />);
+                  expect(screen.getByText("Example Studio takes bookings")).toBeInTheDocument();
+                });
+              });
+        - write:
+            path: src/screens/status/screen.ts
+            content: |
+              /** The status screen, in UI terms. */
+              export type StatusScreen = { state: "checking" } | { state: "open" } | { state: "closed" };
+        - write:
+            path: src/screens/status/hook.ts
+            content: |
+              import { useQuery } from "@tanstack/react-query";
+              import { api } from "@/lib/api";
+              import type { StatusScreen } from "./screen";
+
+              async function readOpen(): Promise<boolean> {
+                const { data } = await api.GET("/healthz");
+                return data !== undefined;
+              }
+
+              export function useStatus(): StatusScreen {
+                const open = useQuery({ queryKey: ["status"], queryFn: readOpen });
+                if (open.isPending) return { state: "checking" };
+                return open.data ? { state: "open" } : { state: "closed" };
+              }
+        - write:
+            path: src/screens/status/view.tsx
+            content: |
+              import { StatusCard } from "@/components/status-card";
+              import type { StatusScreen } from "./screen";
+
+              const words = {
+                checking: "Example Studio is being asked",
+                open: "Example Studio takes bookings",
+                closed: "Example Studio takes no bookings now",
+              } as const;
+
+              export function StatusView({ screen }: { screen: StatusScreen }) {
+                return (
+                  <main className="mx-auto max-w-3xl p-s5">
+                    <h1>Studio status</h1>
+                    <StatusCard text={words[screen.state]} />
+                  </main>
+                );
+              }
+        - write:
+            path: src/routes/status.tsx
+            content: |
+              import { useStatus } from "@/screens/status/hook";
+              import { StatusView } from "@/screens/status/view";
+
+              export function Status() {
+                return <StatusView screen={useStatus()} />;
+              }
+        - write:
+            path: src/router.tsx
+            content: |
+              import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+              import { Home } from "@/routes";
+              import { Status } from "@/routes/status";
+              import { Styleguide } from "@/routes/styleguide";
+
+              const root = createRootRoute({ component: () => <Outlet /> });
+              const index = createRoute({ getParentRoute: () => root, path: "/", component: Home });
+              const status = createRoute({ getParentRoute: () => root, path: "/status", component: Status });
+              // Every component in every state. No page of the product links to it.
+              const styleguide = createRoute({ getParentRoute: () => root, path: "/styleguide", component: Styleguide });
+
+              /** The routes of the app. A page is a route here and a file under src/routes that joins a screen's hook and view. */
+              export const router = createRouter({ routeTree: root.addChildren([index, status, styleguide]) });
+
+              declare module "@tanstack/react-router" {
+                interface Register {
+                  router: typeof router;
+                }
+              }
+      result: { status: ok, summary: built the status page, usage: { in: 2000, out: 200, turns: 4 }, output: '{"summary": "done"}' }
+  status-t002-implement:
+    # The first attempt: a view that asks the API itself.
+    - actions:
+        - write:
+            path: src/screens/visit/view.test.tsx
+            content: |
+              import { render, screen } from "@testing-library/react";
+              import { describe, expect, it, vi } from "vitest";
+              import { VisitView } from "./view";
+
+              describe("VisitView", () => {
+                it("says that a visit is being asked about", () => {
+                  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+                  render(<VisitView />);
+                  expect(screen.getByText("Visits are being asked about")).toBeInTheDocument();
+                });
+              });
+        - write:
+            path: src/screens/visit/view.tsx
+            content: |
+              import { useEffect, useState } from "react";
+              import { StatusCard } from "@/components/status-card";
+
+              export function VisitView() {
+                const [words, setWords] = useState("Visits are being asked about");
+                useEffect(() => {
+                  void fetch("/healthz").then(() => setWords("A visit can be booked"));
+                }, []);
+                return (
+                  <main className="mx-auto max-w-3xl p-s5">
+                    <h1>Visit</h1>
+                    <StatusCard text={words} />
+                  </main>
+                );
+              }
+        - write:
+            path: src/routes/visit.tsx
+            content: |
+              import { VisitView } from "@/screens/visit/view";
+
+              export function Visit() {
+                return <VisitView />;
+              }
+        - write:
+            path: src/router.tsx
+            content: &router |
+              import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+              import { Home } from "@/routes";
+              import { Status } from "@/routes/status";
+              import { Styleguide } from "@/routes/styleguide";
+              import { Visit } from "@/routes/visit";
+
+              const root = createRootRoute({ component: () => <Outlet /> });
+              const index = createRoute({ getParentRoute: () => root, path: "/", component: Home });
+              const status = createRoute({ getParentRoute: () => root, path: "/status", component: Status });
+              const visit = createRoute({ getParentRoute: () => root, path: "/visit", component: Visit });
+              // Every component in every state. No page of the product links to it.
+              const styleguide = createRoute({ getParentRoute: () => root, path: "/styleguide", component: Styleguide });
+
+              /** The routes of the app. A page is a route here and a file under src/routes that joins a screen's hook and view. */
+              export const router = createRouter({ routeTree: root.addChildren([index, status, visit, styleguide]) });
+
+              declare module "@tanstack/react-router" {
+                interface Register {
+                  router: typeof router;
+                }
+              }
+      result: { status: ok, summary: built the visit page, usage: { in: 2000, out: 200, turns: 4 }, output: '{"summary": "done"}' }
+    # The second attempt: the same page, with the call in a hook.
+    - actions:
+        - write:
+            path: src/screens/visit/view.test.tsx
+            content: |
+              import { render, screen } from "@testing-library/react";
+              import { describe, expect, it } from "vitest";
+              import { VisitView } from "./view";
+
+              describe("VisitView", () => {
+                it("says that a visit is being asked about", () => {
+                  render(<VisitView screen={{ state: "asking" }} />);
+                  expect(screen.getByText("Visits are being asked about")).toBeInTheDocument();
+                });
+              });
+        - write:
+            path: src/screens/visit/screen.ts
+            content: |
+              /** The visit screen, in UI terms. */
+              export type VisitScreen = { state: "asking" } | { state: "bookable" };
+        - write:
+            path: src/screens/visit/hook.ts
+            content: |
+              import { useQuery } from "@tanstack/react-query";
+              import { api } from "@/lib/api";
+              import type { VisitScreen } from "./screen";
+
+              async function readAnswer(): Promise<boolean> {
+                const { data } = await api.GET("/healthz");
+                return data !== undefined;
+              }
+
+              export function useVisit(): VisitScreen {
+                const answer = useQuery({ queryKey: ["visit"], queryFn: readAnswer });
+                return answer.data ? { state: "bookable" } : { state: "asking" };
+              }
+        - write:
+            path: src/screens/visit/view.tsx
+            content: |
+              import { StatusCard } from "@/components/status-card";
+              import type { VisitScreen } from "./screen";
+
+              export function VisitView({ screen }: { screen: VisitScreen }) {
+                return (
+                  <main className="mx-auto max-w-3xl p-s5">
+                    <h1>Visit</h1>
+                    <StatusCard text={screen.state === "asking" ? "Visits are being asked about" : "A visit can be booked"} />
+                  </main>
+                );
+              }
+        - write:
+            path: src/routes/visit.tsx
+            content: |
+              import { useVisit } from "@/screens/visit/hook";
+              import { VisitView } from "@/screens/visit/view";
+
+              export function Visit() {
+                return <VisitView screen={useVisit()} />;
+              }
+        - write:
+            path: src/router.tsx
+            content: *router
+      result: { status: ok, summary: moved the call into a hook, usage: { in: 2000, out: 200, turns: 4 }, output: '{"summary": "done"}' }
+  status-t001-implement-spec-compliance:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t001-implement-simplicity:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t001-implement-quality:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t002-implement-spec-compliance:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t002-implement-simplicity:
+    - result: { status: ok, output: '{"findings": []}' }
+  status-t002-implement-quality:
+    - result: { status: ok, output: '{"findings": []}' }
+  retro:
+    - result:
+        status: ok
+        summary: looked back at the run
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"went_well": [{"category": "automated-checks", "severity": "low", "text": "The screen boundaries refused a view that called the API.", "block": "implement", "evidence": ["task:status-T002"]}],
+           "went_wrong": [], "suggestions": []}
