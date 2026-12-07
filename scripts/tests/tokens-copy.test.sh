@@ -83,6 +83,20 @@ unset TOKENS_COPY_SOURCE
 check "without the variable it reads the repo's source, from any directory" rc_is 0
 check "and that copy checks" bash -c "cd / && '$S/tokens-copy.sh' --check '$T/real.css'"
 
+export TOKENS_COPY_SOURCE="$T/source-orig.css"
+run "$S/tokens-copy.sh" "$T/no-such-folder/copy.css"
+check "a FILE in a folder that does not exist is refused, exit 2" rc_is 2
+check "and the message says so" has "tokens-copy:"
+check "and nothing is created" test ! -e "$T/no-such-folder"
+
+# A token named twice in one mode.
+awk '{ print } /--warn: #9A6700;/ { print "    --warn: #9A6701;" }' "$T/source-orig.css" >"$T/dup.css"
+export TOKENS_COPY_SOURCE="$T/dup.css"
+run "$S/tokens-copy.sh" "$T/dup-out.css"
+check "a token named twice in one mode is refused, exit 2" rc_is 2
+check "and the message names the token" has "--warn"
+unset TOKENS_COPY_SOURCE
+
 run "$S/tokens-copy.sh"
 check "no FILE is a usage error, exit 2" rc_is 2
 

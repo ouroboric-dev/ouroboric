@@ -28,7 +28,13 @@ case "$1" in -*) usage ;; esac
 file="$1"
 src="${TOKENS_COPY_SOURCE:-$ROOT/$REL}"
 [ -f "$src" ] || die "no source at $src"
-if [ "$check" -eq 1 ] && [ ! -f "$file" ]; then die "no file at $file (write it with: scripts/tokens-copy.sh $file)"; fi
+if [ "$check" -eq 1 ]; then
+  [ -f "$file" ] || die "no file at $file (write it with: scripts/tokens-copy.sh $file)"
+else
+  [ -d "$(dirname -- "$file")" ] || die "no folder for $file"
+  [ ! -d "$file" ] || die "$file is a folder"
+  { [ -w "$(dirname -- "$file")" ] && { [ ! -e "$file" ] || [ -w "$file" ]; }; } || die "cannot write $file"
+fi
 
 commit="$(git -C "$ROOT" log -1 --format=%H -- "$REL" 2>/dev/null)" || commit=""
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "cannot find the commit that last changed $REL in $ROOT"
@@ -40,6 +46,7 @@ sha="$(sha256sum -- "$src" | cut -d' ' -f1)"
 tokens() {
   awk -v mode="$1" '
     /^@media[ ]*\(prefers-color-scheme:[ ]*light\)/ { media = 1; next }
+    media && /^}/ { media = 0; next }  # the media block closes at a brace in column 0
     $0 ~ /^[ \t]+--[A-Za-z0-9-]+:[ ]*[^;]+;/ {
       line = $0; sub(/^[ \t]+/, "", line)
       name = line; sub(/:.*/, "", name)
@@ -58,6 +65,8 @@ tokens dark >"$tmp/dark"
 [ -s "$tmp/dark" ] || die "$src has no colour tokens in its :root block"
 cut -d' ' -f1 "$tmp/light" | sort >"$tmp/light.names"
 cut -d' ' -f1 "$tmp/dark" | sort >"$tmp/dark.names"
+dup="$({ uniq -d "$tmp/light.names"; uniq -d "$tmp/dark.names"; } | tr '\n' ' ')"
+[ -z "$dup" ] || die "$src names a colour token twice in one mode: ${dup% }"
 only="$(comm -3 "$tmp/light.names" "$tmp/dark.names" | tr -d '\t' | tr '\n' ' ')"
 [ -z "$only" ] || die "$src has a colour token in one mode only: ${only% }"
 
