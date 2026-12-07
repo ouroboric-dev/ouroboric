@@ -66,6 +66,7 @@ folder.
 | Push the prepared `base-ci` branches of existing repos and open their PRs, then require `lint` after the merge | `scripts/rollout-ci.sh --org <org> push\|protect <repo>...`. Founder only |
 | Prove that a Markdown change is formatting only, such as `markdownlint-cli2 --fix` output | `scripts/md-same-text.sh <base-ref> <head-ref>` |
 | Check the journal against spec §10.5 and design criterion 6: front matter, sections, the index, evidence once resolved, a `factory-change` entry citing `ygg metrics --compare` | `scripts/journal-check.sh [DIR]` |
+| Write a copy of the design tokens (`docs/7-branding/identity/tokens.css`) for a page in another repo, with a generated rule for each mode, or check that a copy is current | `scripts/tokens-copy.sh [--check] FILE`. The first line of the copy names the source, the commit that last changed it and its SHA-256; `--check` writes nothing and exits 0 when FILE is current, 1 when not (with the command that updates it), 2 when FILE is missing or the source has a colour token in one mode only |
 | Scaffold a new Go component | `scripts/scaffold-component.sh` |
 | Render and check diagrams | `scripts/diagrams.sh` |
 
