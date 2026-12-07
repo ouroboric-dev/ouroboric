@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for tokens-copy.sh.   scripts/tests/tokens-copy.sh
+# Tests for tokens-copy.sh.   scripts/tests/tokens-copy.test.sh
 # Runs on a copy of the identity folder in a temporary directory (TOKENS_COPY_SOURCE names the copy's tokens.css);
 # nothing outside that directory is written.
 # shellcheck disable=SC2329 # check calls has and rc_is by name
