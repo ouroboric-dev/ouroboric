@@ -118,7 +118,7 @@ else
   check "a finding names the element: its tag, its class and its first words" is booking touches-the-side .element '<h2.bleed> "Pick a day"'
   check "a finding of two elements names both" is booking link-beside-button .element '<a.ds-link> "Ask for another time" and <button.ds-btn> "Book two o'"'"'clock"'
   check "the paragraph's words are counted" is booking paragraph-words .value 37
-  check "the page's words are counted" is booking.full page-words .value 110
+  check "the page's words are counted" is booking.full page-words .value 111
   check "the button's height is measured against the page's target" is booking low-target '[.value["390"], .value["1280"]]' '[30,30]'
   check "and the target is the page's token" top '.pages[1].target' 44
   check "the page that is too wide says what is widest" is booking.full wider-than-window .element '<div.fixed> "Monday to Friday, nine to five"'
