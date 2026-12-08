@@ -52,7 +52,8 @@
             else if (drawn(k)) add('page-frame', [k], name(k) + ' is in main and outside its ds-page', '');
           }
         };
-        outside(main);
+        // A main that is itself the ds-page holds all its content: nothing of it is outside.
+        if (frames[0] !== main) outside(main);
       }
     }
     // The word budgets: a paragraph, and the whole of main with its headings and labels.

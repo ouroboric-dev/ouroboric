@@ -97,6 +97,7 @@ else
   check "the pages are the two screens and the state, in the export's order" top '[.pages[].name]' '["home","booking","booking.full"]'
   check "a state keeps its title" top '.pages[2].title' 'Prototype of full state'
   check "the clean page has no finding" total home 0
+  check "a main that is itself the ds-page is the page frame: its content is not outside it" never home page-frame
 
   for r in paragraph-words filled-buttons link-beside-button touches-the-side low-target logo-of-the-mode; do
     check "booking: $r is reported once" once booking "$r"
