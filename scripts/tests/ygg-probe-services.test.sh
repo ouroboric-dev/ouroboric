@@ -93,6 +93,7 @@ if [ -z "${FAKE_NO_PROBE:-}" ]; then
   printf '== /etc/resolv.conf\nsearch dns.podman\nnameserver 10.89.0.1\n== /etc/hosts\n127.0.0.1 localhost\n' >"$(log 4)"
   if [ -n "${FAKE_LOOP:-}" ]; then
     {
+      echo "probe session resolver: started 2026-12-08T20:50:20Z, each name once a second for 600 s"
       echo "probe session resolver postgres at 2m11s: FAIL lookup postgres on 10.89.0.1:53: read udp: i/o timeout (10004 ms)"
       echo "probe session resolver s3 at 4m2s: slow (2031 ms)"
       echo "probe session resolver postgres: 600 lookups in 600 s, 1 failed, 0 slower than 1 s, slowest 10004 ms"
@@ -154,6 +155,7 @@ new_case; FAKE_LOOP=1 probe --resolve-seconds 600
 check "the resolver loop: exit 0" [ "$rc" -eq 0 ]
 W="$(work)"
 check "the seconds are in the session's command" grep -q -F 'if [ 600 -gt 0 ]; then go run .ygg-probe/probe.go session 600' "$W/script.yaml"
+check "the loop's start is printed" answers "probe session resolver: started 2026-12-08T20:50:20Z"
 check "the loop's count of the database is printed" answers "probe session resolver postgres: 600 lookups in 600 s, 1 failed"
 check "the loop's count of the store is printed" answers "probe session resolver s3: 600 lookups in 600 s, 0 failed, 1 slower"
 check "the store's answer after the loop is printed" answers "probe session store after the loop: ok status 200"

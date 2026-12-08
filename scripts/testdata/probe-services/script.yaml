@@ -51,8 +51,9 @@ steps:
             content: |
               // Command probe asks the services that a leaf's sandbox has beside it, the way a Go test does: each
               // name with Go's own resolver, then a TCP connection, and for the store one HTTP request. With a
-              // number of seconds above 0 it looks the names up once a second for that long, counts the lookups
-              // that failed and the slow ones, and then sends the store one more HTTP request.
+              // number of seconds above 0 it looks the names up once a second for that long (a slow lookup takes
+              // the place of the ones after it), counts the lookups that failed and the slow ones, and then sends
+              // the store one more HTTP request.
               package main
 
               import (
@@ -111,11 +112,13 @@ steps:
 
               func loop(who string, seconds int) {
               	begin := time.Now()
+              	fmt.Printf("probe %s resolver: started %s, each name once a second for %d s\n", who, begin.UTC().Format(time.RFC3339), seconds)
               	count := map[string]int{}
               	failed := map[string]int{}
               	slow := map[string]int{}
               	slowest := map[string]time.Duration{}
-              	for i := 0; i < seconds; i++ {
+              	// The loop ends by the clock: a lookup that waits for its answer does not make it longer.
+              	for time.Since(begin) < time.Duration(seconds)*time.Second {
               		tick := time.Now()
               		for _, s := range services {
               			at := time.Since(begin).Round(time.Second)
