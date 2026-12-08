@@ -7,11 +7,12 @@
 #   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL] [--designer AGENT:MODEL]
 #                    [--implementer AGENT:MODEL] [--reviewer AGENT:MODEL]
 #                    [--retro-agent AGENT] [--retro-model MODEL]
-#                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--run-turns N] [--run-tokens N] [--run-usd N]
+#                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop]
+#                    [--run-turns N] [--run-tokens N] [--run-usd N]
 #                    [--day-turns N] [--day-tokens N] [--day-usd N] [--baseline RUN_ID] [--dry-run] [--build]
 #                    [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]
 #   ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] |
-#                    --reject GATE (--reason TEXT | --decisions FILE) | --resume)
+#                    --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])
 #                    [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]
 # AGENT is claude-code or opencode; an opencode MODEL is openrouter/<model> or local/<name> (a model of the operator's
 # model list, served by scripts/ygg-models.sh); a MODEL has only A-Za-z0-9._/:- because it goes into a YAML line. Defaults: key-points; planner and implementer claude-code:sonnet; reviewer
@@ -32,6 +33,10 @@
 # --reviewer-images says the reviewer's model reads images: the role then has `images: true` in factory.yaml (for the
 # screen reviewers of a UI product). Only an opencode reviewer on openrouter/... takes it: claude-code reads images
 # by itself, and a local model's images are not built yet. The dry run prints it. Without the flag the line is left out.
+# --escalation-stop writes the line `gates: { escalation: stop }` into factory.yaml: the run then stops at a task's
+# loop that gave up (exit 3) and waits for an approval or a rejection. It is for an unattended run that a person
+# watches: without the line an unattended run gives the task up and goes on (exit 5 at the end), and a run of another
+# mode stops there anyway. The plan says so. Without the flag the config has no gates line, as before.
 # --design DIR (needed for a new run) is the design input the software graph takes: a company's identity folder.
 # The task is client-gallery-lite (YGG_PROOF_TASK names another, for tests); its suite is the `suite` key of its
 # task.toml.
@@ -69,7 +74,8 @@
 #      `ygg score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
 #   9. for a run that stopped (3) or paused (4), ends with this script's command that continues it. A stopped or
-#      paused run is not finished, so it has no grade yet. The exit code is the run's.
+#      paused run is not finished, so it has no grade yet. After a run that gave tasks up (5) it ends with this
+#      script's --continue --retry command, which takes one up again. The exit code is the run's.
 # --baseline RUN_ID names a run of an earlier proof run: exactly one DIR/proof-*/project/.factory/runs/RUN_ID must
 # hold it, or the script refuses before it makes anything.
 # --continue RUN_ID continues a run that stopped or paused, in the proof folder under DIR that holds it (the setup
@@ -79,7 +85,10 @@
 # output added to run.txt; --decisions FILE gives the gate's decisions as a file, in place of --note or --reason: the
 # script refuses the pair, and a file that is missing, and passes the file as an absolute path, made from the caller's
 # folder; a rejection may take a file and no reason; a rejection advances the run at once, so it starts sessions as an
-# approval does), then
+# approval does; --retry TASK [--reason TEXT] takes up again a task the run gave up, in place of a resume: it runs
+# `ygg retry RUN_ID TASK [--reason TEXT] --project P`, for a run that ended with exit code 5 too; TASK is the id on a
+# `blocked:` line of `ygg status`; the reason is one line for the task's implementer and reviewers, and without it
+# `ygg retry` gets none, which it allows; a blank reason is refused), then
 # steps 8 and 9, with the baseline the proof run recorded unless --baseline names another. The raw `ygg approve`,
 # `ygg reject` and `ygg resume` commands are printed too, as a fallback: they run without the wall clock, the filter
 # or the report.
@@ -96,8 +105,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 usage() {
-  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
-  echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume)" >&2
+  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
+  echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
   echo "                        [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]" >&2
   exit 2
 }
@@ -107,9 +116,9 @@ fail() { echo "proof-run: $*" >&2; exit 2; }
 # umask, as in the smoke scripts: no umask is set for the whole script.
 private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; what it holds stays
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
-models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0
+models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0 escalation_stop=0
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
-cont="" gate_in="" reject_in="" reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
+cont="" gate_in="" reject_in="" retry_in="" retry_set=0 reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
 designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
@@ -118,7 +127,7 @@ dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/..
 suites="$HOME/ygg-it/hidden-suites" ygg_dir="$HERE/../../yggdrasil"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
+    --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
   esac
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -128,6 +137,7 @@ while [ $# -gt 0 ]; do
     --continue) [ $# -ge 2 ] || usage; cont="$2"; shift 2 ;;
     --approve) [ $# -ge 2 ] || usage; gate_in="$2"; shift 2 ;;
     --reject) [ $# -ge 2 ] || usage; reject_in="$2"; shift 2 ;;
+    --retry) [ $# -ge 2 ] || usage; retry_in="$2"; retry_set=1; shift 2 ;;
     --reason) [ $# -ge 2 ] || usage; reason="$2"; reason_set=1; shift 2 ;;
     --note) [ $# -ge 2 ] || usage; note="$2"; note_set=1; shift 2 ;;
     --decisions) [ $# -ge 2 ] || usage; decisions="$2"; decisions_set=1; shift 2 ;;
@@ -143,6 +153,7 @@ while [ $# -gt 0 ]; do
     --reviewer) [ $# -ge 2 ] || usage; reviewer="$2"; shift 2 ;;
     --models) [ $# -ge 2 ] || usage; models="$2"; shift 2 ;;
     --reviewer-images) reviewer_images=1; shift ;;
+    --escalation-stop) escalation_stop=1; shift ;;
     --reviewer-reasoning) [ $# -ge 2 ] || usage; reviewer_reasoning="$2"; shift 2 ;;
     --run-turns) [ $# -ge 2 ] || usage; run_turns="$2"; shift 2 ;;
     --run-tokens) [ $# -ge 2 ] || usage; run_tokens="$2"; shift 2 ;;
@@ -170,14 +181,17 @@ if [ -n "$cont" ]; then
   [ -z "$gate_in" ] || actions=$((actions + 1))
   [ -z "$reject_in" ] || actions=$((actions + 1))
   [ "$resume" -eq 0 ] || actions=$((actions + 1))
-  if [ "$actions" -gt 1 ]; then fail "--continue takes --approve GATE, --reject GATE --reason TEXT or --resume, only one"; fi
-  if [ "$actions" -eq 0 ]; then fail "--continue takes --approve GATE, --reject GATE --reason TEXT or --resume"; fi
+  [ "$retry_set" -eq 0 ] || actions=$((actions + 1))
+  if [ "$actions" -gt 1 ]; then fail "--continue takes --approve GATE, --reject GATE --reason TEXT, --resume or --retry TASK [--reason TEXT], only one"; fi
+  if [ "$actions" -eq 0 ]; then fail "--continue takes --approve GATE, --reject GATE --reason TEXT, --resume or --retry TASK [--reason TEXT]"; fi
   if [ "$decisions_set" -eq 1 ] && [ -z "$gate_in" ] && [ -z "$reject_in" ]; then fail "--decisions goes with --approve or --reject"; fi
   if [ "$decisions_set" -eq 1 ] && { [ "$note_set" -eq 1 ] || [ "$reason_set" -eq 1 ]; }; then fail "--decisions replaces --note and --reason; give the file or the text, not both"; fi
   if [ -n "$gate_in" ] && ! [[ $gate_in =~ $run_id_re ]]; then fail "--approve '$gate_in' is not a gate name"; fi
   if [ -n "$reject_in" ] && ! [[ $reject_in =~ $run_id_re ]]; then fail "--reject '$reject_in' is not a gate name"; fi
+  # A task id is the plan's slug, then -T and three digits; ygg says whether the run has it and gave it up.
+  if [ "$retry_set" -eq 1 ] && ! [[ $retry_in =~ $run_id_re ]]; then fail "--retry '$retry_in' is not a task id (an id on a blocked: line of ygg status, such as gallery-T003)"; fi
   if [ "$note_set" -eq 1 ] && [ -z "$gate_in" ]; then fail "--note goes with --approve"; fi
-  if [ "$reason_set" -eq 1 ] && [ -z "$reject_in" ]; then fail "--reason goes with --reject"; fi
+  if [ "$reason_set" -eq 1 ] && [ -z "$reject_in" ] && [ "$retry_set" -eq 0 ]; then fail "--reason goes with --reject or --retry"; fi
   if [ -n "$reject_in" ] && [ "$reason_set" -eq 0 ] && [ "$decisions_set" -eq 0 ]; then fail "--reject needs --reason TEXT or --decisions FILE: the reason goes to the agents"; fi
   if [ "$decisions_set" -eq 1 ]; then
     # The file is passed as an absolute path, made from the caller's folder: ygg runs from another one.
@@ -192,10 +206,11 @@ if [ -n "$cont" ]; then
   if [[ $decisions == *[[:cntrl:]]* || $decisions == *"$sep_line"* || $decisions == *"$sep_para"* || $decisions =~ $c1_re ]]; then fail "--decisions has a control character (or U+2028, U+2029, a C1 control) in its path"; fi
   if [[ $note == *[[:cntrl:]]* || $note == *"$sep_line"* || $note == *"$sep_para"* || $note =~ $c1_re ]]; then fail "--note has a control character (or U+2028, U+2029, a C1 control); a note is one line of text"; fi
   if [[ $reason == *[[:cntrl:]]* || $reason == *"$sep_line"* || $reason == *"$sep_para"* || $reason =~ $c1_re ]]; then fail "--reason has a control character (or U+2028, U+2029, a C1 control); a reason is one line of text"; fi
+  if [ "$reason_set" -eq 1 ] && [ "$retry_set" -eq 1 ] && [[ $reason =~ ^[[:space:]]*$ ]]; then fail "--reason is blank; say why the task is taken up again and what to do this time, or leave --reason out"; fi
   if [ "$reason_set" -eq 1 ] && [[ $reason =~ ^[[:space:]]*$ ]]; then fail "--reason is blank; say why the gate is rejected"; fi
 else
-  if [ -n "$gate_in" ] || [ -n "$reject_in" ] || [ "$resume" -eq 1 ] || [ "$note_set" -eq 1 ] || [ "$reason_set" -eq 1 ] || [ "$decisions_set" -eq 1 ]; then
-    fail "--approve, --reject, --reason, --resume, --note and --decisions go with --continue RUN_ID"
+  if [ -n "$gate_in" ] || [ -n "$reject_in" ] || [ "$resume" -eq 1 ] || [ "$retry_set" -eq 1 ] || [ "$note_set" -eq 1 ] || [ "$reason_set" -eq 1 ] || [ "$decisions_set" -eq 1 ]; then
+    fail "--approve, --reject, --reason, --resume, --retry, --note and --decisions go with --continue RUN_ID"
   fi
   [ -n "$name" ] || fail "--name is needed: the run's name, such as baseline-1"
   [[ $name =~ ^[a-z0-9-]+$ ]] || fail "--name '$name' has characters outside a-z0-9-"
@@ -418,6 +433,8 @@ if [ -z "$cont" ]; then
   fill ENGINE "$engine"; fill FOLDER "$dir_abs"; fill BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
   fill REALMS "$ygg_dir"; fill GRAPHS "$ygg_dir/voluspa"
   fill TASKS "$tasks"; fill SUITES "$suites"
+  # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.
+  if [ "$escalation_stop" -eq 1 ]; then text+=$'\n'"gates: { escalation: stop }"; fi
   if [ "$need_local" -eq 1 ]; then text+=$'\nmodels:\n'"  file: $models"; fi
   printf '%s\n' "$text" >"$work/factory.yaml"
   if grep -q '@[A-Z_]*@' "$work/factory.yaml"; then fail "$work/factory.yaml still has a place to fill: $(grep -o '@[A-Z_]*@' "$work/factory.yaml" | sort -u | tr '\n' ' ')"; fi
@@ -454,6 +471,12 @@ elif [ -n "$reject_in" ]; then
   if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
   else run_argv=("${ygg_arr[@]}" reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
   cont_what="reject $reject_in"
+elif [ "$retry_set" -eq 1 ]; then
+  # In place of a resume: ygg retry marks the task, and the tasks blocked only because of it, and goes on with the run.
+  run_argv=("${ygg_arr[@]}" retry "$cont" "$retry_in")
+  cont_what="retry $retry_in"
+  if [ "$reason_set" -eq 1 ]; then run_argv+=(--reason "$reason"); else cont_what+=", with no reason for its implementer"; fi
+  run_argv+=(--project "$project")
 else
   run_argv=("${ygg_arr[@]}" resume "$cont" --project "$project")
   cont_what="resume"
@@ -470,6 +493,12 @@ reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
 echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
 echo "proof-run: the caps in $work/factory.yaml:"
 { grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'
+# The override is read from the config, which is what ygg reads: a continued run keeps the config it began with.
+if grep -q -x 'gates: { escalation: stop }' "$work/factory.yaml"; then
+  also=""
+  [ "$mode" = unattended ] || also="; a $mode run stops there without the line too"
+  echo "proof-run: the config says gates: { escalation: stop }: the run stops at a loop that gave up (exit 3) and waits for an approval or a rejection; it gives no task up there$also"
+fi
 [ -z "$cont_what" ] || echo "proof-run: the continuation: $cont_what"
 [ -z "$baseline" ] || echo "proof-run: after the run: compare with the baseline run $baseline, in ${base_dir%/.factory/runs/*}"
 [ "$clip" -eq 0 ] || echo "proof-run: after the run: the report is copied to the clipboard"
@@ -644,6 +673,7 @@ fi
 
 # 9. How to continue a run that stopped or paused: this script's --continue, which keeps the wall clock, the filter,
 # run.txt and the report. The raw ygg command is printed first, as a fallback. The last line is the --continue command.
+# After a run that gave tasks up, the last line is the --continue --retry command, with TASK for the operator to fill.
 self=("$HERE/ygg-proof-run.sh" --continue "$id")
 by_hand="proof-run: or by hand, outside this script (no wall clock, no filter, no run.txt or report; load the credentials in that shell first):"
 case "$rc" in
@@ -670,6 +700,10 @@ PY
     echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" resume "$id" --project "$project")"
     echo "proof-run: the run paused (the provider's quota); once it is back, continue it:"
     echo "  $(q "${self[@]}" --resume --folder "$dir_abs" --env "$envfile")"
+    ;;
+  5)
+    echo "proof-run: the run gave tasks up; ygg names them above, and \`ygg status\` on its blocked: lines. To take one up again, with the tasks blocked only because of it (TASK is its id; the reason is one line for its implementer and reviewers, and may be left out):"
+    echo "  $(qt "${self[@]}" --retry) TASK --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
     ;;
 esac
 exit "$rc"

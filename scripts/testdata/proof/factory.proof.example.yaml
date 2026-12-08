@@ -5,7 +5,9 @@
 # "designer" role designs one screen of the UI (default: the planner's model, reasoning low; a local model sets none). The reviewer's
 # "reasoning" is the effort it asks for (a claude-code agent ignores it); "images: true" is written only when the operator says the
 # opencode reviewer's model reads images. The "retrospective" role writes the run's
-# retrospective; a factory whose graph has no such node ignores a role no node uses.
+# retrospective; a factory whose graph has no such node ignores a role no node uses. A line
+# "gates: { escalation: stop }" is added after the grader section only with --escalation-stop: the run then stops at
+# a task's loop that gave up, and gives no task up there.
 mode: @MODE@
 privacy: strict
 roles:
