@@ -61,7 +61,7 @@ cat >"$FB/ygg" <<'EOF3'
 #!/bin/sh
 # Fake ygg (v0-T291): records its arguments and the credential NAMES in its environment, answers each subcommand.
 # FAKE_RUN_RC is the exit code of `run`; FAKE_PLANT is a value it prints from run, metrics, report, grade and status.
-# FAKE_CONT_RC is the exit code of `approve`, `resume` and `reject`. `record` prints the path of record.json.
+# FAKE_CONT_RC is the exit code of `approve`, `resume`, `reject` and `retry`. `record` prints the path of record.json.
 echo "$*" >>"$FAKE_DIR/ygg.calls"
 printf '%s: %s\n' "$1" "$(env | grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=' | cut -d= -f1 | sort | tr '\n' ' ')" >>"$FAKE_DIR/ygg.env"
 proj="" prev=""
@@ -88,7 +88,7 @@ case "$1" in
       while :; do sleep 0.2; done
     fi
     exit "${FAKE_RUN_RC:-0}" ;;
-  approve | resume | reject)
+  approve | resume | reject | retry)
     echo "$1 runs"
     [ -z "${FAKE_PLANT:-}" ] || echo "$1 saw $FAKE_PLANT"
     exit "${FAKE_CONT_RC:-0}" ;;
@@ -754,7 +754,7 @@ check "--continue --dry-run: it shows the command under the timeout" bash -c 'gr
 refusesc() { [ "$rc" -eq 2 ] && has "$1" && [ ! -s "$T/ygg.calls" ]; } # exit 2, the reason, nothing started
 clearlogs; runc cont --continue NOPE-RUN --resume;                  check "--continue with no such run: refused before anything starts" refusesc "no proof folder under"
 clearlogs; runc cont --continue RUN-1 --approve ship-gate --resume; check "--continue with --approve and --resume: refused" refusesc "only one"
-clearlogs; runc cont --continue RUN-1;                              check "--continue with no action: refused" refusesc "--approve GATE, --reject GATE --reason TEXT or --resume"
+clearlogs; runc cont --continue RUN-1;                              check "--continue with no action: refused" refusesc "--approve GATE, --reject GATE --reason TEXT, --resume or --retry TASK"
 clearlogs; runc cont --approve ship-gate;                           check "--approve without --continue: refused" refusesc "go with --continue"
 clearlogs; runc cont --continue RUN-1 --resume --note hi;           check "--note without --approve: refused" refusesc "--note goes with --approve"
 clearlogs; runc cont --continue RUN-1 --resume --name other;        check "--continue with a setup flag: refused" refusesc "keeps the config"
@@ -886,6 +886,69 @@ clearlogs; FAKE_CONT_RC=5 runc cont --continue RUN-1 --approve ship-gate
 check "--continue ending 5: record, the score line and the record path" bash -c 'grep -q "^record RUN-1" "$1" && grep -q -F "score RUN-1 --score N" "$2" && grep -q -F "RUN-1/record.json" "$2"' _ "$T/ygg.calls" "$T/out"
 clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --approve ship-gate
 check "--continue ending 3: no score line" bash -c '! grep -q "ygg score" "$1"' _ "$T/out"
+
+# --- given-up-tasks GU-T07: --escalation-stop writes the override; --continue --retry takes up a given-up task
+fresh; run proof --name noesc --dry-run --mode unattended
+check "no gates line unless the operator asks for it" bash -c '! grep -q "^gates:" "$1"' _ "$(made)/factory.yaml"
+check "the plan says nothing of a loop that gave up by default" hasnt "gates: { escalation: stop }"
+fresh; run proof --name esc --dry-run --mode unattended --escalation-stop
+P="$(made)"
+check "--escalation-stop: exit 0" test "$rc" -eq 0
+check "--escalation-stop: the config has the line gates: { escalation: stop }" grep -q -x 'gates: { escalation: stop }' "$P/factory.yaml"
+check "--escalation-stop: the config has the line once" test "$(grep -c '^gates:' "$P/factory.yaml")" = 1
+check "--escalation-stop: the plan says that the run stops at a loop that gave up" has "proof-run: the config says gates: { escalation: stop }: the run stops at a loop that gave up"
+check "--escalation-stop: ygg doctor ran on that config" grep -q -- "^doctor --project .*/project --config $P/factory.yaml\$" "$T/ygg.calls"
+check "--escalation-stop: the config has no place left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$P/factory.yaml"
+fresh; run proof --name esclocal --dry-run --escalation-stop --env "$T/env-claude" --models "$T/models.yaml" "${LR[@]}"
+P="$(made)"
+check "--escalation-stop with a model list: both are in the config" bash -c 'grep -q -x "gates: { escalation: stop }" "$1" && grep -q -x "  file: $2/models.yaml" "$1"' _ "$P/factory.yaml" "$T"
+check "--escalation-stop with a model list: the models section is still the file's last" bash -c 'tail -n 2 "$1" | head -n 1 | grep -q -x "models:"' _ "$P/factory.yaml"
+
+fresh; plant_base; FAKE_RUN_RC=5 run proof --name go --baseline "$OLD"; W="$(RUND)"
+check "exit 5: the output ends with the script's own --continue --retry command" bash -c 'tail -n 1 "$1" | grep -q -F -- "ygg-proof-run.sh --continue RUN-1 --retry TASK --reason \"...\" --folder $2 --env $3"' _ "$T/out" "$D" "$ENVF"
+check "exit 5: the score line is still printed" has 'score RUN-1 --score N --well "…" --wrong "…"'
+fresh; plant_base; run proof --name go --baseline "$OLD"; W="$(RUND)"
+check "exit 0: no --retry command" hasnt "--retry"
+fresh; plant_base; FAKE_RUN_RC=5 run proof --name go --baseline "$OLD"; W="$(RUND)"; clearlogs
+FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --retry gallery-T003 --reason 'the list endpoint is in the contract now'
+check "--retry after 5: exit 0, the continuation's code" test "$rc" -eq 0
+check "--retry: doctor, retry, metrics, the compare, report, record" test "$(calls)" = "doctor,retry,metrics,metrics,report,record"
+check "--retry: ygg retry runs once, with the run, the task, the reason and the project" bash -c '[ "$(grep -c "^retry " "$1")" = 1 ] && grep -q -x -F "retry RUN-1 gallery-T003 --reason the list endpoint is in the contract now --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
+check "--retry: ygg resume does not run" bash -c '! grep -q "^resume" "$1"' _ "$T/ygg.calls"
+check "--retry: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 retry RUN-1 gallery-T003"' _ "$T/timeout.args" "$FB/ygg"
+check "--retry: only retry has the credentials" bash -c 'grep -q -x "retry: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^retry: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
+check "--retry: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "retry runs" "$1"' _ "$W/run.txt"
+check "--retry: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
+check "--retry: the report says what was continued" grep -q "(continued: retry gallery-T003)" "$W/report.txt"
+check "--retry: no new proof folder" test "$(find "$D" -maxdepth 1 -name 'proof-go-*' | wc -l)" = 1
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003
+check "--retry with no --reason: ygg retry gets the run, the task and the project, and no reason" grep -q -x -F "retry RUN-1 gallery-T003 --project $W/project" "$T/ygg.calls"
+check "--retry with no --reason: the plan says that the task's implementer gets none" has "proof-run: the continuation: retry gallery-T003, with no reason"
+clearlogs; FAKE_CONT_RC=5 runc cont --continue RUN-1 --retry gallery-T003 --reason 'again'
+check "--retry ending 5: the exit code is 5, with the record" bash -c '[ "$1" -eq 5 ] && [ "$2" = "doctor,retry,metrics,metrics,report,record" ]' _ "$rc" "$(calls)"
+check "--retry ending 5: the output ends with the --retry command again" bash -c 'tail -n 1 "$1" | grep -q -F -- "--continue RUN-1 --retry TASK --reason \"...\""' _ "$T/out"
+clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --retry gallery-T003 --reason 'again'
+check "--retry ending 3: the exit code is 3, with no record" bash -c '[ "$1" -eq 3 ] && [ "$2" = "doctor,retry,metrics,metrics,report" ]' _ "$rc" "$(calls)"
+check "--retry ending 3: the output ends with the --continue --approve command" bash -c 'tail -n 1 "$1" | grep -q -F -- "--continue RUN-1 --approve ship-gate"' _ "$T/out"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --reason 'do it' --dry-run
+check "--retry --dry-run: exit 0, retry never called" bash -c '[ "$1" -eq 0 ] && ! grep -q "^retry" "$2"' _ "$rc" "$T/ygg.calls"
+check "--retry --dry-run: it shows the command under the timeout" bash -c 'grep "would run: timeout --signal=INT --kill-after=2m 8h" "$1" | grep -q -F "retry RUN-1 gallery-T003 --reason do\ it --project"' _ "$T/out"
+check "--retry --dry-run: the plan names the continuation" has "proof-run: the continuation: retry gallery-T003"
+clearlogs; runc cont --retry gallery-T003;                                                   check "--retry without --continue: refused" refusesc "--retry"
+check "--retry without --continue: it names --continue" has "go with --continue"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --resume;                         check "--retry with --resume: refused" refusesc "only one"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --approve ship-gate;              check "--retry with --approve: refused" refusesc "only one"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --reject ship-gate --reason why;  check "--retry with --reject: refused" refusesc "only one"
+clearlogs; runc cont --continue RUN-1 --resume --reason why;                                 check "--reason without --retry or --reject: the refusal names both" refusesc "--reason goes with --reject or --retry"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --note hi;                        check "--note with --retry: refused" refusesc "--note goes with --approve"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --decisions "$T/dec.yaml";        check "--decisions with --retry: refused" refusesc "--decisions goes with --approve or --reject"
+clearlogs; runc cont --continue RUN-1 --retry 'a b';                                         check "--retry with a bad task id: refused" refusesc "not a task id"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --reason '   ';                   check "--retry with a blank reason: refused" refusesc "--reason is blank"
+check "--retry with a blank reason: it says to leave the flag out" has "leave --reason out"
+clearlogs; runc cont --continue RUN-1 --retry gallery-T003 --reason $'a\nb';                 check "--retry with a control character in the reason: refused" refusesc "control character"
+clearlogs; runc cont --continue RUN-1 --retry;                                               check "--retry with no value: usage" bash -c '[ "$1" -eq 2 ] && grep -q -F -- "--retry TASK [--reason TEXT]" "$2"' _ "$rc" "$T/out"
+clearlogs; runc cont --continue RUN-1;                                                       check "--continue with no action: the refusal names --retry" refusesc "--resume or --retry TASK"
+clearlogs; runc cont --continue RUN-1 --resume --escalation-stop;                            check "--continue refuses --escalation-stop as a setup flag" refusesc "keeps the config"
 
 hermetic_done
 [ "$fail" -eq 0 ] && echo "all ok"
