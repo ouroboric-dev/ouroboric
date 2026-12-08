@@ -32,6 +32,11 @@ the graph engine that directs the work and sends his ravens (the agents) out acr
 report back. His story carries a warning: at Ragnarok, Fenrir swallows Odin. An orchestrator that
 relies on a power it fails to bind is undone by it. That is why the next part of the story matters.
 
+The high seat has a name: **Hlidskjalf**. From it Odin sees the whole order of the work before he
+directs it. Hlidskjalf is the **graph editor**: the page that draws a graph as a map, so a person
+sees every stage, every approval point and every loop at once. It is a part of Odin, and `ygg graph`
+opens it.
+
 The power that does the work is **Fenrir**, the great wolf: the model and the agents it drives. It
 is useful and dangerous, and it can't be trusted unbound. The gods bound Fenrir with **Gleipnir**, a
 ribbon thin as silk and stronger than any chain, made from impossible things. Gleipnir is the
@@ -143,6 +148,7 @@ means illustrative.
 | **realms** | the nine domains of Yggdrasil's work, each with its flavors as leaf repos (`<realm>-<flavor>`): the stack layer, implementer prompt, templates and checks of the loop Odin runs (the graph lives in Voluspa). See [the realms](#the-realms) | v0 (Midgard and Helheim: `midgard-react`, `helheim-go`) |
 | **Havamal** | the skill library: vendored and own skills, `skills.lock`, evals. Each skill is one of Odin's charms | v0 |
 | **Voluspa** | the graph library: one graph for all software (`software`), later Asgard's `kickstart`. Runs pin it like a realm | built and name-screened (2026-10-19); `voluspa`, graph `software` |
+| **Hlidskjalf** | the graph editor: `ygg graph` draws a graph pack as a map and says whether a run accepts it. A part of Odin, not a module | first slice built (2026-12-08); name-screened and accepted as a component name (2026-12-08); no repo and no package of its own |
 | **Ratatoskr** | routing: per-umbrella index bundles, hierarchical descent | later as a module (v0 ships it as a package) |
 | **Norns** | observability: ledger, metrics, reports, live status | later as a module |
 | **Mimir** | benchmarks: kit, frozen briefs, hidden suites, scoring | later (its own milestone) |
