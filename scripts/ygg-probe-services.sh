@@ -14,7 +14,8 @@
 #     a real query through the leaf's own client;
 #   - `cat` of the container's /etc/resolv.conf and /etc/hosts;
 #   - with --resolve-seconds N (default 0, at most 1500), the same program again: it looks both names up once a
-#     second for N seconds and prints each lookup that failed or took over a second, then the counts (RL-T11).
+#     second for N seconds and prints each lookup that failed or took over a second, then the counts (RL-T11),
+#     and sends the store one more HTTP request.
 # The realm's check ladder then judges the work, and its last rung, `integration`, asks the same database from a
 # check. The script prints
 #   PASS or FAIL  the implementer's session ran the probe (its output is kept beside the transcript);
@@ -145,7 +146,7 @@ if [ "$rc" -eq 0 ]; then
   check_line="$(jq -r -s --arg n "$node" '[.[] | select(.event == "check_result" and ."ygg.node.id" == $n and (."ygg.result" | startswith("integration: ")))] | last | if . == null then "" else "attempt \(."ygg.attempt"): \(."ygg.result")" end' "$R/ledger.jsonl" 2>/dev/null || true)"
   say "ANSWER check integration, which asks the same database: ${check_line:-not reached (an earlier check failed, or the run ended before it)}"
   if [ -f "$loop" ]; then
-    while IFS= read -r line; do say "ANSWER $line"; done < <(grep -E '^probe session resolver( [a-z0-9]+)?: ' "$loop" || true)
+    while IFS= read -r line; do say "ANSWER $line"; done < <(grep -E '^probe session (resolver( [a-z0-9]+)?|store after the loop): ' "$loop" || true)
     lost="$(grep -c -E '^probe session resolver [a-z0-9]+ at .*: (FAIL|slow)' "$loop" || true)"
     [ "$lost" -eq 0 ] || say "NOTE  $lost lookups failed or were slow; each is a line of $work/probe/${loop##*/}"
   fi

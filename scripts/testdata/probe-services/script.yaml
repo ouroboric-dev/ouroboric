@@ -7,7 +7,8 @@
 #   run-2  the probe program, once: the names with Go's own resolver, a TCP connection, one HTTP request to the store;
 #   run-3  the template's test behind the integration tag, with the database's address the integration check uses;
 #   run-4  the resolver's settings of the leaf's container;
-#   run-5  the probe program again: the names looked up once a second for @RESOLVE_SECONDS@ seconds (0: skipped).
+#   run-5  the probe program again: the names looked up once a second for @RESOLVE_SECONDS@ seconds (0: skipped),
+#          then one more HTTP request to the store.
 # The probe program is in the leaf only for those commands: the session removes it before it ends. The script writes
 # a copy of this file with the seconds filled in.
 # yamllint disable rule:braces rule:line-length
@@ -50,8 +51,8 @@ steps:
             content: |
               // Command probe asks the services that a leaf's sandbox has beside it, the way a Go test does: each
               // name with Go's own resolver, then a TCP connection, and for the store one HTTP request. With a
-              // number of seconds above 0 it only looks the names up once a second for that long, and counts the
-              // lookups that failed and the slow ones.
+              // number of seconds above 0 it looks the names up once a second for that long, counts the lookups
+              // that failed and the slow ones, and then sends the store one more HTTP request.
               package main
 
               import (
@@ -92,14 +93,20 @@ steps:
               		_ = conn.Close()
               		fmt.Printf("probe %s tcp %s:%s: ok (%d ms)\n", who, s.name, s.port, time.Since(start).Milliseconds())
               	}
-              	client := http.Client{Timeout: 5 * time.Second}
+              	store(who, "http s3:8333")
+              }
+
+              // store sends the store one HTTP request. A store that has just started can take long for its first answer.
+              func store(who, what string) {
+              	client := http.Client{Timeout: 60 * time.Second}
+              	start := time.Now()
               	resp, err := client.Get("http://s3:8333/")
               	if err != nil {
-              		fmt.Printf("probe %s http s3:8333: FAIL %v\n", who, err)
+              		fmt.Printf("probe %s %s: FAIL %v (%d ms)\n", who, what, err, time.Since(start).Milliseconds())
               		return
               	}
               	_ = resp.Body.Close()
-              	fmt.Printf("probe %s http s3:8333: ok status %d\n", who, resp.StatusCode)
+              	fmt.Printf("probe %s %s: ok status %d (%d ms)\n", who, what, resp.StatusCode, time.Since(start).Milliseconds())
               }
 
               func loop(who string, seconds int) {
@@ -111,12 +118,12 @@ steps:
               	for i := 0; i < seconds; i++ {
               		tick := time.Now()
               		for _, s := range services {
+              			at := time.Since(begin).Round(time.Second)
               			_, took, err := lookup(s.name)
               			count[s.name]++
               			if took > slowest[s.name] {
               				slowest[s.name] = took
               			}
-              			at := time.Since(begin).Round(time.Second)
               			switch {
               			case err != nil:
               				failed[s.name]++
@@ -151,6 +158,7 @@ steps:
               		return
               	}
               	loop(os.Args[1], seconds)
+              	store(os.Args[1], "store after the loop")
               }
         - run:
             allow_failure: true

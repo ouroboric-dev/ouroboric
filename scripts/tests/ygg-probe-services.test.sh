@@ -48,8 +48,8 @@ printf 'package scripted\n' >"$U/gleipnir/scripted/scripted.go"
 # of the check ladder. FAKE_NO_PROBE: the session's commands left no output. FAKE_NO_NAME: the database's name is not
 # found. FAKE_NO_STORE_TCP: no connection to the store. FAKE_QUERY_SKIP: the test passed because it skipped itself.
 # FAKE_QUERY_FAIL: the test failed. FAKE_NO_INTEGRATION: the ladder did not reach the integration check.
-# FAKE_INTEGRATION_RC: that check's exit. FAKE_LOOP: the resolver loop ran, with two lost lookups. FAKE_RUN_RC: the
-# run's exit.
+# FAKE_INTEGRATION_RC: that check's exit. FAKE_LOOP: the resolver loop ran, with two lost lookups, and the store was
+# asked once more after it. FAKE_RUN_RC: the run's exit.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -97,6 +97,7 @@ if [ -z "${FAKE_NO_PROBE:-}" ]; then
       echo "probe session resolver s3 at 4m2s: slow (2031 ms)"
       echo "probe session resolver postgres: 600 lookups in 600 s, 1 failed, 0 slower than 1 s, slowest 10004 ms"
       echo "probe session resolver s3: 600 lookups in 600 s, 0 failed, 1 slower than 1 s, slowest 2031 ms"
+      echo "probe session store after the loop: ok status 200 (3 ms)"
     } >"$(log 5)"
   else
     echo "probe session resolver: skipped (0 seconds)" >"$(log 5)"
@@ -155,6 +156,7 @@ W="$(work)"
 check "the seconds are in the session's command" grep -q -F 'if [ 600 -gt 0 ]; then go run .ygg-probe/probe.go session 600' "$W/script.yaml"
 check "the loop's count of the database is printed" answers "probe session resolver postgres: 600 lookups in 600 s, 1 failed"
 check "the loop's count of the store is printed" answers "probe session resolver s3: 600 lookups in 600 s, 0 failed, 1 slower"
+check "the store's answer after the loop is printed" answers "probe session store after the loop: ok status 200"
 check "the lost lookups are counted, with the file that has their times" notes "2 lookups failed or were slow; .*probe/version-t001-implement-1-run-5.log"
 
 # --- what the session reaches is the answer, not a failure ---
