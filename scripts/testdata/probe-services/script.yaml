@@ -1,0 +1,264 @@
+# The scripted agents' answers for the services probe (ygg-probe-services.sh, change review-loop, RL-T09 and RL-T11):
+# the probe's graph (graph/) builds one API leaf of a made-up Example Studio, in the Go realm, with the runtime
+# realm's database and store beside it. The one task is the API's version route, with real code and real tests, so
+# that the realm's check ladder reaches its integration rung. Before it writes that code, the implementer's session
+# asks the services, with the commands below, as a real implementer could. The output of each run action is kept
+# beside the transcript, as <node>-<attempt>-run-<position of the action>.log. ygg-probe-services.sh reads:
+#   run-2  the probe program, once: the names with Go's own resolver, a TCP connection, one HTTP request to the store;
+#   run-3  the template's test behind the integration tag, with the database's address the integration check uses;
+#   run-4  the resolver's settings of the leaf's container;
+#   run-5  the probe program again: the names looked up once a second for @RESOLVE_SECONDS@ seconds (0: skipped),
+#          then one more HTTP request to the store.
+# The probe program is in the leaf only for those commands: the session removes it before it ends. The script writes
+# a copy of this file with the seconds filled in.
+# yamllint disable rule:braces rule:line-length
+steps:
+  spec:
+    - result:
+        status: ok
+        summary: wrote the spec and named the leaf
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio API version", "slug": "version",
+           "summary": "GET /version answers {\"version\": \"0.1.0\"}.",
+           "architecture": "repos/api serves /version.",
+           "interfaces": "GET /version answers 200 with {\"version\": string}; any other method answers 405.",
+           "data_model": "None: the version is a constant of the API.",
+           "acceptance_criteria": "GET /version answers 200 with the JSON {\"version\": \"0.1.0\"}.",
+           "security": "The route reads nothing and needs no login.",
+           "testing": "A Go test of the handler.",
+           "decisions": [], "deviations": [],
+           "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.1.0"},
+                      "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.1.0", "description": "The API of Example Studio."}}}}
+  plan:
+    - result:
+        status: ok
+        summary: wrote the plan
+        usage: { in: 1000, out: 100, turns: 2 }
+        output: |
+          {"title": "Studio API version", "slug": "version", "goal": "The API says its version.",
+           "decisions": [], "risks": [],
+           "tasks": [
+            {"id": "version-T001", "title": "The API says its version",
+             "criteria": ["GET /version answers 200 with the JSON {\"version\": \"0.1.0\"}.", "Any other method on /version answers 405.", "openapi.yaml describes /version."],
+             "named_test": "internal/httpapi/version_test.go TestVersionIsServed", "layer": "repos/api", "size": "S", "depends_on": [],
+             "text": "Add the route GET /version to the API. It answers 200 with the JSON {\"version\": \"0.1.0\"}; any other method answers 405. Describe it in openapi.yaml.",
+             "contract": "openapi: 3.1.0\ninfo: { title: Studio API, version: 0.1.0 }\npaths:\n  /version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\":\n          description: The server's version.\n"}]}
+  version-t001-implement:
+    - actions:
+        - write:
+            path: .ygg-probe/probe.go
+            content: |
+              // Command probe asks the services that a leaf's sandbox has beside it, the way a Go test does: each
+              // name with Go's own resolver, then a TCP connection, and for the store one HTTP request. With a
+              // number of seconds above 0 it looks the names up once a second for that long (a slow lookup takes
+              // the place of the ones after it), counts the lookups that failed and the slow ones, and then sends
+              // the store one more HTTP request.
+              package main
+
+              import (
+              	"context"
+              	"fmt"
+              	"net"
+              	"net/http"
+              	"os"
+              	"strconv"
+              	"time"
+              )
+
+              var services = []struct{ name, port string }{{"postgres", "5432"}, {"s3", "8333"}}
+
+              func lookup(name string) ([]string, time.Duration, error) {
+              	r := &net.Resolver{PreferGo: true}
+              	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+              	defer cancel()
+              	start := time.Now()
+              	addrs, err := r.LookupHost(ctx, name)
+              	return addrs, time.Since(start), err
+              }
+
+              func once(who string) {
+              	for _, s := range services {
+              		addrs, took, err := lookup(s.name)
+              		if err != nil {
+              			fmt.Printf("probe %s lookup %s: FAIL %v (%d ms)\n", who, s.name, err, took.Milliseconds())
+              		} else {
+              			fmt.Printf("probe %s lookup %s: ok %v (%d ms)\n", who, s.name, addrs, took.Milliseconds())
+              		}
+              		start := time.Now()
+              		conn, err := net.DialTimeout("tcp", net.JoinHostPort(s.name, s.port), 5*time.Second)
+              		if err != nil {
+              			fmt.Printf("probe %s tcp %s:%s: FAIL %v\n", who, s.name, s.port, err)
+              			continue
+              		}
+              		_ = conn.Close()
+              		fmt.Printf("probe %s tcp %s:%s: ok (%d ms)\n", who, s.name, s.port, time.Since(start).Milliseconds())
+              	}
+              	store(who, "http s3:8333")
+              }
+
+              // store sends the store one HTTP request. A store that has just started can take long for its first answer.
+              func store(who, what string) {
+              	client := http.Client{Timeout: 60 * time.Second}
+              	start := time.Now()
+              	resp, err := client.Get("http://s3:8333/")
+              	if err != nil {
+              		fmt.Printf("probe %s %s: FAIL %v (%d ms)\n", who, what, err, time.Since(start).Milliseconds())
+              		return
+              	}
+              	_ = resp.Body.Close()
+              	fmt.Printf("probe %s %s: ok status %d (%d ms)\n", who, what, resp.StatusCode, time.Since(start).Milliseconds())
+              }
+
+              func loop(who string, seconds int) {
+              	begin := time.Now()
+              	fmt.Printf("probe %s resolver: started %s, each name once a second for %d s\n", who, begin.UTC().Format(time.RFC3339), seconds)
+              	count := map[string]int{}
+              	failed := map[string]int{}
+              	slow := map[string]int{}
+              	slowest := map[string]time.Duration{}
+              	// The loop ends by the clock: a lookup that waits for its answer does not make it longer.
+              	for time.Since(begin) < time.Duration(seconds)*time.Second {
+              		tick := time.Now()
+              		for _, s := range services {
+              			at := time.Since(begin).Round(time.Second)
+              			_, took, err := lookup(s.name)
+              			count[s.name]++
+              			if took > slowest[s.name] {
+              				slowest[s.name] = took
+              			}
+              			switch {
+              			case err != nil:
+              				failed[s.name]++
+              				fmt.Printf("probe %s resolver %s at %s: FAIL %v (%d ms)\n", who, s.name, at, err, took.Milliseconds())
+              			case took > time.Second:
+              				slow[s.name]++
+              				fmt.Printf("probe %s resolver %s at %s: slow (%d ms)\n", who, s.name, at, took.Milliseconds())
+              			}
+              		}
+              		if rest := time.Second - time.Since(tick); rest > 0 {
+              			time.Sleep(rest)
+              		}
+              	}
+              	for _, s := range services {
+              		fmt.Printf("probe %s resolver %s: %d lookups in %d s, %d failed, %d slower than 1 s, slowest %d ms\n",
+              			who, s.name, count[s.name], seconds, failed[s.name], slow[s.name], slowest[s.name].Milliseconds())
+              	}
+              }
+
+              func main() {
+              	if len(os.Args) != 3 {
+              		fmt.Println("usage: probe WHO SECONDS")
+              		os.Exit(2)
+              	}
+              	seconds, err := strconv.Atoi(os.Args[2])
+              	if err != nil || seconds < 0 {
+              		fmt.Println("probe: SECONDS is a whole number, 0 or more")
+              		os.Exit(2)
+              	}
+              	if seconds == 0 {
+              		once(os.Args[1])
+              		return
+              	}
+              	loop(os.Args[1], seconds)
+              	store(os.Args[1], "store after the loop")
+              }
+        - run:
+            allow_failure: true
+            argv: [go, run, .ygg-probe/probe.go, session, "0"]
+        - run:
+            allow_failure: true
+            argv:
+              - sh
+              - -c
+              - |
+                YGG_DATABASE_URL='postgres://postgres@postgres:5432/app?sslmode=disable' \
+                  go test -count=1 -tags integration -run TestTheStoreMigratesAndAnswersQueries -v ./internal/store/ 2>&1
+                echo "probe session query: go test exit $?"
+        - run:
+            allow_failure: true
+            argv: [sh, -c, "echo '== /etc/resolv.conf'; cat /etc/resolv.conf; echo '== /etc/hosts'; cat /etc/hosts"]
+        - run:
+            allow_failure: true
+            argv:
+              - sh
+              - -c
+              - |
+                if [ @RESOLVE_SECONDS@ -gt 0 ]; then go run .ygg-probe/probe.go session @RESOLVE_SECONDS@
+                else echo "probe session resolver: skipped (0 seconds)"; fi
+        - remove: .ygg-probe/probe.go
+        - remove: .ygg-probe
+        - write:
+            path: internal/httpapi/version_test.go
+            content: |
+              package httpapi
+
+              import (
+              	"encoding/json"
+              	"net/http"
+              	"net/http/httptest"
+              	"testing"
+              )
+
+              func TestVersionIsServed(t *testing.T) {
+              	rec := httptest.NewRecorder()
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/version", nil))
+              	if rec.Code != http.StatusOK {
+              		t.Fatalf("GET /version = %d, want 200", rec.Code)
+              	}
+              	var body map[string]string
+              	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["version"] != "0.1.0" {
+              		t.Errorf("body = %s, %v; want {\"version\":\"0.1.0\"}", rec.Body.String(), err)
+              	}
+              }
+
+              func TestOnlyGetReachesVersion(t *testing.T) {
+              	rec := httptest.NewRecorder()
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/version", nil))
+              	if rec.Code != http.StatusMethodNotAllowed {
+              		t.Errorf("POST /version = %d, want 405", rec.Code)
+              	}
+              }
+        - write:
+            path: internal/httpapi/version.go
+            content: |
+              package httpapi
+
+              import "net/http"
+
+              // version is the API's version, as /version reports it.
+              const version = "0.1.0"
+
+              func versionHandler(w http.ResponseWriter, _ *http.Request) {
+              	writeJSON(w, http.StatusOK, map[string]string{"version": version})
+              }
+        - run:
+            argv:
+              - sed
+              - -i
+              - 's|^\tmux.HandleFunc("/", notFound)|\tmux.HandleFunc("/version", only(http.MethodGet, versionHandler))\n&|'
+              - internal/httpapi/server.go
+        - run:
+            argv:
+              - sh
+              - -c
+              - |
+                cat >> openapi.yaml <<'EOF'
+                  /version:
+                    get:
+                      operationId: getVersion
+                      summary: Which version the server is
+                      responses:
+                        "200":
+                          description: The server's version.
+                          content:
+                            application/json:
+                              schema:
+                                type: object
+                                required: [version]
+                                properties:
+                                  version:
+                                    type: string
+                                    example: "0.1.0"
+                EOF
+      result: { status: ok, summary: the API serves its version, usage: { in: 2000, out: 200, turns: 4 }, output: '{"summary": "done"}' }
