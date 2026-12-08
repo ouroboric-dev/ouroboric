@@ -1,0 +1,6 @@
+# The graph pack of the services probe (ygg-probe-services.sh, change review-loop, RL-T09 and RL-T11). It holds a
+# graph and two prompts, and no recipe: the leaf's stack, template and checks come from the Go realm the scripted
+# spec names, and its services from the runtime realm.
+name: probe-services
+version: 0.1.0
+graph: graph.yaml
