@@ -1,0 +1,22 @@
+# The graph of the services probe: the least that puts one implementer's session and the realm's check ladder in a
+# leaf's sandbox, with the runtime realm's services beside it. Two scratch stages hand back the spec, with its
+# leaves, and the plan; Odin publishes them, reads the plan into tasks and creates the leaf; then one implementer
+# loop for the one task, with no reviewer. The `software` graph is not used: its pointer move runs an acceptance
+# check, which a project with one Go leaf does not have. One attempt: the scripted session has one answer. The
+# session's 30 minutes leave room for the resolver loop (ygg-probe-services.sh --resolve-seconds).
+# yamllint disable rule:braces rule:line-length
+name: probe-services
+version: 0.1.0
+schema: 2
+nodes:
+  - { id: spec, kind: agent, role: planner, prompt: prompts/spec.md, scratch: true, max_turns: 8, timeout: 5m, input: [decisions, rejection, refusal], output: ygg.spec/v1 }
+  - { id: spec-docs, kind: publish, from: spec, to: docs }
+  - { id: plan, kind: agent, role: planner, prompt: prompts/plan.md, scratch: true, max_turns: 8, timeout: 5m, input: [rejection, refusal], output: ygg.plan/v1 }
+  - { id: plan-docs, kind: publish, from: plan, to: docs }
+  - { id: ready, kind: tasks, from: plan, leaves: docs/leaves.yaml, back_to: plan, returns: 1 }
+  - { id: leaves, kind: init, from: docs/leaves.yaml }
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - { id: implement, kind: loop, realm: leaf, role: implementer, attempts: 1, max_turns: 8, timeout: 30m, input: [task, rejection, refusal, open_findings, check_results], output: ygg.implement/v1 }
