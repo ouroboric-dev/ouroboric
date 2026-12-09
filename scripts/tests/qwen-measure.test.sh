@@ -54,6 +54,16 @@ check "speed: one line per run with the server's timings, then the medians" \
 check "speed: sends the prompt file and the token cap" \
   eval 'grep -q "\"max_tokens\": 64" "$T/requests.log" && grep -q "one two three four" "$T/requests.log"'
 
+check "speed: asks for the default model, qwen3.8-27b" eval 'grep -q "\"model\": \"qwen3.8-27b\"" "$T/requests.log"'
+: > "$T/requests.log"
+QWEN_ALIAS=other-model run python3 -I "$M" speed --runs 1 "$T/prompt.txt"
+check "speed: QWEN_ALIAS names the model the router loads" \
+  eval '[ $rc = 0 ] && grep -q "\"model\": \"other-model\"" "$T/requests.log" && ! grep -q "qwen3.8-27b" "$T/requests.log"'
+: > "$T/requests.log"
+QWEN_ALIAS=other-model run python3 -I "$M" prompt --tokens 50 --out "$T/alias.txt" "$T/prompt.txt"
+check "prompt: the token count asks for the same model" \
+  eval '[ $rc = 0 ] && grep "/tokenize" "$T/requests.log" | grep -q "\"model\": \"other-model\""'
+
 mkdir -p "$T/src"; for i in 1 2 3; do printf 'word%.0s ' $(seq 40) > "$T/src/f$i.go"; done
 run python3 -I "$M" prompt --tokens 300 --question "What is it?" --out "$T/long.txt" "$T/src/*.go"
 check "prompt: builds a prompt of about the asked size from the files, repeated, and ends with the question" \

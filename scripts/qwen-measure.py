@@ -9,7 +9,8 @@
 #   qwen-measure.py growth [--turns N] [--chunk C] --pid PID SOURCE_FILE
 #       a conversation that grows by C characters (11000, about 3K tokens) of SOURCE_FILE per turn, for N
 #       turns (20); after each, the context size and the resident memory of process PID (llama-server)
-# QWEN_URL is the server (http://127.0.0.1:8088).
+# QWEN_URL is the server (http://127.0.0.1:8088). QWEN_ALIAS is the model's name in the list (qwen3.8-27b): the
+# router of ygg-models.sh answers only for a model it knows, so every request names it.
 import argparse
 import glob
 import json
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.request
 
 URL = os.environ.get("QWEN_URL", "http://127.0.0.1:8088")
+MODEL = os.environ.get("QWEN_ALIAS", "qwen3.8-27b")
 
 
 def post(path, body, timeout=1800):
@@ -33,7 +35,7 @@ def post(path, body, timeout=1800):
 
 
 def ntokens(text):
-    return len(post("/tokenize", {"content": text})["tokens"])
+    return len(post("/tokenize", {"model": MODEL, "content": text})["tokens"])
 
 
 def speed(a):
@@ -41,7 +43,7 @@ def speed(a):
     rows = []
     for i in range(a.runs):
         t0 = time.time()
-        r = post("/v1/chat/completions", {"model": "q", "max_tokens": a.max_tokens,
+        r = post("/v1/chat/completions", {"model": MODEL, "max_tokens": a.max_tokens,
                                           "messages": [{"role": "user", "content": prompt}]})
         t, m = r["timings"], r["choices"][0]["message"]
         rows.append(t)
@@ -85,7 +87,7 @@ def growth(a):
     for i in range(a.turns):
         chunk = src[(i * a.chunk) % max(1, len(src)):][: a.chunk]
         msgs.append({"role": "user", "content": f"Turn {i}. Here is more code:\n{chunk}\nReply with one word."})
-        r = post("/v1/chat/completions", {"model": "q", "max_tokens": 30, "messages": msgs}, timeout=600)
+        r = post("/v1/chat/completions", {"model": MODEL, "max_tokens": 30, "messages": msgs}, timeout=600)
         msgs.append({"role": "assistant", "content": r["choices"][0]["message"].get("content") or "ok"})
         print(f"turn {i:2d} ctx {r['usage']['prompt_tokens']:6d} rss {rss_gb(a.pid):.2f} GB", flush=True)
 
