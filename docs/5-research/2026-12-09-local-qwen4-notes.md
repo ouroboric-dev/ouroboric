@@ -108,6 +108,39 @@ has the same checksum as the `UD-IQ4_XS` one, so one copy served both.
 - Unsloth's own benchmark mix scores the two quants close together: 95.2% for `UD-IQ4_XS` and 94.0% for
   `UD-Q3_K_XL`, against 95.3% for the full model (Unsloth's Qwen4 guide, 2026-12-08).
 
+## Reviewer bench
+
+The reviewer roles of the proof and UI run configurations use Qwen 3.8 27B on OpenRouter at the effort `medium`.
+To compare at no cost, `scripts/ygg-reviewer-bench.sh` gained a local mode (`--model local/NAME`): each session
+gets the engine's configuration for a local reviewer and talks to the model server.
+
+Each configuration ran 5 sessions on each of the bench's five leaves: P0 has no known fault, and P1 to P4 have one
+planted fault each. The models were served from the local server, as above. Qwen4 refuses `medium`, so it ran at
+`high` and at `low`.
+
+| | Qwen 3.8, `medium` | Qwen4, `high` | Qwen4, `low` |
+| --- | --- | --- | --- |
+| Valid reports | 25 of 25 | 25 of 25 | 25 of 25 |
+| Claims on P0 (no known fault) | 0 | 0 | 0 |
+| Planted faults found (P1 to P4) | 20 of 20 | 19 of 20 | 20 of 20 |
+| Other claims on P1 to P4 | 0 | 0 | 1 (minor) |
+| Tokens out per session, mean of the leaves | 1.8k | 1.4k | 1.0k |
+| Tokens in per session, mean of the leaves | 23.0k | 24.0k | 21.0k |
+| Wall time, 25 sessions | 11 min 40 s | 9 min 52 s | 6 min 26 s |
+
+- **The miss.** In one P3 session, Qwen4 at `high` read `server.js`, which holds the fault, and answered
+  `{"findings": []}`.
+- **The other claim.** On P4, one Qwen4 `low` session added a minor finding: logout answers 204 without a valid
+  session. The brief says both "a missing or wrong session answers 401" and, for logout, "204". [ANALYSIS: an
+  arguable reading of the brief, not an invented fault.]
+- **The October baseline.** Hosted Qwen 3.8 found every planted fault and made no claim on P0 in the October bench
+  (the journal entry of 2026-10-20 on choosing the reviewer model). Local Qwen 3.8 matched it here.
+
+[ANALYSIS] The bench is at its ceiling: every configuration found nearly every fault, so 5 sessions a leaf cannot
+separate them. It shows that Qwen4 at `low` reviews these leaves as well as Qwen 3.8 at `medium`, with about 45%
+fewer tokens out. It does not show how Qwen4 reviews in a full run, where the October smoke runs saw hosted
+Qwen 3.8 miss faults that the bench caught.
+
 ## Findings for the setup
 
 - **The new llama.cpp build serves Qwen 3.8 unchanged.** Every preset key of its entry is in the new build, and
@@ -134,8 +167,11 @@ has the same checksum as the `UD-IQ4_XS` one, so one copy served both.
 - [ANALYSIS] Context, not speed, is now the limit. At the 4-bit quant only about 0.7 GB of the card is free at
   102,400 tokens. The 3-bit quant reaches about 192K tokens at full speed; 262K tokens also needs the 2.2 GB that
   Windows holds on the card.
-- [ANALYSIS] The comparison says nothing yet about the reviewer, planner and designer roles, which run Qwen 3.8
-  on OpenRouter. Those need the reviewer bench (`scripts/ygg-reviewer-bench.sh`) on its planted-fault leaves.
+- [ANALYSIS] As a reviewer, Qwen4 at `low` matched Qwen 3.8 at `medium` on the bench, with fewer tokens. A role
+  that switches must also change its effort, because Qwen4 refuses `medium`. On OpenRouter, Qwen4's output costs
+  $0.36 per million tokens against $1.96 for Qwen 3.8 (OpenRouter's model list, 2026-12-09). The hosted Qwen4 is
+  not the local quant, and was not benched.
+- [ANALYSIS] The planner and designer roles were not compared.
 
 ## Sources
 
