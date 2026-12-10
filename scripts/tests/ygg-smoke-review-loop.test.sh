@@ -75,13 +75,13 @@ chmod +x "$T/stubs/podman" "$T/stubs/oasdiff"
 export PATH="$T/stubs:$PATH"
 
 # The stub ygg. `run` leaves a run of four tasks. studio-T001: each reviewer raises a finding in attempt 1, and
-# attempt 2 closes them. studio-T002: its move adds GET /version, and the contract gate passes by itself.
+# attempt 2 closes them. studio-T002: its move adds GET /api/version, and the contract gate passes by itself.
 # studio-T003: after the implementer's session it waits for the database to be stopped; then the check integration
 # does not run, twice, and the run stops (exit 3). `approve` is refused (exit 2). `reject` runs the checks and the
 # reviewers, then studio-T004, and ends done.
 # FAKE_ONE_REVIEW: only the first reviewer looks at attempt 1. FAKE_PROMPT_LACKS: the second prompt lacks a finding.
 # FAKE_THREE_ATTEMPTS: studio-T001 takes three attempts. FAKE_NOT_IN_SPEC: the contract gate stops the run.
-# FAKE_EXTRA_OPERATION: the gate file lists one more operation. FAKE_LEAF_LACKS: the leaf's contract has no /version.
+# FAKE_EXTRA_OPERATION: the gate file lists one more operation. FAKE_LEAF_LACKS: the leaf's contract has no /api/version.
 # FAKE_CHECK_ONCE: the check is asked once. FAKE_ATTEMPT_USED: the unanswered check is a finding and a second
 # attempt starts. FAKE_BLOCKED: the escalation gives the task up and the run goes on (exit 5). FAKE_APPROVE_OK: the
 # approval is taken. FAKE_IMPLEMENTER_AGAIN: the rejection runs the implementer. FAKE_REASON_READ: a reviewer is
@@ -195,9 +195,9 @@ if [ "$cmd" = run ]; then
   # studio-T002: the contract gate.
   quiet studio-t002-implement
   git -C "$proj/repos/api" init -q -b main
-  path="  /version:"
+  path="  /api/version:"
   [ -z "${FAKE_LEAF_LACKS:-}" ] || path="  /status:"
-  printf 'openapi: 3.1.0\npaths:\n  /healthz:\n    get: {}\n%s\n    get: {}\n' "$path" >"$proj/repos/api/openapi.yaml"
+  printf 'openapi: 3.1.0\npaths:\n  /api/healthz:\n    get: {}\n%s\n    get: {}\n' "$path" >"$proj/repos/api/openapi.yaml"
   git -C "$proj/repos/api" add openapi.yaml
   git -C "$proj/repos/api" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the leaf"
   g=studio-t002-contract-gate
@@ -209,12 +209,12 @@ if [ "$cmd" = run ]; then
     echo "Run $id stopped at approval point $g."
     exit 3
   fi
-  ev pointer_contract_checked "$g" 1 "repos/api/openapi.yaml: changes a contract that [repos/web] read by extracted edges; in the approved spec: the contract text of task studio-T002 holds the 1 operation(s) the move adds (GET /version (repos/api/openapi.yaml)), the move removes none and oasdiff reports no breaking change" "" '{"ygg.verdict": "fail"}'
+  ev pointer_contract_checked "$g" 1 "repos/api/openapi.yaml: changes a contract that [repos/web] read by extracted edges; in the approved spec: the contract text of task studio-T002 holds the 1 operation(s) the move adds (GET /api/version (repos/api/openapi.yaml)), the move removes none and oasdiff reports no breaking change" "" '{"ygg.verdict": "fail"}'
   more=()
-  [ -z "${FAKE_EXTRA_OPERATION:-}" ] || more=("- Operation added: POST /version (repos/api/openapi.yaml)")
+  [ -z "${FAKE_EXTRA_OPERATION:-}" ] || more=("- Operation added: POST /api/version (repos/api/openapi.yaml)")
   gate "$g" "passed automatically" "- Verdict: fail" \
     "- In the approved spec: yes: the contract text of task studio-T002 holds every operation the move adds, the move removes none and oasdiff reports no breaking change" \
-    "- Operation added: GET /version (repos/api/openapi.yaml)" ${more[@]+"${more[@]}"}
+    "- Operation added: GET /api/version (repos/api/openapi.yaml)" ${more[@]+"${more[@]}"}
   ev gate_auto_passed "$g" 1 ""
   ev task_done "" 0 "" studio-t002
   # studio-T003: the check with no service. The fake engine waits for the script to stop the database.
@@ -309,10 +309,10 @@ check "the reviewers: three findings in attempt 1, one of each reviewer" passes 
 check "the reviewers: the second prompt holds the three findings" passes "the reviewers: the implementer's second prompt holds all three findings"
 check "the reviewers: attempt 2 closes them and the loop passes" passes "the reviewers: attempt 2 closed the three findings and the loop passed in it"
 check "the reviewers: two implementer sessions" passes "the reviewers: studio-T001 took two implementer sessions"
-check "the contract: the move's operation is in the task's contract text" passes "the contract: Odin found the operation that studio-T002 adds, GET /version, in the task's contract text"
+check "the contract: the move's operation is in the task's contract text" passes "the contract: Odin found the operation that studio-T002 adds, GET /api/version, in the task's contract text"
 check "the contract: the gate passed by itself" passes "the contract: the gate studio-t002-contract-gate passed by itself, with no stop"
-check "the contract: the gate file lists the operation, and no other" passes "the contract: the gate file lists GET /version as the one operation added"
-check "the contract: the leaf's contract holds the path" passes "the contract: openapi.yaml on the API leaf's main holds /version"
+check "the contract: the gate file lists the operation, and no other" passes "the contract: the gate file lists GET /api/version as the one operation added"
+check "the contract: the leaf's contract holds the path" passes "the contract: openapi.yaml on the API leaf's main holds /api/version"
 check "the service: the script stopped the database of the leaf's sandbox" passes "the service: the database of the API leaf's sandbox was stopped"
 check "the service: the run stopped for a person" passes "the service: ygg run stopped for a person \(exit 3"
 check "the service: the check ran twice and judged nothing" passes "the service: the check integration of studio-T003 ran twice in attempt 1, and a service did not answer it"
@@ -367,7 +367,7 @@ check "and the script says so" has "NOTE  the approval and the rejection: not st
 new_case; FAKE_EXTRA_OPERATION=1 smoke
 check "a gate file with one more operation fails" fails "as the one operation added"
 new_case; FAKE_LEAF_LACKS=1 smoke
-check "a leaf whose contract lacks the path fails" fails "holds /version"
+check "a leaf whose contract lacks the path fails" fails "holds /api/version"
 new_case; FAKE_NO_DB=1 smoke
 check "a sandbox with no database to stop: exit 1" [ "$rc" -eq 1 ]
 check "a sandbox with no database to stop fails" fails "the database of the API leaf's sandbox was stopped"
@@ -446,7 +446,7 @@ for r in spec-compliance simplicity quality; do
   check "the reviewer $r of the task with no service has one session: it looks once, after the rejection" [ "$(steps "studio-t003-implement-$r")" -eq 1 ]
 done
 check "the implementer of the task with no service has one session: a rejection must not run it" [ "$(steps studio-t003-implement)" -eq 1 ]
-check "the second task's contract text gives the one operation GET /version" bash -c 'grep "\"id\": \"studio-T002\"" -A 6 "$1" | grep -q "\"contract\": \"openapi: 3.1.0.*paths:.n  /version:.n    get:"' _ "$F/script.yaml"
+check "the second task's contract text gives the one operation GET /api/version" bash -c 'grep "\"id\": \"studio-T002\"" -A 6 "$1" | grep -q "\"contract\": \"openapi: 3.1.0.*paths:.n  /api/version:.n    get:"' _ "$F/script.yaml"
 check "no other task has contract text" [ "$(grep -c '"contract": ' "$F/script.yaml")" -eq 1 ]
 check "three tasks are in the API leaf and one in the web leaf" bash -c '[ "$(grep -c "\"layer\": \"repos/api\"" "$1")" -eq 3 ] && [ "$(grep -c "\"layer\": \"repos/web\"" "$1")" -eq 1 ]' _ "$F/script.yaml"
 check "the spec names a leaf of each build realm, and the runtime realm" bash -c 'grep -q "\"realm\": \"helheim-go\"" "$1" && grep -q "\"realm\": \"midgard-react\"" "$1" && grep -q "\"runtime\": {\"realm\": \"niflheim-local\"" "$1"' _ "$F/script.yaml"

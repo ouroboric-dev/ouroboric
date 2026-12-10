@@ -158,7 +158,7 @@ what, folder = sys.argv[1], sys.argv[2]
 want_views = [
     {"id": "status", "address": "/status", "prototype": "status.html"},
     {"id": "status", "state": "unavailable", "address": "/status", "prototype": "status.unavailable.html",
-     "answer": {"method": "GET", "path": "/healthz", "status": 503}},
+     "answer": {"method": "GET", "path": "/api/healthz", "status": 503}},
 ]
 names = ["%s.%s.%s.%d.%s.png" % (v["id"], v.get("state") or "_", m, w, s)
          for v in want_views for m in ("light", "dark") for w in (390, 820, 1280) for s in ("built", "prototype")]
@@ -197,7 +197,7 @@ if what == "none":
 sys.exit(2)
 PY
   }
-  check "the manifest lists 24 pictures of the 2 views (the screen, and its state unavailable with the answer GET /healthz 503), in the order of the reviewers' list ($folder/manifest.json)" \
+  check "the manifest lists 24 pictures of the 2 views (the screen, and its state unavailable with the answer GET /api/healthz 503), in the order of the reviewers' list ($folder/manifest.json)" \
     judge manifest "$folder"
   check "each of the 24 pictures is a PNG of the manifest's hash, within 2 MiB, 1280 x 1632 pixels and 18 MiB in all" judge files "$folder"
   for who in spec-compliance quality; do

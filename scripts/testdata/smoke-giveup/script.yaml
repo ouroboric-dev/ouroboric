@@ -36,7 +36,7 @@ steps:
           {"title": "Studio status", "slug": "status",
            "summary": "The API has a package that says its version, 0.1.0; the web app has a status page.",
            "architecture": "repos/api holds the package internal/version; repos/web has the page /status, which reads the health path of the API through its copy of the contract.",
-           "interfaces": "GET /healthz, as the templates' contract has it. No route is added.",
+           "interfaces": "GET /api/healthz, as the templates' contract has it. No route is added.",
            "data_model": "None: the version is a constant of the API.",
            "acceptance_criteria": "The function Said of internal/version answers 0.1.0; /status says whether the studio takes bookings.",
            "security": "The package and the page read nothing private and need no login.",
@@ -171,7 +171,7 @@ steps:
               import type { StatusScreen } from "./screen";
 
               async function readOpen(): Promise<boolean> {
-                const { data } = await api.GET("/healthz");
+                const { data } = await api.GET("/api/healthz");
                 return data !== undefined;
               }
 

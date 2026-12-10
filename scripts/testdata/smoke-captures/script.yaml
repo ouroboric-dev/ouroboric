@@ -30,8 +30,8 @@ steps:
         output: |
           {"title": "Studio status", "slug": "status", "summary": "A web app with a status page.",
            "architecture": "repos/web only; it reads the health path of its contract.",
-           "interfaces": "GET /healthz, as the template's contract has it: 200 when the server is up, 503 when it is not.", "data_model": "None.",
-           "acceptance_criteria": "/status says whether the studio takes bookings. When GET /healthz answers 503, it says that the status cannot be read now.",
+           "interfaces": "GET /api/healthz, as the template's contract has it: 200 when the server is up, 503 when it is not.", "data_model": "None.",
+           "acceptance_criteria": "/status says whether the studio takes bookings. When GET /api/healthz answers 503, it says that the status cannot be read now.",
            "security": "The page reads nothing private.", "testing": "A unit test of the view in each of its states.",
            "decisions": [], "deviations": [],
            "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio."}}}}
@@ -64,11 +64,11 @@ steps:
           {"title": "Studio status", "slug": "status", "goal": "The web app says whether Example Studio takes bookings.",
            "decisions": [], "risks": [],
            "tasks": [
-            {"id": "status-T001", "title": "The status page", "criteria": ["/status says whether the studio takes bookings.", "When GET /healthz answers 503 the page says that the status cannot be read now.", "The page uses the component status-card."],
+            {"id": "status-T001", "title": "The status page", "criteria": ["/status says whether the studio takes bookings.", "When GET /api/healthz answers 503 the page says that the status cannot be read now.", "The page uses the component status-card."],
              "named_test": "src/screens/status/view.test.tsx", "layer": "repos/web", "size": "S", "depends_on": [],
-             "text": "Build the screen status at /status, with the component status-card of the UI design, and its state unavailable for the answer 503 of GET /healthz.",
-             "contract": "openapi: 3.1.0\ninfo: { title: API, version: 0.1.0 }\npaths:\n  /healthz:\n    get:\n      operationId: getHealth\n      responses:\n        \"200\":\n          description: The server is up.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [ok] } } }\n              example: { status: ok }\n        \"503\":\n          description: The server is up but its database does not answer.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [database unavailable] } } }\n              example: { status: database unavailable }\n",
-             "screens": [{"screen": "status"}, {"screen": "status", "state": "unavailable", "answer": {"method": "GET", "path": "/healthz", "status": 503}}]}]}
+             "text": "Build the screen status at /status, with the component status-card of the UI design, and its state unavailable for the answer 503 of GET /api/healthz.",
+             "contract": "openapi: 3.1.0\ninfo: { title: API, version: 0.1.0 }\npaths:\n  /api/healthz:\n    get:\n      operationId: getHealth\n      responses:\n        \"200\":\n          description: The server is up.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [ok] } } }\n              example: { status: ok }\n        \"503\":\n          description: The server is up but its database does not answer.\n          content:\n            application/json:\n              schema: { type: object, required: [status], properties: { status: { type: string, enum: [database unavailable] } } }\n              example: { status: database unavailable }\n",
+             "screens": [{"screen": "status"}, {"screen": "status", "state": "unavailable", "answer": {"method": "GET", "path": "/api/healthz", "status": 503}}]}]}
   reuse-review:
     - result: { status: ok, summary: nothing to remove, usage: { in: 500, out: 50, turns: 1 }, output: '{"verdict": "Nothing to remove.", "items": []}' }
   status-t001-implement:
@@ -117,7 +117,7 @@ steps:
               import type { StatusScreen } from "./screen";
 
               async function readOpen(): Promise<boolean> {
-                const { data } = await api.GET("/healthz");
+                const { data } = await api.GET("/api/healthz");
                 return data !== undefined;
               }
 
