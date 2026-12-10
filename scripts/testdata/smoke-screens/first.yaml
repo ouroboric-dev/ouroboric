@@ -27,7 +27,7 @@ steps:
         output: |
           {"title": "Studio status", "slug": "status", "summary": "A web app with a status page and a visit page.",
            "architecture": "repos/web only; it reads the health path of its contract.",
-           "interfaces": "GET /healthz, as the template's contract has it.", "data_model": "None.",
+           "interfaces": "GET /api/healthz, as the template's contract has it.", "data_model": "None.",
            "acceptance_criteria": "/status and /visit each say whether the studio takes bookings.",
            "security": "The pages read nothing private.", "testing": "A unit test of each view.",
            "decisions": [], "deviations": [],
@@ -107,7 +107,7 @@ steps:
               import type { StatusScreen } from "./screen";
 
               async function readOpen(): Promise<boolean> {
-                const { data } = await api.GET("/healthz");
+                const { data } = await api.GET("/api/healthz");
                 return data !== undefined;
               }
 
@@ -264,7 +264,7 @@ steps:
               import type { VisitScreen } from "./screen";
 
               async function readAnswer(): Promise<boolean> {
-                const { data } = await api.GET("/healthz");
+                const { data } = await api.GET("/api/healthz");
                 return data !== undefined;
               }
 

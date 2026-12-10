@@ -8,7 +8,7 @@
 #   - the reviewers (studio-T001): in attempt 1 every check passes and each of the three reviewers looks and raises
 #     one finding, whatever the reviewer before it found; the implementer's second prompt holds all three; attempt 2
 #     closes them, and the task takes two implementer sessions;
-#   - the contract (studio-T002): the task's contract text gives GET /version and its work adds that operation to
+#   - the contract (studio-T002): the task's contract text gives GET /api/version and its work adds that operation to
 #     the leaf's openapi.yaml; the pointer-contract gate passes by itself, and its gate file lists the operation;
 #   - the service (studio-T003): after the implementer's session this script stops the database of the API leaf's
 #     sandbox (the container of the service postgres in the compose project of the container that the run's ledger
@@ -77,7 +77,7 @@ ygg="${YGG_CMD:-ygg}"
 data="$HERE/testdata/smoke-review-loop"
 t1=studio-T001 t2=studio-T002 t3=studio-T003 t4=studio-T004
 n1="${t1,,}-implement" g2="${t2,,}-contract-gate" n3="${t3,,}-implement"
-operation="GET /version (repos/api/openapi.yaml)"
+operation="GET /api/version (repos/api/openapi.yaml)"
 reason="The database answers again: run the checks of this work once more."
 
 work="$(mktemp -d "$dir/smoke-review-loop-$(date +%Y%m%d-%H%M%S).XXXX")"
@@ -177,7 +177,7 @@ gate_lists() { # the gate file says it passed by itself, why, and names the one 
   grep -q '^- Decision: passed automatically$' "$f" && grep -q '^- In the approved spec: yes: ' "$f" &&
     [ "$(grep '^- Operation added: ' "$f")" = "- Operation added: $operation" ]
 }
-leaf_has() { git -C "$project/repos/api" show main:openapi.yaml | grep -q '^  /version:$'; }
+leaf_has() { git -C "$project/repos/api" show main:openapi.yaml | grep -q '^  /api/version:$'; }
 ran_twice() { # before the escalation the check integration ran twice in attempt 1, and neither run judged the work
   led 'at(.event == "escalation" and node($n)) as $e | $e != null
     and ([.[:$e][] | select(.event == "check_result" and node($n) and ((."ygg.result" // "") | startswith("integration:")))]
@@ -258,10 +258,10 @@ else
   check "the reviewers: the implementer's second prompt holds all three findings ($R/transcripts/$n1-2.json)" told_three
   check "the reviewers: attempt 2 closed the three findings and the loop passed in it" closed_three
   check "the reviewers: $t1 took two implementer sessions" two_sessions
-  check "the contract: Odin found the operation that $t2 adds, GET /version, in the task's contract text (pointer_contract_checked)" in_spec
+  check "the contract: Odin found the operation that $t2 adds, GET /api/version, in the task's contract text (pointer_contract_checked)" in_spec
   check "the contract: the gate $g2 passed by itself, with no stop" gate_passed
-  check "the contract: the gate file lists GET /version as the one operation added ($R/gates/$g2-1.md)" gate_lists
-  check "the contract: openapi.yaml on the API leaf's main holds /version" leaf_has
+  check "the contract: the gate file lists GET /api/version as the one operation added ($R/gates/$g2-1.md)" gate_lists
+  check "the contract: openapi.yaml on the API leaf's main holds /api/version" leaf_has
   check "the service: the database of the API leaf's sandbox was stopped after the implementer's session of $t3 ($work/fault.txt)" grep -q '^stopped ' "$work/fault.txt"
   rc=0
   [ "$run_rc" -eq 3 ] || rc=1

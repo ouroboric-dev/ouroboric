@@ -5,7 +5,7 @@
 #                a test that holds its answer in a variable; the ladder passes, and each of the three reviewers
 #                raises one major finding. The second session repairs the three places, and each reviewer closes its
 #                finding with proof: the line it read and a check that passed.
-#   studio-T002  The contract gate. The task's contract text gives one operation, GET /version, and the session adds
+#   studio-T002  The contract gate. The task's contract text gives one operation, GET /api/version, and the session adds
 #                the route and that operation to the leaf's openapi.yaml. The web app reads that contract, so the
 #                move is a contract move; the operation is in the task's contract text, so the gate needs no person.
 #   studio-T003  A check with no service. One implementer's session and one session of each reviewer, and no more:
@@ -29,9 +29,9 @@ steps:
         output: |
           {"title": "Studio status", "slug": "studio",
            "summary": "Example Studio's server says its version and holds the studio's name, and its web app says whether the studio takes bookings.",
-           "goals": "The server says its version at /version and holds the studio's name in one place; a visitor sees whether the studio takes bookings.",
+           "goals": "The server says its version at /api/version and holds the studio's name in one place; a visitor sees whether the studio takes bookings.",
            "non_goals": "No login, no other page.",
-           "success_criteria": "GET /version answers 0.1.0, and the status page says one thing.",
+           "success_criteria": "GET /api/version answers 0.1.0, and the status page says one thing.",
            "context": "Example Studio is a made-up photography studio.",
            "product_at_user_level": "A visitor opens a page and reads whether the studio takes bookings.",
            "decisions": [], "open_questions": []}
@@ -42,11 +42,11 @@ steps:
         usage: { in: 1000, out: 100, turns: 2 }
         output: |
           {"title": "Studio status", "slug": "studio",
-           "summary": "The API has a package that says its version, 0.1.0, the route GET /version and a package that holds the studio's name; the web app has a status page.",
-           "architecture": "repos/api holds the packages internal/version and internal/studio and serves /version; repos/web has the page /status, which reads the health path of the API through its copy of the contract.",
-           "interfaces": "GET /healthz, as the templates' contract has it. GET /version answers 200 with {\"version\": string}; any other method answers 405.",
+           "summary": "The API has a package that says its version, 0.1.0, the route GET /api/version and a package that holds the studio's name; the web app has a status page.",
+           "architecture": "repos/api holds the packages internal/version and internal/studio and serves /api/version; repos/web has the page /status, which reads the health path of the API through its copy of the contract.",
+           "interfaces": "GET /api/healthz, as the templates' contract has it. GET /api/version answers 200 with {\"version\": string}; any other method answers 405.",
            "data_model": "None: the version and the studio's name are constants of the API.",
-           "acceptance_criteria": "The function Said of internal/version answers 0.1.0; GET /version answers 200 with {\"version\": \"0.1.0\"}; the function Name of internal/studio answers Example Studio; /status says whether the studio takes bookings.",
+           "acceptance_criteria": "The function Said of internal/version answers 0.1.0; GET /api/version answers 200 with {\"version\": \"0.1.0\"}; the function Name of internal/studio answers Example Studio; /status says whether the studio takes bookings.",
            "security": "The packages, the route and the page read nothing private and need no login.",
            "testing": "Go tests of the packages and of the handler, and a unit test of the view.",
            "decisions": [], "deviations": [],
@@ -99,10 +99,10 @@ steps:
              "named_test": "internal/version/version_test.go TestVersionIsSaid", "layer": "repos/api", "size": "S", "depends_on": [],
              "text": "Add the package internal/version to the API, with the function Said, which answers the server's version, 0.1.0."},
             {"id": "studio-T002", "title": "The API serves its version",
-             "criteria": ["GET /version answers 200 with the JSON {\"version\": \"0.1.0\"}.", "Any other method on /version answers 405.", "openapi.yaml describes /version."],
+             "criteria": ["GET /api/version answers 200 with the JSON {\"version\": \"0.1.0\"}.", "Any other method on /api/version answers 405.", "openapi.yaml describes /api/version."],
              "named_test": "internal/httpapi/version_test.go TestVersionIsServed", "layer": "repos/api", "size": "S", "depends_on": ["studio-T001"],
-             "text": "Add the route GET /version to the API. It answers 200 with the JSON {\"version\": \"0.1.0\"}; any other method answers 405. Describe it in openapi.yaml.",
-             "contract": "openapi: 3.1.0\ninfo: { title: Studio API, version: 0.1.0 }\npaths:\n  /version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\":\n          description: The server's version.\n"},
+             "text": "Add the route GET /api/version to the API. It answers 200 with the JSON {\"version\": \"0.1.0\"}; any other method answers 405. Describe it in openapi.yaml.",
+             "contract": "openapi: 3.1.0\ninfo: { title: Studio API, version: 0.1.0 }\npaths:\n  /api/version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\":\n          description: The server's version.\n"},
             {"id": "studio-T003", "title": "The API holds the studio's name",
              "criteria": ["The function Name of the package internal/studio answers Example Studio.", "No route and no contract changes."],
              "named_test": "internal/studio/studio_test.go TestNameIsTheStudios", "layer": "repos/api", "size": "S", "depends_on": ["studio-T002"],
@@ -213,9 +213,9 @@ steps:
 
               func TestVersionIsServed(t *testing.T) {
               	rec := httptest.NewRecorder()
-              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/version", nil))
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/version", nil))
               	if rec.Code != http.StatusOK {
-              		t.Fatalf("GET /version = %d, want 200", rec.Code)
+              		t.Fatalf("GET /api/version = %d, want 200", rec.Code)
               	}
               	var body map[string]string
               	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["version"] != "0.1.0" {
@@ -225,9 +225,9 @@ steps:
 
               func TestOnlyGetReachesVersion(t *testing.T) {
               	rec := httptest.NewRecorder()
-              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/version", nil))
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/version", nil))
               	if rec.Code != http.StatusMethodNotAllowed {
-              		t.Errorf("POST /version = %d, want 405", rec.Code)
+              		t.Errorf("POST /api/version = %d, want 405", rec.Code)
               	}
               }
         - write:
@@ -237,7 +237,7 @@ steps:
 
               import "net/http"
 
-              // version is the API's version, as /version reports it.
+              // version is the API's version, as /api/version reports it.
               const version = "0.1.0"
 
               func versionHandler(w http.ResponseWriter, _ *http.Request) {
@@ -247,7 +247,7 @@ steps:
             argv:
               - sed
               - -i
-              - 's|^\tmux.HandleFunc("/", notFound)|\tmux.HandleFunc("/version", only(http.MethodGet, versionHandler))\n&|'
+              - 's|^\tmux.HandleFunc("/", notFound)|\tmux.HandleFunc("/api/version", only(http.MethodGet, versionHandler))\n&|'
               - internal/httpapi/server.go
         - run:
             argv:
@@ -255,7 +255,7 @@ steps:
               - -c
               - |
                 cat >> openapi.yaml <<'EOF'
-                  /version:
+                  /api/version:
                     get:
                       operationId: getVersion
                       summary: Which version the server is
@@ -337,7 +337,7 @@ steps:
               import type { StatusScreen } from "./screen";
 
               async function readOpen(): Promise<boolean> {
-                const { data } = await api.GET("/healthz");
+                const { data } = await api.GET("/api/healthz");
                 return data !== undefined;
               }
 

@@ -73,7 +73,7 @@ env = os.environ.get
 views = [{"id": "status", "address": "/status", "prototype": "status.html"}]
 if not env("FAKE_ONE_VIEW"):
     views.append({"id": "status", "state": "unavailable", "address": "/status", "prototype": "status.unavailable.html",
-                  "answer": {"method": "GET", "path": "/healthz", "status": 503}})
+                  "answer": {"method": "GET", "path": "/api/healthz", "status": 503}})
 names = []
 for v in views:
     for m in ("light", "dark"):
@@ -240,7 +240,7 @@ check "and makes nothing" nothing_made
 # --- the fixtures ---
 check "the scripted answers say Example Studio and read images" bash -c 'grep -q "Example Studio" "$1/script.yaml" && grep -q "^images: true$" "$1/script.yaml"' _ "$F"
 check "every scripted session of the run is there" bash -c 'for k in design spec conformance ui-design plan reuse-review status-t001-implement status-t001-implement-spec-compliance status-t001-implement-simplicity status-t001-implement-quality retro; do grep -q "^  $k:$" "$1/script.yaml" || exit 1; done' _ "$F"
-check "the plan's one task lists the screen and its state with the answer" bash -c 'grep -q "\"state\": \"unavailable\", \"answer\": {\"method\": \"GET\", \"path\": \"/healthz\", \"status\": 503}" "$1/script.yaml"' _ "$F"
+check "the plan's one task lists the screen and its state with the answer" bash -c 'grep -q "\"state\": \"unavailable\", \"answer\": {\"method\": \"GET\", \"path\": \"/api/healthz\", \"status\": 503}" "$1/script.yaml"' _ "$F"
 check "the fixtures hold no real company's name" bash -c '! grep -q -i -E "talita|tali\.photo|ouroboric" "$1/script.yaml" "$1/brief.md"' _ "$F"
 
 hermetic_done

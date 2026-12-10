@@ -20,11 +20,11 @@ steps:
         usage: { in: 1000, out: 100, turns: 2 }
         output: |
           {"title": "Studio API version", "slug": "version",
-           "summary": "GET /version answers {\"version\": \"0.1.0\"}.",
-           "architecture": "repos/api serves /version.",
-           "interfaces": "GET /version answers 200 with {\"version\": string}; any other method answers 405.",
+           "summary": "GET /api/version answers {\"version\": \"0.1.0\"}.",
+           "architecture": "repos/api serves /api/version.",
+           "interfaces": "GET /api/version answers 200 with {\"version\": string}; any other method answers 405.",
            "data_model": "None: the version is a constant of the API.",
-           "acceptance_criteria": "GET /version answers 200 with the JSON {\"version\": \"0.1.0\"}.",
+           "acceptance_criteria": "GET /api/version answers 200 with the JSON {\"version\": \"0.1.0\"}.",
            "security": "The route reads nothing and needs no login.",
            "testing": "A Go test of the handler.",
            "decisions": [], "deviations": [],
@@ -40,10 +40,10 @@ steps:
            "decisions": [], "risks": [],
            "tasks": [
             {"id": "version-T001", "title": "The API says its version",
-             "criteria": ["GET /version answers 200 with the JSON {\"version\": \"0.1.0\"}.", "Any other method on /version answers 405.", "openapi.yaml describes /version."],
+             "criteria": ["GET /api/version answers 200 with the JSON {\"version\": \"0.1.0\"}.", "Any other method on /api/version answers 405.", "openapi.yaml describes /api/version."],
              "named_test": "internal/httpapi/version_test.go TestVersionIsServed", "layer": "repos/api", "size": "S", "depends_on": [],
-             "text": "Add the route GET /version to the API. It answers 200 with the JSON {\"version\": \"0.1.0\"}; any other method answers 405. Describe it in openapi.yaml.",
-             "contract": "openapi: 3.1.0\ninfo: { title: Studio API, version: 0.1.0 }\npaths:\n  /version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\":\n          description: The server's version.\n"}]}
+             "text": "Add the route GET /api/version to the API. It answers 200 with the JSON {\"version\": \"0.1.0\"}; any other method answers 405. Describe it in openapi.yaml.",
+             "contract": "openapi: 3.1.0\ninfo: { title: Studio API, version: 0.1.0 }\npaths:\n  /api/version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\":\n          description: The server's version.\n"}]}
   version-t001-implement:
     - actions:
         - write:
@@ -202,9 +202,9 @@ steps:
 
               func TestVersionIsServed(t *testing.T) {
               	rec := httptest.NewRecorder()
-              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/version", nil))
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/version", nil))
               	if rec.Code != http.StatusOK {
-              		t.Fatalf("GET /version = %d, want 200", rec.Code)
+              		t.Fatalf("GET /api/version = %d, want 200", rec.Code)
               	}
               	var body map[string]string
               	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["version"] != "0.1.0" {
@@ -214,9 +214,9 @@ steps:
 
               func TestOnlyGetReachesVersion(t *testing.T) {
               	rec := httptest.NewRecorder()
-              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/version", nil))
+              	New(Deps{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/version", nil))
               	if rec.Code != http.StatusMethodNotAllowed {
-              		t.Errorf("POST /version = %d, want 405", rec.Code)
+              		t.Errorf("POST /api/version = %d, want 405", rec.Code)
               	}
               }
         - write:
@@ -226,7 +226,7 @@ steps:
 
               import "net/http"
 
-              // version is the API's version, as /version reports it.
+              // version is the API's version, as /api/version reports it.
               const version = "0.1.0"
 
               func versionHandler(w http.ResponseWriter, _ *http.Request) {
@@ -236,7 +236,7 @@ steps:
             argv:
               - sed
               - -i
-              - 's|^\tmux.HandleFunc("/", notFound)|\tmux.HandleFunc("/version", only(http.MethodGet, versionHandler))\n&|'
+              - 's|^\tmux.HandleFunc("/", notFound)|\tmux.HandleFunc("/api/version", only(http.MethodGet, versionHandler))\n&|'
               - internal/httpapi/server.go
         - run:
             argv:
@@ -244,7 +244,7 @@ steps:
               - -c
               - |
                 cat >> openapi.yaml <<'EOF'
-                  /version:
+                  /api/version:
                     get:
                       operationId: getVersion
                       summary: Which version the server is

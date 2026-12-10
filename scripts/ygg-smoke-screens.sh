@@ -218,7 +218,7 @@ else
       seen=nothing
       ! told "$t" "$first_folder" >/dev/null 2>&1 || seen="the folder of the first UI design"
       ! told "$t" "src/screens/status" >/dev/null 2>&1 || seen="$seen, a path of the first run's code"
-      ! told "$t" "/healthz" >/dev/null 2>&1 || seen="$seen, the path /healthz of the leaf's contract"
+      ! told "$t" "/api/healthz" >/dev/null 2>&1 || seen="$seen, the path /api/healthz of the leaf's contract"
       note "second run: the $stage prompt names of what was there: ${seen#nothing, }"
     done
   fi
