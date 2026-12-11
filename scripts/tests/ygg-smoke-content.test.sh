@@ -62,7 +62,7 @@ cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
-[ "$1" = run ] || { echo "built"; exit 0; }
+[ "$1" = run ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
 proj='' graph=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
 ev() { jq -cn --arg e "$1" --arg n "$2" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": "x"}'; }
@@ -140,6 +140,13 @@ new_case; FAKE_LIBS_RC=3 smoke
 check "one run stopped: exit 1" [ "$rc" -eq 1 ]
 check "one run stopped: named with its exit code" fails "voluspa/software run: ygg run ended done \(exit 3"
 
+# --- a sandbox build that fails ---
+new_case; FAKE_BUILD_RC=1 smoke
+check "a failed build: exit 1" [ "$rc" -eq 1 ]
+check "a failed build: the verdict says so" has "smoke-content: FAIL (the sandbox build failed)"
+check "a failed build: the folder is named" has "smoke-content: the folder is $C/it/smoke-content-"
+check "a failed build starts no run" bash -c '! grep -q "^run " "$1"' _ "$C/args"
+
 # --- refusals, before anything is made ---
 made() { [ -n "$(find "$C/it" -maxdepth 1 -name 'smoke-content-*')" ]; }
 nothing_made() { ! made && [ ! -s "$C/args" ]; }
@@ -156,6 +163,12 @@ check "a missing design input makes nothing" nothing_made
 new_case; run "$S/ygg-smoke-content.sh" --folder "$C/it" --yggdrasil "$T/umbrella"
 check "a YGG_CMD of one file without build facts: exit 2" [ "$rc" -eq 2 ]
 check "and makes nothing" nothing_made
+for bad in "a'b" 'a&b' 'a|b' 'a\b'; do
+  new_case; mkdir -p "$C/it/$bad"; printf 'sandbox:\n  engine: unix://%s/engine.sock\n' "$C" >"$C/it/$bad/factory.yaml"
+  run "$S/ygg-smoke-content.sh" --folder "$C/it/$bad" --yggdrasil "$T/umbrella" --any-ygg
+  check "a folder named $bad is refused: exit 2" [ "$rc" -eq 2 ]
+  check "a folder named $bad makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it/$bad" "$C/args"
+done
 new_case; smoke --nonsense
 check "an unknown option: exit 2" [ "$rc" -eq 2 ]
 

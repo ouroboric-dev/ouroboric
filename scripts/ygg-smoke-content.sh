@@ -61,8 +61,8 @@ done
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
 ygg_guard smoke-content "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
-# A & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
-case "$umbrella$dir$engine" in *[\&\|\\]*) fail "a folder or the engine holds one of & | \\" ;; esac
+# A ' & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
+case "$umbrella$dir$engine" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
 
 work="$(mktemp -d "$dir/smoke-content-$(date +%Y%m%d-%H%M%S).XXXX")"
 chmod 755 "$work"
@@ -96,7 +96,13 @@ verdict() { # verdict RC DESCRIPTION: PASS when RC is 0
 
 if [ "$build" -eq 1 ]; then
   echo "smoke-content: building the sandbox images (a built stack is skipped)"
-  eval "$ygg sandbox build --config '$cfg' --all"
+  build_rc=0
+  eval "$ygg sandbox build --config '$cfg' --all" || build_rc=$?
+  if [ "$build_rc" -ne 0 ]; then
+    echo "smoke-content: the folder is $work"
+    echo "smoke-content: FAIL (the sandbox build failed)"
+    exit 1
+  fi
 fi
 
 R="" run_rc=0
