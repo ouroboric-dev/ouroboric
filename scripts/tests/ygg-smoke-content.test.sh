@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Tests for ygg-smoke-content.sh (content smoke, CS-T02).   scripts/tests/ygg-smoke-content.test.sh
+# A stub `ygg` stands in for the factory and its engine: it logs its arguments and writes the ledger of a run in the
+# project it is given, with the faults a case asks for. No model, no engine, no network, no money.
+# shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=hermetic.sh
+. "$HERE/hermetic.sh"
+HERMETIC_TOOLS="git jq sed" hermetic_enter "$@"
+S="$HERE/.."
+fail=0
+check() {
+  local d="$1"; shift
+  if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
+}
+new_case() { C="$(mktemp -d "$T/case.XXXXXX")"; mkdir -p "$C/it"; printf 'sandbox:\n  engine: unix://%s/engine.sock\n' "$C" >"$C/it/factory.yaml"; export FAKE_ARGS_LOG="$C/args"; : >"$C/args"; }
+run() {
+  hermetic_path_ok "$PATH" || { echo "FAIL the test's PATH leaves its folder: $PATH"; exit 3; }
+  "$@" >"$T/out" 2>&1; rc=$?
+}
+smoke() { run "$S/ygg-smoke-content.sh" --folder "$C/it" --yggdrasil "$T/umbrella" --any-ygg "$@"; }
+has() { grep -q -F -- "$1" "$T/out"; }
+hasnt() { ! grep -q -F -- "$1" "$T/out"; }
+passes() { grep -q -E -- "^PASS  .*$1" "$T/out"; }
+fails() { grep -q -E -- "^FAIL  .*$1" "$T/out"; }
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export YGG_ENGINE_CHECK=0
+
+# A made-up umbrella with the kit.
+U="$T/umbrella"
+K="$U/odin/testdata/smoke-content"
+mkdir -p "$K" "$U/midgard-react/testdata/design-input" "$U/voluspa"
+printf '{}\n' >"$U/midgard-react/testdata/design-input/tokens.json"
+printf '# Brief\n' >"$K/brief.md"
+printf 'sessions: {}\n' >"$K/script.yaml"
+cat >"$K/factory.example.yaml" <<'EOF'
+mode: unattended
+gates:
+  design: auto
+  ui: auto
+roles:
+  planner: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml }
+  reviewer: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml }
+sandbox:
+  engine: unix:///mnt/wsl/podman-sockets/podman-machine-default/podman-user.sock
+  mounts:
+    - { host: /home/OPERATOR/ygg, engine: /mnt/wsl/ygg-bind }
+realms:
+  dir: /home/OPERATOR/yggdrasil
+graphs:
+  dir: /home/OPERATOR/yggdrasil/voluspa
+libraries:
+  voluspa: { dir: /home/OPERATOR/yggdrasil/voluspa }
+  jormungandr: { dir: /home/OPERATOR/yggdrasil/jormungandr }
+EOF
+
+# The stub ygg. The graph of `run` says which of the two runs this is. FAKE_LIBS_EXTRA: the library run starts one
+# more node. FAKE_LIBS_REVERSED: it writes the reviewers' lines in the other order. FAKE_PACK_RC, FAKE_LIBS_RC: a
+# run's exit code (a run that is not done ends at node `review-web`, in both runs when both are set).
+cat >"$T/bin/fake-ygg" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+echo "$*" >>"$FAKE_ARGS_LOG"
+ev() { jq -cn --arg e "$1" --arg n "$2" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": "x"}'; }
+if [ "$1" = approve ]; then # approve ID GATE --project P --note TEXT: the run goes on to its end
+  id="$2" gate="$3" proj=''
+  while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; esac; shift; done
+  { ev gate_approved "$gate"; ev run_finished ""; } >>"$proj/.factory/runs/$id/ledger.jsonl"
+  echo "Run $id is done."
+  exit 0
+fi
+[ "$1" = run ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
+proj='' graph=''
+while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
+if [ "$graph" = software ]; then id=20261211-000001-aaaaaa rc="${FAKE_PACK_RC:-0}"; else id=20261211-000002-bbbbbb rc="${FAKE_LIBS_RC:-0}"; fi
+R="$proj/.factory/runs/$id"
+mkdir -p "$R"
+{
+  ev run_started ""
+  ev node_started design
+  ev node_finished design
+  ev node_started plan
+  ev node_finished plan
+  if [ "$graph" != software ] && [ -n "${FAKE_LIBS_REVERSED:-}" ]; then
+    ev node_started review-web; ev node_started review-api
+    ev node_finished review-web; ev node_finished review-api
+  else
+    ev node_started review-api; ev node_started review-web
+    ev node_finished review-api; ev node_finished review-web
+  fi
+  { [ "$graph" = software ] || [ -z "${FAKE_LIBS_EXTRA:-}" ]; } || ev node_started extra
+  ev check_result lint
+  if [ -n "${FAKE_STOP_GATE:-}" ]; then ev gate_pending "$FAKE_STOP_GATE"
+  elif [ "$rc" -eq 0 ]; then ev run_finished ""; else ev node_failed review-web; ev run_failed ""; fi
+} >"$R/ledger.jsonl"
+if [ -n "${FAKE_STOP_GATE:-}" ]; then # FAKE_STOP_GATE: both runs stop at this approval point
+  echo "Run $id stopped at approval point $FAKE_STOP_GATE. Read $R/gates, then run one of:"
+  echo "  ygg approve $id $FAKE_STOP_GATE [--note \"...\" | --decisions <file>]"
+  exit 3
+fi
+echo "Run $id ended."
+exit "$rc"
+EOF
+chmod +x "$T/bin/fake-ygg"
+export YGG_CMD="$T/bin/fake-ygg"
+
+# --- two equal runs, the reviewers in another order in the second ---
+new_case; FAKE_LIBS_REVERSED=1 smoke
+check "equal runs: exit 0" [ "$rc" -eq 0 ]
+check "equal runs: PASS same" passes "the two ledgers are the same"
+check "equal runs: both ended done" passes "the software run ended done"
+check "equal runs: the library run ended done" passes "the voluspa/software run ended done"
+check "equal runs: verdict" has "smoke-content: PASS"
+check "equal runs: no FAIL line" hasnt "FAIL  "
+check "equal runs: the folder is named" has "smoke-content: the folder is $C/it/smoke-content-"
+check "ygg ran twice" [ "$(grep -c '^run ' "$C/args")" -eq 2 ]
+check "the first run is the pack, the second the library graph" bash -c '[ "$(grep "^run " "$1" | sed -n 1p | grep -c -- "--graph software ")" -eq 1 ] && [ "$(grep "^run " "$1" | sed -n 2p | grep -c -- "--graph voluspa/software ")" -eq 1 ]' _ "$C/args"
+check "both runs use the kit's brief and the design input" bash -c '[ "$(grep -c -F -- "--brief '"$K"'/brief.md" "$1")" -eq 2 ] && [ "$(grep -c -F -- "--design '"$U"'/midgard-react/testdata/design-input" "$1")" -eq 2 ]' _ "$C/args"
+W="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "the output of each run is kept" bash -c '[ -s "$1/pack-run.txt" ] && [ -s "$1/libs-run.txt" ]' _ "$W"
+check "two projects, one per graph" bash -c '[ "$(find "$1" -mindepth 1 -maxdepth 1 -type d -name "project-*" | wc -l)" -eq 2 ]' _ "$W"
+check "each project has its first commit" bash -c 'for p in "$1"/project-*; do git -C "$p" log --format=%s | grep -q . || exit 1; done' _ "$W"
+check "the spend journal is kept in the work folder" grep -q "XDG_STATE_HOME" "$S/ygg-smoke-content.sh"
+check "the config has no OPERATOR left" bash -c '! grep -q OPERATOR "$1/factory.yaml"' _ "$W"
+check "the config has the engine of DIR/factory.yaml" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
+check "the config has the bind mount of DIR" grep -q -F "{ host: $C/it, engine: /mnt/wsl/ygg-bind }" "$W/factory.yaml"
+check "the config has the kit's script path under --yggdrasil" grep -q -F "script: $U/odin/testdata/smoke-content/script.yaml" "$W/factory.yaml"
+check "the config has the libraries under --yggdrasil" grep -q -F "jormungandr: { dir: $U/jormungandr }" "$W/factory.yaml"
+check "both runs use that config" [ "$(grep -c -F -- "--config $W/factory.yaml" "$C/args")" -ge 2 ]
+check "the sandbox is built before the first run" bash -c 'head -n 1 "$1" | grep -q -F -- "sandbox build --config '"$W"'/factory.yaml --all"' _ "$C/args"
+check "the operator's factory.yaml is as it was" [ "$(wc -l <"$C/it/factory.yaml")" -eq 2 ]
+
+new_case; smoke --no-build
+check "--no-build: exit 0" [ "$rc" -eq 0 ]
+check "--no-build builds nothing" bash -c '! grep -q "^sandbox" "$1"' _ "$C/args"
+
+# --- a ledger with one more node_started ---
+new_case; FAKE_LIBS_EXTRA=1 smoke
+check "a different ledger: exit 1" [ "$rc" -eq 1 ]
+check "a different ledger fails the comparison" fails "the two ledgers differ at"
+check "the first differing line is named" has "node_started extra"
+check "the verdict says the ledgers differ" has "smoke-content: FAIL (the two ledgers differ at"
+check "both runs ended done all the same" passes "the software run ended done"
+
+# --- both runs fail at the same node ---
+new_case; FAKE_PACK_RC=1 FAKE_LIBS_RC=1 smoke
+check "both runs failed: the ledgers are the same" passes "the two ledgers are the same"
+check "both runs failed: a run is not done" fails "the software run did not end done"
+check "both runs failed: exit 1" [ "$rc" -eq 1 ]
+check "both runs failed: the verdict names the run" has "smoke-content: FAIL (the software run did not end done"
+new_case; FAKE_LIBS_RC=3 smoke
+check "one run stopped: exit 1" [ "$rc" -eq 1 ]
+check "one run stopped: named with its exit code" fails "the voluspa/software run did not end done \(exit 3"
+
+# --- both runs stop at a task's contract gate: the smoke approves it, as the operator would ---
+new_case; FAKE_STOP_GATE=version-t001-contract-gate smoke
+check "a contract gate: approved in both runs" [ "$(grep -c '^approve .* version-t001-contract-gate ' "$FAKE_ARGS_LOG")" -eq 2 ]
+check "a contract gate: the approval is named" has "NOTE  approved version-t001-contract-gate in the software run"
+check "a contract gate: both runs end done" passes "the voluspa/software run ended done"
+check "a contract gate: the ledgers are the same" passes "the two ledgers are the same"
+check "a contract gate: exit 0" [ "$rc" -eq 0 ]
+
+# --- both runs stop at another approval point: no approval, the smoke fails ---
+new_case; FAKE_STOP_GATE=plan-gate smoke
+check "another gate: never approved" [ "$(grep -c '^approve ' "$FAKE_ARGS_LOG")" -eq 0 ]
+check "another gate: the run did not end done" fails "the software run did not end done \(exit 3"
+check "another gate: exit 1" [ "$rc" -eq 1 ]
+
+# --- a sandbox build that fails ---
+new_case; FAKE_BUILD_RC=1 smoke
+check "a failed build: exit 1" [ "$rc" -eq 1 ]
+check "a failed build: the verdict says so" has "smoke-content: FAIL (the sandbox build failed)"
+check "a failed build: the folder is named" has "smoke-content: the folder is $C/it/smoke-content-"
+check "a failed build starts no run" bash -c '! grep -q "^run " "$1"' _ "$C/args"
+
+# --- refusals, before anything is made ---
+made() { [ -n "$(find "$C/it" -maxdepth 1 -name 'smoke-content-*')" ]; }
+nothing_made() { ! made && [ ! -s "$C/args" ]; }
+new_case; rm "$C/it/factory.yaml"; smoke
+check "no DIR/factory.yaml: exit 2" [ "$rc" -eq 2 ]
+check "no DIR/factory.yaml: nothing made" nothing_made
+new_case; printf 'mode: unattended\n' >"$C/it/factory.yaml"; smoke
+check "no sandbox.engine: exit 2" [ "$rc" -eq 2 ]
+check "no sandbox.engine: says so" has "sandbox.engine"
+check "no sandbox.engine: nothing made" nothing_made
+new_case; smoke --design "$C/absent"
+check "a missing design input: exit 2, nothing made" bash -c '[ "$1" -eq 2 ]' _ "$rc"
+check "a missing design input makes nothing" nothing_made
+new_case; run "$S/ygg-smoke-content.sh" --folder "$C/it" --yggdrasil "$T/umbrella"
+check "a YGG_CMD of one file without build facts: exit 2" [ "$rc" -eq 2 ]
+check "and makes nothing" nothing_made
+for bad in "a'b" 'a&b' 'a|b' 'a\b'; do
+  new_case; mkdir -p "$C/it/$bad"; printf 'sandbox:\n  engine: unix://%s/engine.sock\n' "$C" >"$C/it/$bad/factory.yaml"
+  run "$S/ygg-smoke-content.sh" --folder "$C/it/$bad" --yggdrasil "$T/umbrella" --any-ygg
+  check "a folder named $bad is refused: exit 2" [ "$rc" -eq 2 ]
+  check "a folder named $bad makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it/$bad" "$C/args"
+done
+new_case; smoke --nonsense
+check "an unknown option: exit 2" [ "$rc" -eq 2 ]
+
+hermetic_done
+if [ "$fail" -ne 0 ]; then echo "ygg-smoke-content.test: FAILED (the folder $T is left)"; exit 1; fi
+echo "ygg-smoke-content.test: ok"

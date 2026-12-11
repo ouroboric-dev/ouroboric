@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# The content smoke (content-smoke CS-T02): the same brief through the old graph pack `software` and through the
+# library graph `voluspa/software`, with SCRIPTED agents on a real container engine, and one verdict on whether the two
+# runs did the same. No model, no credentials, no money.
+#   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--no-build] [--any-ygg]
+# It makes two projects of a made-up Example Studio (an umbrella with no leaves), writes one factory.yaml from the kit's
+# example (odin/testdata/smoke-content/factory.example.yaml under --yggdrasil: its /home/OPERATOR/yggdrasil becomes
+# --yggdrasil, its /home/OPERATOR/ygg becomes DIR, its sandbox engine the one of DIR/factory.yaml), builds the sandbox
+# images (`ygg sandbox build --config CFG --all`; a stack that is built is skipped), then runs `--graph software` and
+# `--graph voluspa/software` with the kit's brief and the design input. It compares the two ledgers by their sorted
+# (event, node) lines, for the events of the run's course (node, gate, task and run events), so reviewers that start in
+# another order do not count as a difference. It prints PASS or FAIL for:
+#   - each run ended done (ygg exit 0, a run folder);
+#   - the two ledgers are the same (FAIL names the first line that differs).
+# A run that stops or fails at the same node in both graphs is "same", and the smoke still fails: it passes only when
+# both runs are done. A run that stops at a task's contract gate (a hard approval point: the task changed its API
+# contract) is approved with `ygg approve`, as the operator would, with a NOTE line; any other stop fails. It ends
+# with `smoke-content: PASS` or `smoke-content: FAIL (<first reason>)` and the folder.
+# Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
+# folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
+# repo). --design is the design input of both runs (default: midgard-react/testdata/design-input there, the identity
+# the web realm's checks are written against). --no-build skips the image build. The ygg is the one from PATH, or
+# YGG_CMD, built from that odin (ygg-build.sh; --any-ygg skips the check).
+# Everything goes to a new folder DIR/smoke-content-<time>.*, which is kept: the config, the two projects, the output of
+# each run (pack-run.txt, libs-run.txt), the two compared line lists and report.txt. The runs' day budget is kept there
+# too (XDG_STATE_HOME), apart from the operator's. Exit 0 PASS, 1 a check failed, 2 refused before any run.
+# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default
+# /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
+. "$HERE/ygg-build-facts.sh"
+dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=1 any_ygg=0
+usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
+fail() { echo "smoke-content: $*" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --folder) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    --yggdrasil) [ $# -ge 2 ] || usage; umbrella="$2"; shift 2 ;;
+    --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
+    --no-build) build=0; shift ;;
+    --any-ygg) any_ygg=1; shift ;;
+    *) usage ;;
+  esac
+done
+bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
+export PATH="$dir/dc/node_modules/.bin:$PATH"
+if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
+  engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
+  eval "$engine_env"
+fi
+dir="$(cd "$dir" 2>/dev/null && pwd)" || fail "no folder $dir (--folder)"
+[ -f "$dir/factory.yaml" ] || fail "$dir/factory.yaml is missing; it names the engine (sandbox.engine)"
+engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$dir/factory.yaml" | head -n 1)"
+case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
+for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
+umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
+kit="$umbrella/odin/testdata/smoke-content"
+for f in odin/testdata/smoke-content/factory.example.yaml odin/testdata/smoke-content/brief.md odin/testdata/smoke-content/script.yaml; do
+  [ -f "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+done
+[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
+design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
+ygg_guard smoke-content "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg="${YGG_CMD:-ygg}"
+# A ' & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
+case "$umbrella$dir$engine" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
+
+work="$(mktemp -d "$dir/smoke-content-$(date +%Y%m%d-%H%M%S).XXXX")"
+chmod 755 "$work"
+echo "smoke-content: made $work"
+mkdir -p "$work/state"
+export XDG_STATE_HOME="$work/state"
+cfg="$work/factory.yaml"
+# The kit's example, with this machine's folders and engine.
+sed -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
+  -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
+sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
+
+new_project() { # new_project NAME: an umbrella with no leaves
+  local p="$work/project-$1"
+  mkdir -p "$p"
+  git -C "$p" init -q -b main
+  printf 'root: true\nowner: example-studio\nvisibility: private\n' >"$p/umbrella.yaml"
+  git -C "$p" add umbrella.yaml
+  git -C "$p" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
+}
+new_project pack
+new_project libs
+
+results=() reasons=()
+note() { # note TEXT: a line for a person to read, no check
+  echo "NOTE  $1"
+  results+=("NOTE  $1")
+}
+verdict() { # verdict RC DESCRIPTION: PASS when RC is 0
+  local line="PASS  $2"
+  [ "$1" -eq 0 ] || { line="FAIL  $2"; reasons+=("$2"); }
+  echo "$line"
+  results+=("$line")
+}
+
+if [ "$build" -eq 1 ]; then
+  echo "smoke-content: building the sandbox images (a built stack is skipped)"
+  build_rc=0
+  eval "$ygg sandbox build --config '$cfg' --all" || build_rc=$?
+  if [ "$build_rc" -ne 0 ]; then
+    echo "smoke-content: the folder is $work"
+    echo "smoke-content: FAIL (the sandbox build failed)"
+    exit 1
+  fi
+fi
+
+R="" run_rc=0
+ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the new run's folder (or "") and run_rc
+  local p="$work/project-$1" before after rc=0
+  before="$(find "$p/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort || true)"
+  set +e
+  eval "$ygg run --project '$p' --config '$cfg' --graph '$2' --brief '$kit/brief.md' --design '$design'" 2>&1 | tee "$work/$1-run.txt"
+  run_rc="${PIPESTATUS[0]}"
+  set -e
+  after="$(find "$p/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort || true)"
+  R="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep . | tail -n 1 || true)"
+  # A task that changes its API contract stops at its contract gate, a hard approval point that no mode passes
+  # alone. The smoke approves it, as the operator would, and says so; a stop at any other approval point fails.
+  local gate n=0
+  while [ "$run_rc" -eq 3 ] && [ -n "$R" ] && [ "$n" -lt 10 ]; do
+    gate="$(sed -n 's/^Run [^ ]* stopped at approval point \([a-z0-9-]*\)\..*/\1/p' "$work/$1-run.txt" | tail -n 1)"
+    case "$gate" in *-contract-gate) ;; *) break ;; esac
+    note "approved $gate in the $3 run, as its operator would (the task changed its API contract)"
+    set +e
+    eval "$ygg approve '${R##*/}' '$gate' --project '$p' --note 'The content smoke approves the contract.'" 2>&1 | tee -a "$work/$1-run.txt"
+    run_rc="${PIPESTATUS[0]}"
+    set -e
+    n=$((n + 1))
+  done
+  { [ "$run_rc" -eq 0 ] && [ -n "$R" ]; } || rc=1
+  local said="ended done"
+  [ "$rc" -eq 0 ] || said="did not end done"
+  verdict "$rc" "the $3 run $said (exit $run_rc, run ${R##*/}; its output is $work/$1-run.txt)"
+}
+
+events='["node_started","node_finished","node_failed","node_returned","gate_pending","gate_approved","gate_rejected","gate_auto_passed","task_started","task_done","task_blocked","task_retried","run_finished","run_failed","run_paused"]'
+lines() { # lines LEDGER: the sorted "event node" lines of the events that matter
+  jq -r --argjson ev "$events" 'select(.event as $e | $ev | index($e)) | "\(.event) \(."ygg.node.id" // "")"' "$1" | LC_ALL=C sort
+}
+
+ygg_run pack software software
+pack_R="$R"
+ygg_run libs voluspa/software voluspa/software
+libs_R="$R"
+
+if [ -f "$pack_R/ledger.jsonl" ] && [ -f "$libs_R/ledger.jsonl" ]; then
+  lines "$pack_R/ledger.jsonl" >"$work/pack-lines.txt"
+  lines "$libs_R/ledger.jsonl" >"$work/libs-lines.txt"
+  if diff -q "$work/pack-lines.txt" "$work/libs-lines.txt" >/dev/null; then
+    verdict 0 "the two ledgers are the same ($(wc -l <"$work/pack-lines.txt") lines of events)"
+  else
+    first="$(diff "$work/pack-lines.txt" "$work/libs-lines.txt" | grep -m 1 '^[<>]' | sed 's/^< /software has: /; s/^> /voluspa\/software has: /' || true)"
+    verdict 1 "the two ledgers differ at '$first' (diff $work/pack-lines.txt $work/libs-lines.txt)"
+  fi
+else
+  verdict 1 "the two ledgers cannot be compared: a run left no ledger (software: ${pack_R:-none}, voluspa/software: ${libs_R:-none})"
+fi
+
+echo
+echo "smoke-content: the folder is $work"
+printf '%s\n' "${results[@]}" >"$work/report.txt"
+echo "smoke-content: the report is $work/report.txt"
+if [ "${#reasons[@]}" -ne 0 ]; then echo "smoke-content: FAIL (${reasons[0]})"; exit 1; fi
+echo "smoke-content: PASS"
