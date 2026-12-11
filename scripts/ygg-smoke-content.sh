@@ -77,8 +77,11 @@ mkdir -p "$work/state"
 export XDG_STATE_HOME="$work/state"
 cfg="$work/factory.yaml"
 # The kit's example, with this machine's folders and engine.
-sed -e "s|/home/OPERATOR/yggdrasil/odin|$odin|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" \
-  -e "s|/home/OPERATOR/yggdrasil/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
+# A leaf is named flat or grouped in the example (engine/odin, libraries/voluspa); both map to the resolved folder.
+sed -e "s|/home/OPERATOR/yggdrasil/engine/odin|$odin|g" -e "s|/home/OPERATOR/yggdrasil/odin|$odin|g" \
+  -e "s|/home/OPERATOR/yggdrasil/libraries/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" \
+  -e "s|/home/OPERATOR/yggdrasil/engine/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" -e "s|/home/OPERATOR/yggdrasil/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" \
+  -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
 sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
 
