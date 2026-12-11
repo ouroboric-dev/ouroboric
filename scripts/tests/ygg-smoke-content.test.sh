@@ -62,10 +62,17 @@ cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
+ev() { jq -cn --arg e "$1" --arg n "$2" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": "x"}'; }
+if [ "$1" = approve ]; then # approve ID GATE --project P --note TEXT: the run goes on to its end
+  id="$2" gate="$3" proj=''
+  while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; esac; shift; done
+  { ev gate_approved "$gate"; ev run_finished ""; } >>"$proj/.factory/runs/$id/ledger.jsonl"
+  echo "Run $id is done."
+  exit 0
+fi
 [ "$1" = run ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
 proj='' graph=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
-ev() { jq -cn --arg e "$1" --arg n "$2" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": "x"}'; }
 if [ "$graph" = software ]; then id=20261211-000001-aaaaaa rc="${FAKE_PACK_RC:-0}"; else id=20261211-000002-bbbbbb rc="${FAKE_LIBS_RC:-0}"; fi
 R="$proj/.factory/runs/$id"
 mkdir -p "$R"
@@ -84,8 +91,14 @@ mkdir -p "$R"
   fi
   { [ "$graph" = software ] || [ -z "${FAKE_LIBS_EXTRA:-}" ]; } || ev node_started extra
   ev check_result lint
-  if [ "$rc" -eq 0 ]; then ev run_finished ""; else ev node_failed review-web; ev run_failed ""; fi
+  if [ -n "${FAKE_STOP_GATE:-}" ]; then ev gate_pending "$FAKE_STOP_GATE"
+  elif [ "$rc" -eq 0 ]; then ev run_finished ""; else ev node_failed review-web; ev run_failed ""; fi
 } >"$R/ledger.jsonl"
+if [ -n "${FAKE_STOP_GATE:-}" ]; then # FAKE_STOP_GATE: both runs stop at this approval point
+  echo "Run $id stopped at approval point $FAKE_STOP_GATE. Read $R/gates, then run one of:"
+  echo "  ygg approve $id $FAKE_STOP_GATE [--note \"...\" | --decisions <file>]"
+  exit 3
+fi
 echo "Run $id ended."
 exit "$rc"
 EOF
@@ -139,6 +152,20 @@ check "both runs failed: the verdict names the run" has "smoke-content: FAIL (th
 new_case; FAKE_LIBS_RC=3 smoke
 check "one run stopped: exit 1" [ "$rc" -eq 1 ]
 check "one run stopped: named with its exit code" fails "the voluspa/software run did not end done \(exit 3"
+
+# --- both runs stop at a task's contract gate: the smoke approves it, as the operator would ---
+new_case; FAKE_STOP_GATE=version-t001-contract-gate smoke
+check "a contract gate: approved in both runs" [ "$(grep -c '^approve .* version-t001-contract-gate ' "$FAKE_ARGS_LOG")" -eq 2 ]
+check "a contract gate: the approval is named" has "NOTE  approved version-t001-contract-gate in the software run"
+check "a contract gate: both runs end done" passes "the voluspa/software run ended done"
+check "a contract gate: the ledgers are the same" passes "the two ledgers are the same"
+check "a contract gate: exit 0" [ "$rc" -eq 0 ]
+
+# --- both runs stop at another approval point: no approval, the smoke fails ---
+new_case; FAKE_STOP_GATE=plan-gate smoke
+check "another gate: never approved" [ "$(grep -c '^approve ' "$FAKE_ARGS_LOG")" -eq 0 ]
+check "another gate: the run did not end done" fails "the software run did not end done \(exit 3"
+check "another gate: exit 1" [ "$rc" -eq 1 ]
 
 # --- a sandbox build that fails ---
 new_case; FAKE_BUILD_RC=1 smoke
