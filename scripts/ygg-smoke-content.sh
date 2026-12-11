@@ -14,12 +14,14 @@
 #   - the two ledgers are the same (FAIL names the first line that differs).
 # A run that stops or fails at the same node in both graphs is "same", and the smoke still fails: it passes only when
 # both runs are done. A run that stops at a task's contract gate (a hard approval point: the task changed its API
-# contract) is approved with `ygg approve`, as the operator would, with a NOTE line; any other stop fails. It ends with `smoke-content: PASS` or `smoke-content: FAIL (<first reason>)` and the folder.
+# contract) is approved with `ygg approve`, as the operator would, with a NOTE line; any other stop fails. It ends
+# with `smoke-content: PASS` or `smoke-content: FAIL (<first reason>)` and the folder.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
-# repo). --design is the design input of both runs (default: odin/testdata/design-input there). --no-build skips the
-# image build. The ygg is the one from PATH, or YGG_CMD, built from that odin (ygg-build.sh; --any-ygg skips the check).
+# repo). --design is the design input of both runs (default: midgard-react/testdata/design-input there, the identity
+# the web realm's checks are written against). --no-build skips the image build. The ygg is the one from PATH, or
+# YGG_CMD, built from that odin (ygg-build.sh; --any-ygg skips the check).
 # Everything goes to a new folder DIR/smoke-content-<time>.*, which is kept: the config, the two projects, the output of
 # each run (pack-run.txt, libs-run.txt), the two compared line lists and report.txt. The runs' day budget is kept there
 # too (XDG_STATE_HOME), apart from the operator's. Exit 0 PASS, 1 a check failed, 2 refused before any run.
@@ -58,7 +60,7 @@ kit="$umbrella/odin/testdata/smoke-content"
 for f in odin/testdata/smoke-content/factory.example.yaml odin/testdata/smoke-content/brief.md odin/testdata/smoke-content/script.yaml; do
   [ -f "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
 done
-[ -n "$design" ] || design="$umbrella/odin/testdata/design-input"
+[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
 ygg_guard smoke-content "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"

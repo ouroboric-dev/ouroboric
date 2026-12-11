@@ -30,8 +30,8 @@ export YGG_ENGINE_CHECK=0
 # A made-up umbrella with the kit.
 U="$T/umbrella"
 K="$U/odin/testdata/smoke-content"
-mkdir -p "$K" "$U/odin/testdata/design-input" "$U/voluspa"
-printf '{}\n' >"$U/odin/testdata/design-input/tokens.json"
+mkdir -p "$K" "$U/midgard-react/testdata/design-input" "$U/voluspa"
+printf '{}\n' >"$U/midgard-react/testdata/design-input/tokens.json"
 printf '# Brief\n' >"$K/brief.md"
 printf 'sessions: {}\n' >"$K/script.yaml"
 cat >"$K/factory.example.yaml" <<'EOF'
@@ -116,7 +116,7 @@ check "equal runs: no FAIL line" hasnt "FAIL  "
 check "equal runs: the folder is named" has "smoke-content: the folder is $C/it/smoke-content-"
 check "ygg ran twice" [ "$(grep -c '^run ' "$C/args")" -eq 2 ]
 check "the first run is the pack, the second the library graph" bash -c '[ "$(grep "^run " "$1" | sed -n 1p | grep -c -- "--graph software ")" -eq 1 ] && [ "$(grep "^run " "$1" | sed -n 2p | grep -c -- "--graph voluspa/software ")" -eq 1 ]' _ "$C/args"
-check "both runs use the kit's brief and the design input" bash -c '[ "$(grep -c -F -- "--brief '"$K"'/brief.md" "$1")" -eq 2 ] && [ "$(grep -c -F -- "--design '"$U"'/odin/testdata/design-input" "$1")" -eq 2 ]' _ "$C/args"
+check "both runs use the kit's brief and the design input" bash -c '[ "$(grep -c -F -- "--brief '"$K"'/brief.md" "$1")" -eq 2 ] && [ "$(grep -c -F -- "--design '"$U"'/midgard-react/testdata/design-input" "$1")" -eq 2 ]' _ "$C/args"
 W="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
 check "the output of each run is kept" bash -c '[ -s "$1/pack-run.txt" ] && [ -s "$1/libs-run.txt" ]' _ "$W"
 check "two projects, one per graph" bash -c '[ "$(find "$1" -mindepth 1 -maxdepth 1 -type d -name "project-*" | wc -l)" -eq 2 ]' _ "$W"
