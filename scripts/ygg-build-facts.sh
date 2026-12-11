@@ -9,7 +9,7 @@
 #                                    sets ygg_stale_msg; returns 0 when BINARY is the file ygg-build.sh wrote and was
 #                                    built from the HEAD of the odin checkout ODIN, 1 otherwise. A stale message ends
 #                                    with the command to paste: "run: /abs/scripts/ygg-build.sh --yggdrasil UMBRELLA",
-#                                    where UMBRELLA is the folder that holds ODIN;
+#                                    where UMBRELLA is the folder that holds ODIN (above its group folder, if any);
 #                                    a non-empty BESIDE (a YGG_CMD file, not PATH's ygg) adds " --out BINARY
 #                                    --beside-path", so that the command rebuilds that file.
 #   ygg_guard PREFIX ODIN ANY DRY [CMD]
@@ -22,6 +22,18 @@
 #                                    returns 1 when the script must refuse. ANY=1 (--any-ygg) skips the check and says
 #                                    so; DRY=1 (a dry run) prints the result and never refuses.
 ygg_build_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ygg-build.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ygg-leaf.sh"
+
+# ygg_umbrella_of ODIN: the umbrella that holds the odin checkout ODIN: the folder above ODIN, or, when odin is in a
+# group folder (engine/odin), the folder whose .gitmodules puts odin there.
+ygg_umbrella_of() {
+  local d g
+  d="$(dirname -- "$1")" g="$(dirname -- "$(dirname -- "$1")")"
+  if [ ! -f "$d/.gitmodules" ] && [ -f "$g/.gitmodules" ] && [ "$(ygg_leaf "$g" odin)" = "$1" ]; then d="$g"; fi
+  printf '%s\n' "$d"
+}
+
 ygg_facts_get() {
   local f="$1.build.txt"
   [ -f "$f" ] || return 1
@@ -31,7 +43,7 @@ ygg_facts_get() {
 # shellcheck disable=SC2034 # ygg_stale_msg is read by the sourcing script
 ygg_stale_check() {
   local bin="$1" odin="$2" beside="${3:-}" built head sum want cmd
-  cmd="run: $ygg_build_script --yggdrasil $(dirname -- "$odin")"
+  cmd="run: $ygg_build_script --yggdrasil $(ygg_umbrella_of "$odin")"
   [ -z "$beside" ] || cmd="$cmd --out $bin --beside-path"
   if [ -z "$bin" ]; then
     ygg_stale_msg="no ygg is on PATH; $cmd"

@@ -31,6 +31,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=1 any_ygg=0
 usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-content: $*" >&2; exit 2; }
@@ -56,13 +58,14 @@ engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "
 case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
 for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
-kit="$umbrella/odin/testdata/smoke-content"
-for f in odin/testdata/smoke-content/factory.example.yaml odin/testdata/smoke-content/brief.md odin/testdata/smoke-content/script.yaml; do
-  [ -f "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+odin="$(ygg_leaf "$umbrella" odin)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+kit="$odin/testdata/smoke-content"
+for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
+  [ -f "$f" ] || fail "$f is missing (--yggdrasil)"
 done
-[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
+[ -n "$design" ] || design="$midgard/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
-ygg_guard smoke-content "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg_guard smoke-content "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 # A ' & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
 case "$umbrella$dir$engine" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
@@ -74,7 +77,8 @@ mkdir -p "$work/state"
 export XDG_STATE_HOME="$work/state"
 cfg="$work/factory.yaml"
 # The kit's example, with this machine's folders and engine.
-sed -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
+sed -e "s|/home/OPERATOR/yggdrasil/odin|$odin|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" \
+  -e "s|/home/OPERATOR/yggdrasil/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
 sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
 

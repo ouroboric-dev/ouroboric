@@ -39,6 +39,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-review-loop.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-review-loop: $*" >&2; exit 2; }
@@ -65,14 +67,16 @@ case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '
 for tool in jq git podman; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 command -v oasdiff >/dev/null 2>&1 || fail "oasdiff is not installed: Odin asks the host's oasdiff whether a contract change breaks a client, and with none no contract gate passes by itself; put the oasdiff of the Go realm's image (devcontainer/Containerfile names its release) on PATH"
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
-for f in odin voluspa/software/pack.yaml voluspa/software/graph.yaml helheim-go/pack.yaml midgard-react/pack.yaml niflheim-local/pack.yaml; do
-  [ -e "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+odin="$(ygg_leaf "$umbrella" odin)" voluspa="$(ygg_leaf "$umbrella" voluspa)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+go_realm="$(ygg_leaf "$umbrella" helheim-go)" local_realm="$(ygg_leaf "$umbrella" niflheim-local)"
+for f in "$odin" "$voluspa/software/pack.yaml" "$voluspa/software/graph.yaml" "$go_realm/pack.yaml" "$midgard/pack.yaml" "$local_realm/pack.yaml"; do
+  [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
 done
-grep -q '^[[:space:]]*integration:' "$umbrella/helheim-go/pack.yaml" || fail "$umbrella/helheim-go/pack.yaml defines no check integration: the third proof is of that check"
-grep -q '^[[:space:]]*postgres:' "$umbrella/niflheim-local/pack.yaml" || fail "$umbrella/niflheim-local/pack.yaml names no service postgres: the third proof stops that service"
-[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
+grep -q '^[[:space:]]*integration:' "$go_realm/pack.yaml" || fail "$go_realm/pack.yaml defines no check integration: the third proof is of that check"
+grep -q '^[[:space:]]*postgres:' "$local_realm/pack.yaml" || fail "$local_realm/pack.yaml names no service postgres: the third proof stops that service"
+[ -n "$design" ] || design="$midgard/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
-ygg_guard smoke-review-loop "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg_guard smoke-review-loop "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 data="$HERE/testdata/smoke-review-loop"
 t1=studio-T001 t2=studio-T002 t3=studio-T003 t4=studio-T004
@@ -117,7 +121,7 @@ sandbox:
 realms:
   dir: $umbrella
 graphs:
-  dir: $umbrella/voluspa
+  dir: $voluspa
 EOF
 
 results=() bad=0

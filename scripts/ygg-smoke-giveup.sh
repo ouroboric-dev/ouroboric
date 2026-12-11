@@ -32,6 +32,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-giveup.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-giveup: $*" >&2; exit 2; }
@@ -57,13 +59,15 @@ engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "
 case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
 for tool in jq python3 git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
-for f in odin voluspa/software/pack.yaml voluspa/software/graph.yaml helheim-go/pack.yaml midgard-react/pack.yaml niflheim-local/pack.yaml; do
-  [ -e "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+odin="$(ygg_leaf "$umbrella" odin)" voluspa="$(ygg_leaf "$umbrella" voluspa)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+go_realm="$(ygg_leaf "$umbrella" helheim-go)" local_realm="$(ygg_leaf "$umbrella" niflheim-local)"
+for f in "$odin" "$voluspa/software/pack.yaml" "$voluspa/software/graph.yaml" "$go_realm/pack.yaml" "$midgard/pack.yaml" "$local_realm/pack.yaml"; do
+  [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
 done
-grep -q 'realm_rules' "$umbrella/voluspa/software/graph.yaml" || fail "$umbrella/voluspa/software/graph.yaml names no input realm_rules: the spec and the plan of this voluspa read no realm rules"
-[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
+grep -q 'realm_rules' "$voluspa/software/graph.yaml" || fail "$voluspa/software/graph.yaml names no input realm_rules: the spec and the plan of this voluspa read no realm rules"
+[ -n "$design" ] || design="$midgard/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
-ygg_guard smoke-giveup "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg_guard smoke-giveup "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 data="$HERE/testdata/smoke-giveup"
 given_up=status-T001 dependent=status-T002
@@ -104,7 +108,7 @@ sandbox:
 realms:
   dir: $umbrella
 graphs:
-  dir: $umbrella/voluspa
+  dir: $voluspa
 EOF
 
 results=() bad=0
@@ -163,7 +167,7 @@ R="$(find "$project/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null |
 rc=0
 { [ "$run_rc" -eq 5 ] && [ -n "$R" ]; } || rc=1
 verdict "$rc" "the run: ygg run ended with tasks given up (exit $run_rc, want 5; run ${R##*/}; its output is $work/run.txt)"
-api_rules="$umbrella/helheim-go/templates/api/AGENTS.md" web_rules="$umbrella/midgard-react/templates/web/AGENTS.md"
+api_rules="$go_realm/templates/api/AGENTS.md" web_rules="$midgard/templates/web/AGENTS.md"
 if [ -n "$R" ]; then
   for stage in spec plan; do
     check "the run: the $stage session was given the rules files of helheim-go and midgard-react, in realm_rules ($R/transcripts/$stage-1.json)" \
