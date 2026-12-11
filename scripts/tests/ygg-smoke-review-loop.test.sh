@@ -400,6 +400,16 @@ check "and the script counts it" has "NOTE  1 other check(s) met a service that 
 # --- refusals, before anything is made ---
 made() { [ -n "$(find "$C/it" -maxdepth 1 -name 'smoke-review-loop-*')" ]; }
 nothing_made() { ! made && [ ! -s "$C/args" ] && [ ! -s "$C/engine/calls" ]; }
+# --- a grouped umbrella (realms/, libraries/, engine/): the config's realms folder is <umbrella>/realms
+# shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
+. "$HERE/grouped-umbrella.sh"
+mv "$T/umbrella" "$T/flat"; group_umbrella "$T/flat" "$T/umbrella"
+new_case; smoke
+check "grouped umbrella: exit 0" [ "$rc" -eq 0 ]
+check "grouped umbrella: realms.dir is the realms folder" bash -c 'grep -rh -A1 "^realms:" "$1" --include="*factory.yaml" | grep -q -x -F "  dir: $2/realms"' _ "$C/it" "$T/umbrella"
+check "grouped umbrella: graphs.dir is in libraries/" bash -c 'grep -rh -A1 "^graphs:" "$1" --include="*factory.yaml" | grep -q -F "dir: $2/libraries/voluspa"' _ "$C/it" "$T/umbrella"
+mv "$T/umbrella" "$T/grouped"; mv "$T/flat" "$T/umbrella"
+
 new_case; run "$S/ygg-smoke-review-loop.sh" --folder "$C/it" --yggdrasil "$T/umbrella"
 check "a YGG_CMD of one file without build facts is refused: exit 2" [ "$rc" -eq 2 ]
 check "and says why" has "no build facts"

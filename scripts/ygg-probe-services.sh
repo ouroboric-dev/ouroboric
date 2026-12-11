@@ -70,6 +70,7 @@ for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not 
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
 odin="$(ygg_leaf "$umbrella" odin)" go_realm="$(ygg_leaf "$umbrella" helheim-go)"
 local_realm="$(ygg_leaf "$umbrella" niflheim-local)" gleipnir="$(ygg_leaf "$umbrella" gleipnir)"
+realms_dir="$(dirname "$go_realm")" # the folder of the realms: the umbrella, or its realms/
 for f in "$odin" "$go_realm/pack.yaml" "$local_realm/pack.yaml" "$gleipnir/scripted/scripted.go"; do
   [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
 done
@@ -111,7 +112,7 @@ sandbox:
   mounts:
     - { host: $dir, engine: $bind }
 realms:
-  dir: $umbrella
+  dir: $realms_dir
 EOF
 
 results=() bad=0

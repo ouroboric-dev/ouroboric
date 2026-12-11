@@ -62,6 +62,7 @@ case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '
 for tool in jq python3 git sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
 odin="$(ygg_leaf "$umbrella" odin)" voluspa="$(ygg_leaf "$umbrella" voluspa)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
 gleipnir="$(ygg_leaf "$umbrella" gleipnir)"
 for f in "$odin" "$voluspa/software/pack.yaml" "$midgard/pack.yaml" "$gleipnir/scripted/scripted.go"; do
   [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
@@ -106,7 +107,7 @@ sandbox:
   mounts:
     - { host: $dir, engine: $bind }
 realms:
-  dir: $umbrella
+  dir: $realms_dir
 graphs:
   dir: $voluspa
 EOF

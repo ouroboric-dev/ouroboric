@@ -434,7 +434,7 @@ if [ -z "$cont" ]; then
   fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
   fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
   fill ENGINE "$engine"; fill FOLDER "$dir_abs"; fill BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
-  fill REALMS "$ygg_dir"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
+  fill REALMS "$(dirname "$(ygg_leaf "$ygg_dir" midgard-react)")"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
   fill TASKS "$tasks"; fill SUITES "$suites"
   # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.
   if [ "$escalation_stop" -eq 1 ]; then text+=$'\n'"gates: { escalation: stop }"; fi

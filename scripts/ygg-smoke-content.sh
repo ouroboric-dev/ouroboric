@@ -59,6 +59,7 @@ case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '
 for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
 odin="$(ygg_leaf "$umbrella" odin)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
 kit="$odin/testdata/smoke-content"
 for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
   [ -f "$f" ] || fail "$f is missing (--yggdrasil)"
@@ -81,7 +82,7 @@ cfg="$work/factory.yaml"
 sed -e "s|/home/OPERATOR/yggdrasil/engine/odin|$odin|g" -e "s|/home/OPERATOR/yggdrasil/odin|$odin|g" \
   -e "s|/home/OPERATOR/yggdrasil/libraries/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" \
   -e "s|/home/OPERATOR/yggdrasil/engine/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" -e "s|/home/OPERATOR/yggdrasil/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" \
-  -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
+  -e "s|/home/OPERATOR/yggdrasil/realms|$realms_dir|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
 sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
 

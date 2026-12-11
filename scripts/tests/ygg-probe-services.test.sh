@@ -148,6 +148,16 @@ check "no image is built unless asked" bash -c '! grep -q "^sandbox build" "$1"'
 check "the resolver loop is off by default" grep -q -F 'if [ 0 -gt 0 ]; then go run .ygg-probe/probe.go session 0' "$W/script.yaml"
 check "no placeholder is left in the answers" bash -c '! grep -q "@RESOLVE_SECONDS@" "$1"' _ "$W/script.yaml"
 
+# --- a grouped umbrella: the config's realms folder is <umbrella>/realms
+# shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
+. "$HERE/grouped-umbrella.sh"
+mv "$U" "$T/flat"; group_umbrella "$T/flat" "$U"
+new_case; probe
+check "grouped umbrella: exit 0" [ "$rc" -eq 0 ]
+W2="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'probe-services-*')"
+check "grouped umbrella: realms.dir is the realms folder" bash -c 'grep -A1 "^realms:" "$1" | grep -q -x -F "  dir: $2/realms"' _ "$W2/factory.yaml" "$U"
+mv "$U" "$T/grouped"; mv "$T/flat" "$U"
+
 new_case; probe --build
 check "--build builds the Go realm's images and the runtime realm's first" bash -c 'head -n 1 "$1" | grep -q "^sandbox build .*--realm helheim-go --realm niflheim-local"' _ "$C/args"
 

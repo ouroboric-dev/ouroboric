@@ -68,6 +68,7 @@ for tool in jq git podman; do command -v "$tool" >/dev/null 2>&1 || fail "$tool 
 command -v oasdiff >/dev/null 2>&1 || fail "oasdiff is not installed: Odin asks the host's oasdiff whether a contract change breaks a client, and with none no contract gate passes by itself; put the oasdiff of the Go realm's image (devcontainer/Containerfile names its release) on PATH"
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
 odin="$(ygg_leaf "$umbrella" odin)" voluspa="$(ygg_leaf "$umbrella" voluspa)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
 go_realm="$(ygg_leaf "$umbrella" helheim-go)" local_realm="$(ygg_leaf "$umbrella" niflheim-local)"
 for f in "$odin" "$voluspa/software/pack.yaml" "$voluspa/software/graph.yaml" "$go_realm/pack.yaml" "$midgard/pack.yaml" "$local_realm/pack.yaml"; do
   [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
@@ -119,7 +120,7 @@ sandbox:
   mounts:
     - { host: $dir, engine: $bind }
 realms:
-  dir: $umbrella
+  dir: $realms_dir
 graphs:
   dir: $voluspa
 EOF

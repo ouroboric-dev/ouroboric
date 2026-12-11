@@ -142,6 +142,20 @@ check "grouped example, flat umbrella: exit 0" [ "$rc" -eq 0 ]
 check "grouped example, flat umbrella: no OPERATOR left" bash -c '! grep -q OPERATOR "$1/factory.yaml"' _ "$W2"
 check "grouped example, flat umbrella: odin's script is the flat folder" grep -q -F "script: $U/odin/testdata/smoke-content/script.yaml" "$W2/factory.yaml"
 check "grouped example, flat umbrella: the library folders are flat" bash -c 'grep -q -F "jormungandr: { dir: $1/jormungandr }" "$2/factory.yaml" && grep -q -F "voluspa: { dir: $1/voluspa }" "$2/factory.yaml" && ! grep -q -E "engine/|libraries/" "$2/factory.yaml"' _ "$U" "$W2"
+# The realms named as /home/OPERATOR/yggdrasil/realms: <umbrella> on a flat umbrella, <umbrella>/realms on a grouped one.
+sed -e 's|^  dir: /home/OPERATOR/yggdrasil$|  dir: /home/OPERATOR/yggdrasil/realms|' "$T/example.flat" >"$K/factory.example.yaml"
+new_case; smoke
+W3="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "realms example, flat umbrella: realms.dir is the umbrella" bash -c 'grep -A1 "^realms:" "$1" | grep -q -x -F "  dir: $2"' _ "$W3/factory.yaml" "$U"
+mv "$T/umbrella" "$T/flat"
+# shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
+. "$HERE/grouped-umbrella.sh"; group_umbrella "$T/flat" "$T/umbrella"
+new_case; smoke
+W4="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "realms example, grouped umbrella: exit 0" [ "$rc" -eq 0 ]
+check "realms example, grouped umbrella: realms.dir is <umbrella>/realms" bash -c 'grep -A1 "^realms:" "$1" | grep -q -x -F "  dir: $2/realms"' _ "$W4/factory.yaml" "$U"
+check "realms example, grouped umbrella: no OPERATOR left" bash -c '! grep -q OPERATOR "$1"' _ "$W4/factory.yaml"
+mv "$T/umbrella" "$T/grouped"; mv "$T/flat" "$T/umbrella"
 cp "$T/example.flat" "$K/factory.example.yaml"
 
 new_case; smoke --no-build
