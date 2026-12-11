@@ -25,6 +25,12 @@ loosen these.
    `scripts/orgs/local/`, and only generic examples are committed. Docs, plans and fixtures never name
    an operator either: `scripts/check-repos.sh --check operator` fails when they do.
 
+## Standards
+
+This repo obeys these standards, merged from the top down. A lower one may add or tighten, never loosen.
+
+1. [Ouroboric](standards/README.md)
+
 ## Map
 
 - Company direction: `docs/1-company/` (charter, roadmap, budget, legal, readiness, repositories).
