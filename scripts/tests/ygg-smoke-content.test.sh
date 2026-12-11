@@ -96,8 +96,8 @@ export YGG_CMD="$T/bin/fake-ygg"
 new_case; FAKE_LIBS_REVERSED=1 smoke
 check "equal runs: exit 0" [ "$rc" -eq 0 ]
 check "equal runs: PASS same" passes "the two ledgers are the same"
-check "equal runs: both ended done" passes "software run: ygg run ended done"
-check "equal runs: the library run ended done" passes "voluspa/software run: ygg run ended done"
+check "equal runs: both ended done" passes "the software run ended done"
+check "equal runs: the library run ended done" passes "the voluspa/software run ended done"
 check "equal runs: verdict" has "smoke-content: PASS"
 check "equal runs: no FAIL line" hasnt "FAIL  "
 check "equal runs: the folder is named" has "smoke-content: the folder is $C/it/smoke-content-"
@@ -125,20 +125,20 @@ check "--no-build builds nothing" bash -c '! grep -q "^sandbox" "$1"' _ "$C/args
 # --- a ledger with one more node_started ---
 new_case; FAKE_LIBS_EXTRA=1 smoke
 check "a different ledger: exit 1" [ "$rc" -eq 1 ]
-check "a different ledger fails the comparison" fails "the two ledgers are the same"
+check "a different ledger fails the comparison" fails "the two ledgers differ at"
 check "the first differing line is named" has "node_started extra"
-check "the verdict says the ledgers differ" has "smoke-content: FAIL (the two ledgers are the same"
-check "both runs ended done all the same" passes "software run: ygg run ended done"
+check "the verdict says the ledgers differ" has "smoke-content: FAIL (the two ledgers differ at"
+check "both runs ended done all the same" passes "the software run ended done"
 
 # --- both runs fail at the same node ---
 new_case; FAKE_PACK_RC=1 FAKE_LIBS_RC=1 smoke
 check "both runs failed: the ledgers are the same" passes "the two ledgers are the same"
-check "both runs failed: a run is not done" fails "software run: ygg run ended done"
+check "both runs failed: a run is not done" fails "the software run did not end done"
 check "both runs failed: exit 1" [ "$rc" -eq 1 ]
-check "both runs failed: the verdict names the run" has "smoke-content: FAIL (software run"
+check "both runs failed: the verdict names the run" has "smoke-content: FAIL (the software run did not end done"
 new_case; FAKE_LIBS_RC=3 smoke
 check "one run stopped: exit 1" [ "$rc" -eq 1 ]
-check "one run stopped: named with its exit code" fails "voluspa/software run: ygg run ended done \(exit 3"
+check "one run stopped: named with its exit code" fails "the voluspa/software run did not end done \(exit 3"
 
 # --- a sandbox build that fails ---
 new_case; FAKE_BUILD_RC=1 smoke

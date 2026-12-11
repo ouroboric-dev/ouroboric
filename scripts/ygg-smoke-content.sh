@@ -116,7 +116,9 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
   after="$(find "$p/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort || true)"
   R="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep . | tail -n 1 || true)"
   { [ "$run_rc" -eq 0 ] && [ -n "$R" ]; } || rc=1
-  verdict "$rc" "$3 run: ygg run ended done (exit $run_rc, run ${R##*/}; its output is $work/$1-run.txt)"
+  local said="ended done"
+  [ "$rc" -eq 0 ] || said="did not end done"
+  verdict "$rc" "the $3 run $said (exit $run_rc, run ${R##*/}; its output is $work/$1-run.txt)"
 }
 
 events='["node_started","node_finished","node_failed","node_returned","gate_pending","gate_approved","gate_rejected","gate_auto_passed","task_started","task_done","task_blocked","task_retried","run_finished","run_failed","run_paused"]'
@@ -136,10 +138,10 @@ if [ -f "$pack_R/ledger.jsonl" ] && [ -f "$libs_R/ledger.jsonl" ]; then
     verdict 0 "the two ledgers are the same ($(wc -l <"$work/pack-lines.txt") lines of events)"
   else
     first="$(diff "$work/pack-lines.txt" "$work/libs-lines.txt" | grep -m 1 '^[<>]' | sed 's/^< /software has: /; s/^> /voluspa\/software has: /' || true)"
-    verdict 1 "the two ledgers are the same: they differ at '$first' (diff $work/pack-lines.txt $work/libs-lines.txt)"
+    verdict 1 "the two ledgers differ at '$first' (diff $work/pack-lines.txt $work/libs-lines.txt)"
   fi
 else
-  verdict 1 "the two ledgers are the same: a run left no ledger (software: ${pack_R:-none}, voluspa/software: ${libs_R:-none})"
+  verdict 1 "the two ledgers cannot be compared: a run left no ledger (software: ${pack_R:-none}, voluspa/software: ${libs_R:-none})"
 fi
 
 echo
