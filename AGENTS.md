@@ -34,8 +34,9 @@ This repo obeys these standards, merged from the top down. A lower one may add o
 ## Map
 
 - Company direction: `docs/1-company/` (charter, roadmap, budget, legal, readiness, repositories).
-- Standards: `docs/4-ways-of-working/` (spec-driven development, docs standard, writing styles,
-  diagrams).
+- Standards: `standards/` (the docs standard, writing styles, and the wells: `urd/`, `hvergelmir/`). Every rule
+  there binds the products below.
+- Ways of working: `docs/4-ways-of-working/` (spec-driven development, diagrams).
 - Research and journal: `docs/5-research/`, `docs/6-journal/`.
 - Brand: `docs/7-branding/` (story, identity, logo).
 

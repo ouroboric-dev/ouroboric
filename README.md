@@ -20,7 +20,8 @@ The names come from Norse myth; the [naming and mythology record](docs/7-brandin
 | Folder | What's there |
 | --- | --- |
 | [`1-company/`](docs/1-company/charter.md) | charter, roadmap, budget, legal, readiness, [repositories](docs/1-company/repos.md) |
-| [`4-ways-of-working/`](docs/4-ways-of-working/spec-driven-development.md) | the standards every Ouroboric product follows: [spec-driven development](docs/4-ways-of-working/spec-driven-development.md), [docs](docs/4-ways-of-working/docs-standard.md), [writing styles](docs/4-ways-of-working/writing-styles.md), [diagrams](docs/4-ways-of-working/diagrams.md) |
+| [`standards/`](standards/README.md) | the rules every Ouroboric product follows: the [docs standard](standards/docs.md), the [writing styles](standards/writing.md), and the three wells |
+| [`4-ways-of-working/`](docs/4-ways-of-working/spec-driven-development.md) | the processes: [spec-driven development](docs/4-ways-of-working/spec-driven-development.md), [diagrams](docs/4-ways-of-working/diagrams.md) |
 | [`5-research/`](docs/5-research/README.md) | company-level research |
 | [`6-journal/`](docs/6-journal/README.md) | the journey: challenges, solutions, results |
 | [`7-branding/`](docs/7-branding/README.md) | the Ouroboric story, identity, voice, prompts |
