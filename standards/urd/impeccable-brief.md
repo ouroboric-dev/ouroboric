@@ -4,7 +4,7 @@ status: accepted
 date: 2026-12-13
 version: 1
 related: [impeccable.md]
-style: prompt
+style: agent-facing
 ---
 
 # Brief for an Impeccable {{kind}}

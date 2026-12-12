@@ -15,7 +15,8 @@ and the gitignore block are in [the Urd README](README.md#impeccables-reports).
 ## The record and its sidecar
 
 A record is a copy of one Impeccable report, in `.impeccable/records/<critique|audit>/`. Its sidecar sits next to
-it: `<record>.context.yaml`. `scripts/impeccable-record.py` writes both or neither. It never rewrites either. A
+it: the record's file name plus `.context.yaml`, such as
+`2026-12-12T17-43-55Z__internal-graphserve-page-page-html.md.context.yaml`. `scripts/impeccable-record.py` writes both or neither. It never rewrites either. A
 correction is a hand edit in a reviewed pull request, with the reason in `note`.
 
 ```yaml
@@ -57,7 +58,7 @@ Rules for the fields:
 
 - The build is a tree, because a squash or a reword keeps the tree. A build that is not a committed tree is not
   judged. A short hash is refused.
-- Any field except `schema` and `build.tree` may be `unknown`. An `unknown` field takes part in no comparison.
+- Any field except `schema` and `build.tree` may be `unknown`. An `unknown` field fails any comparison it is part of.
 - `judge_saw: [none]` means the judge ran in a judging folder from the fixed brief. Anything else comes from what
   the operator knows. When nothing shows it, write `[unknown]`. Never guess.
 - A record names only earlier records in `compares_with`, because a sidecar is not rewritten.
@@ -93,8 +94,10 @@ A field absent on both sides is equal. A field that is `unknown` on either side 
 not compared: the build is what a comparison measures, and two judges that saw the past can still be compared. The
 index marks them.
 
-A failure prints one line per field, with both values:
-`NOT COMPARABLE critique/<a> -> critique/<b>: subject.runs differ (<a's value> vs <b's value>)`.
+A failure prints one line per field, with both values. `--check` prints
+`NOT COMPARABLE <kind>/<a> -> <kind>/<b>: <field> differ (<a's value> vs <b's value>)`, one line for each field of
+each `compares_with` pair. `scripts/compare-critiques.py` and `scripts/compare-audits.py` print
+`NOT COMPARABLE: <fields>`, and with `--anyway` they print `WARNING: not comparable: <fields>` and compare all the same.
 
 ## The index
 
@@ -149,7 +152,9 @@ fields, plus `kind` and `brief` (the brief's version), which the sidecar does no
    Without `--judging`, give the context by flags: `--tree` or `--commit`, `--fixture`, `--fixture-source`,
    `--runs`, `--state NAME=HOW[,since=D][,last_visit=V]` (repeatable), `--scope`, `--impeccable`, `--judge-saw`.
    With flags and more than one new report, name one with `--report NAME`.
-3. Push the tag the tool printed (`TAG judged/<tree12> ...`) with `scripts/as-bot.sh <repo> git push`.
+3. Run the command on the `TAG judged/<tree12> ...` line the tool printed, in the checkout of the repo. It makes the
+   tag here and pushes it with `scripts/as-bot.sh`, which is ouroboric's own script, not a copy in that repo
+   (give its path if the repo has none). `--check` reads the local tag.
 4. Commit the record, its sidecar and the index in the pull request of the work the review measured.
 5. `python3 -I scripts/impeccable-record.py --check <repo>` must pass. A record made before this standard gets
    its sidecar with `--context-for RECORD`.

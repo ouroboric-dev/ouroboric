@@ -37,13 +37,20 @@
 # the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; several new reports
 # share its context. With flags alone, more than one new report needs --report NAME (a report's file name): else
 # every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
+# --judging DIR whose judging.yaml is missing or does not parse prints "MISSING <DIR>/judging.yaml" or
+# "BAD CONTEXT <DIR>/judging.yaml: <why>" and exits 1, writing nothing.
+# --check and --index together are a usage error (exit 2, nothing written).
 # --context-for RECORD (a path under .impeccable/records/, relative to REPO or absolute) writes the sidecar of a
 # record that has none and records no reports; an existing sidecar is "kept" (with no TAG line).
+# RECORD must be a .md file that is not a sidecar and not ignore.md: else "BAD CONTEXT <path>: not a record", exit 1.
+# A sidecar is never overwritten, not even when its record is missing (an orphan): the report is then "kept <sidecar>"
+# and "BAD CONTEXT <record>: a sidecar exists without its record", exit 1, and neither file is written.
 # A report whose context breaks a rule is "BAD CONTEXT <path>: <problem>"; one that holds a session id, claude.ai, a
 # scratchpad path, a Claude-Session trailer or the operator's name is "REFUSED". Neither stops the other reports.
 # It prints one line per report, with paths relative to SRC or REPO: "recorded", "kept", "REFUSED", "MISSING",
 # "NO CONTEXT" or "BAD CONTEXT". After a record or a --context-for sidecar whose commit resolves it prints "TAG judged/<tree12> <commit>: <command>":
-# the as-bot.sh command that pushes that tag. The tool never pushes. Exit status 1 when any line was not recorded/kept.
+# the command that makes the tag here and pushes it: `git tag judged/<tree12> <commit> && scripts/as-bot.sh <repo> git
+# push origin refs/tags/judged/<tree12>` (--check reads the local tag; the UNTAGGED line holds the same command). The tool never pushes. Exit status 1 when any line was not recorded/kept.
 # Run it as `python3 -I`; it uses the standard library only.
 import argparse
 import os
@@ -230,7 +237,10 @@ def write_pair(files):
 
 def tag_command(repo, tag):
     t12 = tag[1][:12]
-    return "scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s" % (repo_name(repo), tag[0], t12)
+    # The tag is made here first: --check looks at the local refs/tags/judged/<tree12>, which a push of
+    # <commit>:refs/tags/... alone leaves out.
+    return "git tag judged/%s %s && scripts/as-bot.sh %s git push origin refs/tags/judged/%s" % (
+        t12, tag[0], repo_name(repo), t12)
 
 
 def print_tag(repo, tag):
@@ -351,10 +361,27 @@ def check_records(repo, names):
     return status
 
 
+def judging_problem(judging):
+    """The line to print when DIR/judging.yaml is missing or does not parse, else None."""
+    path = os.path.join(judging, "judging.yaml")
+    if not os.path.isfile(path):
+        return "MISSING " + path
+    try:
+        with open(path, encoding="utf-8") as f:
+            ic.loads(f.read())
+    except (OSError, ValueError) as e:
+        return "BAD CONTEXT %s: %s" % (path, e)
+    return None
+
+
 def context_for(a, repo, names):
     target = a.context_for if os.path.isabs(a.context_for) else os.path.join(repo, a.context_for)
     target = os.path.normpath(target)
     rel = os.path.relpath(target, repo)
+    base = os.path.basename(target)
+    if not base.endswith(".md") or base.endswith(".context.yaml") or base in NOT_REPORTS:
+        print("BAD CONTEXT %s: not a record" % rel)
+        return 1
     parts = rel.split(os.sep)
     if len(parts) != 4 or parts[:2] != [".impeccable", "records"] or parts[2] not in KINDS or not os.path.isfile(target):
         print("MISSING " + rel + ": not a record under .impeccable/records/")
@@ -415,6 +442,8 @@ def main():
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
     names = operator_names()
+    if a.check and a.index:
+        ap.error("--check and --index cannot be used together")
     if a.index:
         write_index(repo, True)
         return 0
@@ -422,6 +451,10 @@ def main():
         return context_for(a, repo, names)
     if a.judging:
         a.judging = os.path.abspath(a.judging)
+        bad = judging_problem(a.judging)
+        if bad:
+            print(bad)
+            return 1
     src = os.path.abspath(a.src) if a.src else (os.path.join(a.judging, "build") if a.judging else repo)
     root = a.from_root or src
     home = os.path.expanduser("~")
@@ -449,6 +482,11 @@ def main():
         if os.path.exists(record):
             if not a.check:
                 print("kept " + rel_record)
+            continue
+        if not a.check and os.path.exists(ic.context_path(record)) and (not a.report or name == a.report):
+            print("kept " + ic.context_path(rel_record))
+            print("BAD CONTEXT %s: a sidecar exists without its record" % rel_record)
+            status = 1
             continue
         if a.check:
             print("MISSING " + rel_report)

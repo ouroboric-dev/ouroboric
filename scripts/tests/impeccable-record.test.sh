@@ -98,7 +98,7 @@ c_flags() {
     --scope s --impeccable 4.13.8 --judge-saw unknown --from-root /home/alice/work/app "$r")"; rc=$?
   local t12="${TR:0:12}" f="$r/.impeccable/records/critique/x.md"
   [ "$rc" = 0 ] && [ "$out" = "recorded .impeccable/records/critique/x.md
-TAG judged/$t12 $C: scripts/as-bot.sh flags git push origin $C:refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
+TAG judged/$t12 $C: git tag judged/$t12 $C && scripts/as-bot.sh flags git push origin refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
   local sc="$f.context.yaml"
   grep -qx "  tree: $TR" "$sc" && grep -qx "  commit: $C" "$sc" && grep -Fqx '  runs: [r1, r2]' "$sc" \
     && grep -qx '    waiting: {how: live}' "$sc" && grep -qx '    gone: {how: generated, since: 1d, last_visit: v1}' "$sc" \
@@ -108,7 +108,7 @@ c_tag_origin() {
   local r="$T/tagorigin"; gitrepo "$r"; git -C "$r" remote add origin https://example.invalid/org/my-repo.git
   report "$r" critique x.md no ''
   local out; out="$(run --commit "$C" --from-root /home/alice/work/app "$r")" || return 1
-  printf '%s\n' "$out" | grep -qF "TAG judged/${TR:0:12} $C: scripts/as-bot.sh my-repo git push origin"
+  printf '%s\n' "$out" | grep -qF "TAG judged/${TR:0:12} $C: git tag judged/${TR:0:12} $C && scripts/as-bot.sh my-repo git push origin"
 }
 c_commit_forms() {
   local r="$T/commitforms"; gitrepo "$r"; report "$r" critique x.md no ''
@@ -174,7 +174,7 @@ c_context_for() {
   out="$(run --context-for .impeccable/records/critique/x.md --commit HEAD "$g")" || return 1
   local t12="${TR:0:12}"
   [ "$out" = "recorded .impeccable/records/critique/x.md.context.yaml
-TAG judged/$t12 $C: scripts/as-bot.sh ctxfor-git git push origin $C:refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
+TAG judged/$t12 $C: git tag judged/$t12 $C && scripts/as-bot.sh ctxfor-git git push origin refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
   out="$(run --context-for .impeccable/records/critique/x.md --commit HEAD "$g")" || return 1
   [ "$out" = "kept .impeccable/records/critique/x.md.context.yaml" ]
 }
@@ -283,7 +283,7 @@ c_check_tree() {
   rec "$r" critique a.md 2026-12-12T17-43-55Z '' --commit HEAD >/dev/null || return 1
   local t12="${TR:0:12}" out rc
   out="$(run --check "$r")"; rc=$?
-  [ "$rc" = 1 ] && [ "$out" = "UNTAGGED .impeccable/records/critique/a.md: scripts/as-bot.sh chktree git push origin $C:refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
+  [ "$rc" = 1 ] && [ "$out" = "UNTAGGED .impeccable/records/critique/a.md: git tag judged/$t12 $C && scripts/as-bot.sh chktree git push origin refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
   git -C "$r" tag "judged/$t12"
   out="$(run --check "$r")" || { echo "$out"; return 1; }
   [ -z "$out" ] || return 1
@@ -356,10 +356,63 @@ check "--check: a record without a sidecar is NO CONTEXT" c_check_no_context
 check "--check: a sidecar that breaks a rule or does not parse is BAD CONTEXT" c_check_bad
 check "--check: forbidden content in a sidecar is REFUSED" c_check_refused
 check "--check: compares_with a record that differs is NOT COMPARABLE, one line per field" c_check_compare
+c_tag_command_clears_check() {
+  # The printed command, run in the repo with a fake as-bot.sh (which drops the repo word and runs the rest), pushes
+  # the tag to a bare origin and leaves --check with no UNTAGGED.
+  local r="$T/tagrun" o="$T/tagrun-origin.git"; gitrepo "$r"; git init -q --bare "$o"; git -C "$r" remote add origin "$o"
+  mkdir -p "$r/scripts"
+  printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$r/scripts/as-bot.sh"; chmod +x "$r/scripts/as-bot.sh"
+  rec "$r" critique a.md 2026-12-12T17-43-55Z '' --commit HEAD >"$T/tagrun-out" || return 1
+  local cmd; cmd="$(sed -n 's/^TAG [^:]*: //p' "$T/tagrun-out")"
+  [ -n "$cmd" ] || return 1
+  local out; out="$(run --check "$r")"; [ "$out" = "UNTAGGED .impeccable/records/critique/a.md: $cmd" ] || { echo "$out"; return 1; }
+  (cd "$r" && bash -c "$cmd") >/dev/null 2>&1 || return 1
+  git -C "$o" rev-parse --verify -q "refs/tags/judged/${TR:0:12}" >/dev/null || return 1
+  out="$(run --check "$r")" || { echo "$out"; return 1; }
+  ! printf '%s\n' "$out" | grep -q UNTAGGED
+}
+c_judging_missing() {
+  local r="$T/judgmiss"; report "$r" critique x.md no ''
+  local out rc; out="$(run --judging "$T/judgmiss-nodir" "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "MISSING $T/judgmiss-nodir/judging.yaml" ] && nothing_written "$r" || return 1
+  mkdir -p "$T/judgmiss-d"; printf 'schema: [\n' >"$T/judgmiss-d/judging.yaml"
+  out="$(run --judging "$T/judgmiss-d" "$r")"; rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "^BAD CONTEXT $T/judgmiss-d/judging.yaml: " && nothing_written "$r"
+}
+c_context_for_not_record() {
+  local r="$T/ctxnot"; report "$r" critique x.md no ''
+  run --tree "$TREE" --from-root /home/alice/work/app "$r" >/dev/null || return 1
+  local rec=.impeccable/records/critique p out rc
+  for p in "$rec/x.md.context.yaml" "$rec/ignore.md" "$rec/x.txt"; do
+    out="$(run --context-for "$p" --tree "$TREE" "$r")"; rc=$?
+    [ "$rc" = 1 ] && [ "$out" = "BAD CONTEXT $p: not a record" ] || { echo "$p: $out"; return 1; }
+  done
+}
+c_orphan_sidecar() {
+  local r="$T/orphan"; report "$r" critique x.md no ''
+  run --tree "$TREE" --from-root /home/alice/work/app "$r" >/dev/null || return 1
+  local f="$r/.impeccable/records/critique/x.md"; rm -f -- "$f"
+  local before; before="$(cat "$f.context.yaml")"
+  local out rc; out="$(run --tree "$TREE" --scope other --from-root /home/alice/work/app "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "kept .impeccable/records/critique/x.md.context.yaml
+BAD CONTEXT .impeccable/records/critique/x.md: a sidecar exists without its record" ] || { echo "$out"; return 1; }
+  [ ! -e "$f" ] && [ "$(cat "$f.context.yaml")" = "$before" ]
+}
+c_check_index_together() {
+  local r="$T/chkidx"; report "$r" critique x.md no ''
+  local out rc; out="$(run --check --index "$r" 2>/dev/null)"; rc=$?
+  [ "$rc" = 2 ] && [ -z "$out" ] && nothing_written "$r"
+}
+
 check "--check: tree mismatch, untagged, and a tag" c_check_tree
 check "--check: a commit that does not resolve is neither untagged nor a mismatch" c_check_fresh_clone
 check "the index: rows in time order with every cell" c_index
 check "the index: a build with a commit, and the design's two-name faked group" c_index_commit
 check "a hand-edited or missing index is STALE INDEX; --index fixes it" c_stale
 check "no records: no index, --check passes" c_no_records_no_index
+check "the printed tag command pushes the tag to origin and --check then passes" c_tag_command_clears_check
+check "--judging with a missing folder or judging.yaml: MISSING or BAD CONTEXT, exit 1" c_judging_missing
+check "--context-for names a record: a sidecar, ignore.md or a non-.md file is BAD CONTEXT" c_context_for_not_record
+check "an orphan sidecar is kept, and the report is BAD CONTEXT" c_orphan_sidecar
+check "--check with --index is a usage error" c_check_index_together
 exit "$fail"
