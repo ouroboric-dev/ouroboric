@@ -35,6 +35,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 REGROUP="$S/ygg-regroup.sh"
 G=(git -c protocol.file.allow=always)
 mkdir -p "$T/tmp" && export TMPDIR="$T/tmp" # the script's own temp folder, which a killed run leaves behind
+commands() { # the commands the script printed, which are indented with four spaces and nothing else
+  grep -E '^    [^ |]' "$T/out" | sed 's/^    //'
+}
 admin_of() { # WORKTREE: the admin dir its git dir resolves to
   git -C "$1" rev-parse --absolute-git-dir 2>/dev/null
 }
@@ -321,7 +324,15 @@ check "a stale worktree entry whose path is another module's live worktree is re
 check "  the reason names the path" has "$R/outside/shared"
 check "  nothing changed" unchanged
 check "  the live worktree still belongs to odin" same "$(admin_of "$R/outside/shared")" "$RL/.git/modules/odin/worktrees/shared"
-git -C "$RL/odin" worktree remove "$R/outside/shared" && git -C "$RL/voluspa" worktree prune
+check "  the reason names the stale entry" has "the stale entry is $RL/.git/modules/voluspa/worktrees/shared"
+check "  and does not send the operator to git worktree prune" hasnt "git worktree prune removes"
+commands >"$T/fix.sh"
+check "  the printed fix removes exactly the stale entry" same "$(cat "$T/fix.sh")" "rm -r -- $RL/.git/modules/voluspa/worktrees/shared"
+bash -e "$T/fix.sh"
+run "$REGROUP" --dry-run "$RL"
+check "  after the printed fix, the preflight passes" rc_is 0
+check "  and odin's live worktree is untouched" same "$(admin_of "$R/outside/shared")" "$RL/.git/modules/odin/worktrees/shared"
+git -C "$RL/odin" worktree remove "$R/outside/shared"
 mv "$R/outside/shared-old" "$R/shared-old-aside"
 snap "$RL" >"$T/rsnap.0"
 
@@ -331,8 +342,12 @@ snap "$RL" >"$T/rsnap.0"
 run "$REGROUP" "$RL"
 check "a worktree of another leaf nested in a leaf is refused (exit 2)" rc_is 2
 check "  the reason names it" has "$RL/odin/.claude/worktrees/v"
+check "  and names the fix" has "worktree move $RL/odin/.claude/worktrees/v"
 check "  nothing changed" unchanged
-git -C "$RL/voluspa" worktree remove "$RL/odin/.claude/worktrees/v"
+commands | sed "s|DEST\$|$R/v-moved|" >"$T/fix.sh"
+check "  the printed fix, with a destination, moves it out" bash -e "$T/fix.sh"
+check "  where it still belongs to voluspa" same "$(admin_of "$R/v-moved")" "$RL/.git/modules/voluspa/worktrees/v"
+git -C "$RL/voluspa" worktree remove "$R/v-moved"
 snap "$RL" >"$T/rsnap.0"
 
 # I2: a worktree of a repo outside the umbrella nested in a leaf.
@@ -381,6 +396,30 @@ for n in odin voluspa midgard-react; do
 done
 check "  the nested worktree resolves at its old path" toplevel_is "$BL/midgard-react/.claude/worktrees/one"
 check "  no new prunable worktree in midgard-react" same "$(prunables "$BL/midgard-react")" 0
+
+# A SIGKILL in the rollback itself, after midgard-react is moved back but before its links are: a rerun names every
+# leaf's state and prints the commands that fix it.
+YGG_REGROUP_TEST_FAIL=merge YGG_REGROUP_TEST_KILL_IN_ROLLBACK=1 run bash -c '"$@"; exit $?' _ "$REGROUP" "$BL"
+check "a SIGKILL in the rollback leaves midgard-react at its old path" test -d "$BL/midgard-react/.git" -o -f "$BL/midgard-react/.git"
+run "$REGROUP" "$BL"
+check "  a rerun refuses (exit 2)" rc_is 2
+check "  and says midgard-react's links name another path" has "midgard-react: midgard-react holds the leaf, but its links name another path"
+check "  and says odin is at its new path" has "engine/odin already holds the leaf"
+commands >"$T/recipe.sh"
+check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
+check "  the printed commands fix all three" bash -e "$T/recipe.sh"
+snap "$BL" >"$T/bsnap.2"
+check "  after them, everything is as before" same "$(cat "$T/bsnap.0")" "$(cat "$T/bsnap.2")"
+
+# A reader that goes away just after the fast-forward: the umbrella is at REF, so the leaves stay at their new paths.
+YGG_REGROUP_TEST_KILL_AFTER=merge YGG_REGROUP_TEST_PAUSE=1 YGG_REGROUP_TEST_ECHO=1 "$REGROUP" "$BL" 2>"$T/out" |
+  { while IFS= read -r l; do case "$l" in *"fast-forwarding"*) break ;; esac; done; }
+check "a broken pipe after the fast-forward does not roll the leaves back" hasnt "rolled back"
+check "  HEAD is REF" same "$(git -C "$BL" rev-parse HEAD)" "$(git -C "$BL" rev-parse origin/main)"
+check "  odin resolves at its new path" toplevel_is "$BL/engine/odin"
+check "  midgard-react's nested worktree resolves at its new path" toplevel_is "$BL/realms/midgard-react/.claude/worktrees/one"
+run "$REGROUP" "$BL"
+check "  a rerun has nothing to move and verifies (exit 0)" rc_is 0
 
 # --- A failure in the middle of the moves: the leaves moved so far are moved back -------------------------------------
 M="$T/mid"; fixture "$M"
@@ -433,7 +472,8 @@ check "  odin and voluspa are back at their old paths" toplevel_is "$KL/odin"
 check "  (voluspa)" toplevel_is "$KL/voluspa"
 check "  HEAD is unchanged" same "$(git -C "$KL" rev-parse HEAD)" "$(head -n 1 "$T/ksnap.0")"
 mv "$KL/midgard-react" "$K/midgard-react-junk"
-grep '^     \$ ' "$T/out" | sed 's/^     \$ //' >"$T/recipe.sh"
+commands >"$T/recipe.sh"
+check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
 check "  the printed commands move it back" bash -e "$T/recipe.sh"
 check "  after them, everything is as before" back_as_before
 
@@ -446,7 +486,8 @@ check "  a rerun refuses (exit 2)" rc_is 2
 for p in engine/odin libraries/voluspa realms/midgard-react; do
   check "  and says $p holds its leaf already" has "$p already holds the leaf"
 done
-grep '^     \$ ' "$T/out" | sed 's/^     \$ //' >"$T/recipe.sh"
+commands >"$T/recipe.sh"
+check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
 check "  the printed commands move it back" bash -e "$T/recipe.sh"
 check "  after them, everything is as before" back_as_before
 run "$REGROUP" "$KL"

@@ -14,30 +14,35 @@
 #        --dry-run (that changes only remote-tracking refs); HEAD is an ancestor of REF;
 #      * nothing is staged; no tracked file that REF changes has a local change, and `git read-tree -n -m -u HEAD REF`
 #        agrees (untracked files and other changed files, such as go.work.sum, are allowed and kept);
-#      * every linked worktree entry of the umbrella and of every leaf (`<git dir>/worktrees/<id>`) names a path no
-#        other entry names, in an absolute gitdir file; and each entry whose folder exists has a .git file there that
-#        points back at it. An entry whose folder is missing (prunable, or locked) is left alone;
+#      * every linked worktree entry of the umbrella and of every leaf (`<git dir>/worktrees/<id>`) names its path in
+#        an absolute gitdir file, and each entry whose folder exists has a .git file there that points back at it.
+#        A stale entry whose path is now another entry's worktree is named, with the `rm -r` that removes it (git
+#        worktree prune keeps it, because the path exists). Entries whose folder is missing (prunable, or locked) are
+#        left alone;
 #      * for each submodule name whose path in REF's .gitmodules differs from HEAD's (the name has no `/`): both paths
 #        are gitlinks; the old folder is a populated submodule whose .git file and core.worktree point at the
 #        umbrella's module dir (`git rev-parse --git-path modules/NAME`), with no nested submodules and no
 #        core.worktree in config.worktree; the new path does not exist or is an empty folder, on the same file system,
 #        with no link on the way and no other leaf's path above or below it; every `.git` inside the old folder (found
 #        with find) is the .git file of a live worktree of that leaf, with an absolute gitdir; no worktree of another
-#        repo lives there; and no process has its cwd in the old folder (/proc/*/cwd; unreadable entries are skipped;
-#        the PIDs are named; checked again just before the first move). --force-cwd skips only the cwd check.
-#      * When the old folder is missing and the new path holds the leaf (a run that was killed), it refuses and prints
-#        the commands that move the leaf back; run them, then run this script again.
+#        repo lives there (the refusal names `git worktree move`); and no process has its cwd in the old folder
+#        (/proc/*/cwd; unreadable entries are skipped; the PIDs are named; checked again just before the first move).
+#        --force-cwd skips only the cwd check.
+#      * When a run or its rollback was killed half way, it refuses, names each leaf's state, and prints the commands
+#        that bring each leaf back to its old path, indented and ready to paste: for a leaf whose old folder is missing
+#        and whose new path holds it, and for a leaf at its old path whose .git file, core.worktree or nested admin
+#        entries name another path. Run them, then run this script again.
 #   2. The plan: one line per leaf, `NAME: OLD -> NEW`, or "nothing to move". --dry-run stops here (exit 0).
 #   3. For each leaf: mkdir -p the parent, mv the folder (everything in it moves: untracked files, the .git file,
 #      nested worktrees), write its .git file with the relative gitdir for its new depth, set core.worktree in the
 #      module dir's config to the relative path of the new folder, and write the new path into the admin `gitdir`
 #      file of each worktree nested in it. The module dirs do not move, so worktrees outside need nothing.
-#      Until the fast-forward has succeeded, any stop moves every leaf moved so far back, with its original .git
-#      file, core.worktree and admin files, and removes the folders it made when empty: a failed step, a failed
-#      fast-forward, an error exit, SIGINT, SIGTERM or SIGHUP, or a reader that went away (SIGPIPE is ignored, so the
-#      write fails and the script exits). Exit 1. When the old path has reappeared meanwhile, the leaf stays,
-#      consistent, at its new path, and the script prints the commands that move it back. The result is reported
-#      from a check of each leaf, not from the commands' exit codes.
+#      Until the fast-forward has succeeded (HEAD is REF), any stop moves every leaf moved so far back, with its
+#      original .git file, core.worktree and admin files, and removes the folders it made when empty: a failed step,
+#      a failed fast-forward, an error exit, SIGINT, SIGTERM or SIGHUP, or a reader that went away (SIGPIPE is
+#      ignored, so the write fails and the script exits). Exit 1. Once HEAD is REF, no stop moves a leaf back.
+#      When the old path has reappeared meanwhile, the leaf stays, consistent, at its new path, and the script prints
+#      the commands that move it back. The result is reported from a check of each leaf, not from exit codes.
 #   4. `git merge --ff-only REF` in the umbrella, with submodule.recurse, hooks, auto maintenance and auto gc off (a
 #      post-merge hook is not run; a NOTE says so). It never runs `git submodule update` or `git submodule sync`:
 #      each leaf keeps its branch, checkout and remote URLs.
@@ -51,10 +56,12 @@
 #      unchanged (go.work.sum's local change is kept); every untracked entry it had is still there.
 # A second run on a regrouped umbrella prints "nothing to move", fast-forwards if REF moved on, and verifies.
 # Exit: 0 done, 1 a step or a verification failed, 2 refused (nothing was changed).
-# For tests only: YGG_REGROUP_TEST_FAIL=merge makes the fast-forward fail after the moves; after N moves,
-# YGG_REGROUP_TEST_KILL_AFTER=N makes the script, in this order, remake the last leaf's old folder with a file in it
-# (YGG_REGROUP_TEST_REMAKE_OLD=1), sleep (YGG_REGROUP_TEST_PAUSE=SECONDS) and send itself a signal
-# (YGG_REGROUP_TEST_SIGNAL=NAME).
+# For tests only: YGG_REGROUP_TEST_FAIL=merge makes the fast-forward fail after the moves; after N moves, or just
+# after the fast-forward with N=merge, YGG_REGROUP_TEST_KILL_AFTER=N makes the script, in this order, remake the last
+# leaf's old folder with a file in it (YGG_REGROUP_TEST_REMAKE_OLD=1, not with merge), sleep
+# (YGG_REGROUP_TEST_PAUSE=SECONDS), write a line (YGG_REGROUP_TEST_ECHO=1) and send itself a signal
+# (YGG_REGROUP_TEST_SIGNAL=NAME); YGG_REGROUP_TEST_KILL_IN_ROLLBACK=1 makes it SIGKILL itself in a rollback, just after
+# moving the first leaf back.
 set -euo pipefail
 # A GIT_DIR or GIT_WORK_TREE from the caller would point every git command below somewhere else.
 # shellcheck disable=SC2046 # one variable name per word
@@ -211,22 +218,38 @@ cwd_holders() { # the processes whose cwd is in a folder that moves, one per lin
     done
   done
 }
-# recipe NAME: the commands that move NAME's leaf from its new path back to its old one, one per line after "     $ ".
-recipe() {
+# recipe NAME: the commands that bring NAME's leaf back to its old path with links for it there: the leaf's .git file,
+# core.worktree and the admin entries of its nested worktrees. When the leaf is at its new path, a mv first, and an
+# rmdir of each folder above the new path that is then empty. One command per line, indented with four spaces, so
+# that they paste as they are. With AT=new the leaf is taken to be at its new path even though something is at the
+# old one (the operator moves that aside first).
+recipe() { # NAME [AT]
   local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md a g p
   md="$(moddir_of "$name")"
-  printf '     $ mv -T -- %q %q\n' "$n" "$o"
-  printf '     $ echo %q > %q\n' "gitdir: $(relpath "$o" "$md")" "$o/.git"
-  printf '     $ git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
+  if [ "${2:-}" = new ] || { [ ! -e "$o" ] && [ -d "$n" ]; }; then printf '    mv -T -- %q %q\n' "$n" "$o"; fi
+  printf '    echo %q > %q\n' "gitdir: $(relpath "$o" "$md")" "$o/.git"
+  printf '    git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
   for a in "$md"/worktrees/*/; do
     a="${a%/}"
     g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
-    if under "$g" "$n"; then printf '     $ echo %q > %q\n' "$o${g#"$n"}" "$a/gitdir"; fi
+    if under "$g" "$n"; then printf '    echo %q > %q\n' "$o${g#"$n"}" "$a/gitdir"; fi
   done
   p="$(dirname -- "$n")"
   while [ "$p" != "$U" ] && [ -d "$p" ]; do
-    printf '     $ rmdir --ignore-fail-on-non-empty -- %q\n' "$p"
+    printf '    rmdir --ignore-fail-on-non-empty -- %q\n' "$p"
     p="$(dirname -- "$p")"
+  done
+}
+# links_at_old NAME: the leaf at its old path has links for it there, and no nested admin entry names the new path.
+links_at_old() {
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md cw a g
+  md="$(moddir_of "$name")" || return 1
+  [ "$(gitlink_of "$o" || true)" = "$md" ] || return 1
+  cw="$(git config -f "$md/config" --get core.worktree)" || return 1
+  [ "$(realdir "$(abspath "$cw" "$md")")" = "$o" ] || return 1
+  for a in "$md"/worktrees/*/; do
+    g="$(cat -- "${a%/}/gitdir" 2>/dev/null)" || continue
+    if under "$g" "$n"; then return 1; fi
   done
 }
 
@@ -235,11 +258,14 @@ half=""
 for name in "${moves[@]}"; do
   o="$U/${head_path[$name]}" n="$U/${ref_path[$name]}"
   case "$name" in */*) continue ;; esac
-  if [ ! -e "$o" ] && [ ! -L "$o" ] && [ -d "$n" ] && [ -f "$n/.git" ] && moddir_of "$name" >/dev/null; then
+  moddir_of "$name" >/dev/null || continue
+  if [ ! -e "$o" ] && [ ! -L "$o" ] && [ -d "$n" ] && [ -f "$n/.git" ]; then
     half+="$name: ${head_path[$name]} is missing and ${ref_path[$name]} already holds the leaf"$'\n'"$(recipe "$name")"$'\n'
+  elif [ -d "$o" ] && [ ! -L "$o" ] && [ -f "$o/.git" ] && ! links_at_old "$name"; then
+    half+="$name: ${head_path[$name]} holds the leaf, but its links name another path (a rollback that was killed?)"$'\n'"$(recipe "$name")"$'\n'
   fi
 done
-[ -z "$half" ] || refuse "leaves are at their new paths already (a run that was killed?). These commands move them back; then run this script again:
+[ -z "$half" ] || refuse "a run or its rollback was stopped half way. These commands bring each leaf back to its old path; then run this script again:
 $half"
 
 declare -A moddir=() gitfile_orig=() cw_orig=()
@@ -295,23 +321,36 @@ if [ "${#moves[@]}" -gt 0 ]; then
   for name in "${!head_path[@]}"; do
     if md="$(moddir_of "$name")"; then roots+=("$md"); fi
   done
-  declare -A seen=()
-  problems=()
+  declare -A seen=() names=()
+  problems=""
   : >"$W/entries"
   for root in "${roots[@]}"; do
     while IFS=$'\t' read -r a wp state; do
       printf '%s\t%s\t%s\t%s\n' "$root" "$a" "$wp" "$state" >>"$W/entries"
-      case "$wp" in /*) ;; *) problems+=("$a/gitdir names a relative path ($wp); relative worktree links are not handled"); continue ;; esac
-      if [ -n "${seen[$wp]:-}" ]; then problems+=("two worktree entries name $wp: ${seen[$wp]} and $a"); else seen["$wp"]="$a"; fi
-      if [ "$state" = live ]; then
-        link="$(gitlink_of "$wp" || true)"
-        [ "$link" = "$a" ] || problems+=("$wp/.git points at ${link:-no git dir}, not back at its entry $a")
-      fi
+      names["$a"]="$wp"
     done < <(entries "$root")
   done
-  if [ "${#problems[@]}" -gt 0 ]; then
-    refuse "the worktree entries are not consistent; fix them first (git worktree prune removes the entries of deleted folders):
-$(printf '%s\n' "${problems[@]}" | indent)"
+  while IFS=$'\t' read -r root a wp state; do
+    case "$wp" in /*) ;; *)
+      problems+="the entry $a names a relative path ($wp); relative worktree links are not handled"$'\n'
+      continue ;;
+    esac
+    if [ "$state" = live ]; then
+      link="$(gitlink_of "$wp" || true)"
+      if [ "$link" = "$a" ]; then :
+      elif [ -n "$link" ] && [ "${names[$link]:-}" = "$wp" ]; then
+        problems+="$wp is a worktree of the entry $link; the stale entry is $a, which names the same path. git worktree prune keeps it, because the path exists. Remove that folder by hand:"$'\n'"$(printf '    rm -r -- %q' "$a")"$'\n'
+      else
+        problems+="$wp/.git points at ${link:-no git dir}, not back at its entry $a; check both by hand"$'\n'
+      fi
+    elif [ -n "${seen[$wp]:-}" ]; then
+      problems+="two entries name the missing folder $wp: ${seen[$wp]} and $a; git worktree prune removes the entries of missing folders"$'\n'
+    fi
+    seen["$wp"]="$a"
+  done <"$W/entries"
+  if [ -n "$problems" ]; then
+    refuse "the worktree entries are not consistent; fix them first:
+$problems"
   fi
   for name in "${moves[@]}"; do
     o="$U/${head_path[$name]}" md="${moddir[$name]}"
@@ -319,7 +358,8 @@ $(printf '%s\n' "${problems[@]}" | indent)"
     while IFS=$'\t' read -r root a wp state; do
       under "$wp" "$o" || continue
       [ "$state" = live ] || continue
-      [ "$root" = "$md" ] || refuse "$name: a worktree of another repo ($root) lives in its folder: $wp"
+      [ "$root" = "$md" ] || refuse "$name: a worktree of another repo ($root) lives in its folder: $wp. Move it out of ${head_path[$name]} first, for example with this command, where DEST is a folder outside ${head_path[$name]}:
+$(printf '    git --git-dir=%q worktree move %q DEST' "$root" "$wp")"
       c="$(head -n 1 -- "$wp/.git")"
       case "${c#gitdir: }" in /*) ;; *) refuse "$name: the nested worktree $wp has a relative gitdir in its .git file; it would break when it moves" ;; esac
       printf '%s\t%s\n' "$a" "$wp" >>"$W/$name.nested"
@@ -436,6 +476,7 @@ rollback() { # every leaf touched, in reverse order: back to its old path, or le
         continue
       fi
       if [ -d "$n" ]; then mv -T -- "$n" "$o"; fi
+      if [ -n "${YGG_REGROUP_TEST_KILL_IN_ROLLBACK:-}" ]; then kill -s KILL "$$"; fi
       point_old "$name"
     fi
     if [ -n "${emptied[$name]:-}" ] && [ ! -e "$n" ]; then mkdir -p -- "$n"; fi
@@ -448,7 +489,7 @@ rollback() { # every leaf touched, in reverse order: back to its old path, or le
     if [ -n "${left[$name]:-}" ]; then
       if at_new "$name"; then
         echo "ygg-regroup: $name was left at ${ref_path[$name]}, whole, because ${head_path[$name]} appeared again. Move ${head_path[$name]} aside, then these commands move the leaf back:" >&2
-        recipe "$name" >&2
+        recipe "$name" new >&2
       else
         echo "ygg-regroup: $name: ${head_path[$name]} appeared again and the leaf does not resolve at ${ref_path[$name]}; check it by hand" >&2
       fi
@@ -464,10 +505,11 @@ rollback() { # every leaf touched, in reverse order: back to its old path, or le
     echo "ygg-regroup: ROLLBACK INCOMPLETE: see above; the umbrella is at ${head_sha:0:12}" >&2
   fi
 }
-test_hook() { # COUNT NAME: the test hook after COUNT moves, the last of NAME (see the header)
+test_hook() { # COUNT NAME: the test hook after COUNT moves, the last of NAME, or after the fast-forward (see the header)
   [ "${YGG_REGROUP_TEST_KILL_AFTER:-}" = "$1" ] || return 0
-  if [ -n "${YGG_REGROUP_TEST_REMAKE_OLD:-}" ]; then mkdir -p -- "$U/${head_path[$2]}" && echo junk >"$U/${head_path[$2]}/junk"; fi
+  if [ -n "${YGG_REGROUP_TEST_REMAKE_OLD:-}" ] && [ -n "$2" ]; then mkdir -p -- "$U/${head_path[$2]}" && echo junk >"$U/${head_path[$2]}/junk"; fi
   if [ -n "${YGG_REGROUP_TEST_PAUSE:-}" ]; then sleep "$YGG_REGROUP_TEST_PAUSE"; fi
+  if [ -n "${YGG_REGROUP_TEST_ECHO:-}" ]; then echo "     (test) a line after step $1"; fi
   if [ -n "${YGG_REGROUP_TEST_SIGNAL:-}" ]; then kill -s "$YGG_REGROUP_TEST_SIGNAL" "$$"; fi
 }
 
@@ -495,16 +537,23 @@ hooks="$(abspath "$(git config --get core.hooksPath || printf '%s' "$hooks")" "$
 merge_ok=1
 if [ "${YGG_REGROUP_TEST_FAIL:-}" = merge ]; then
   echo "     (test) the fast-forward fails" >&2; merge_ok=0
-elif [ "$head_sha" != "$ref_sha" ]; then
+elif [ "$head_sha" = "$ref_sha" ]; then
+  phase=merged
+else
   say "fast-forwarding to $REF"
   out="$(git "${QUIET[@]}" -c submodule.recurse=false -c core.hooksPath=/dev/null merge --ff-only --no-autostash --quiet "$ref_sha" 2>&1)" || merge_ok=0
+  # From here on HEAD is REF, so the leaves belong at their new paths: no stop may move them back, not even a write
+  # that fails just below.
+  if [ "$merge_ok" = 1 ] && [ "$(git rev-parse HEAD)" = "$ref_sha" ]; then phase=merged; fi
+  test_hook merge ""
   [ -z "$out" ] || printf '%s\n' "$out" | indent
 fi
 if [ "$merge_ok" = 0 ]; then
-  echo "ygg-regroup: the fast-forward failed" >&2
   if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
     phase=merged
-    echo "ygg-regroup: HEAD moved anyway, so the leaves stay where they are: check the umbrella by hand" >&2
+    echo "ygg-regroup: the fast-forward failed, but HEAD moved anyway, so the leaves stay where they are: check the umbrella by hand" >&2
+  else
+    echo "ygg-regroup: the fast-forward failed" >&2
   fi
   exit 1
 fi
