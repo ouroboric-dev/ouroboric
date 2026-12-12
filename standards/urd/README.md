@@ -19,21 +19,48 @@ rot. In Ouroboric, Urd is the record and the council: ledgers, approvals, decisi
 | `docs/6-journal/` (each company) | the company's decisions and lessons |
 | `docs/2-engineering/changes/` (each product) | each change's proposal, delta and tasks |
 | `.factory/runs/<id>/` (each L1) | each run's ledger and approvals |
+| `.impeccable/records/` (each repo whose UI Impeccable reviews) | Impeccable's critique and audit reports, as written |
 
 The journal stays in `docs/6-journal/`. It is a record, not a standard. This folder says how records are kept.
 The records stay where they are made.
+
+## Impeccable's reports
+
+Impeccable writes each critique and audit to `.impeccable/critique/` or `.impeccable/audit/`. Those folders are its
+local state, which it keeps out of git, and `polish` later changes a report there (it marks a critique `closed`).
+The record is a copy in `.impeccable/records/<critique|audit>/`, under the same name:
+
+- `scripts/impeccable-record.py` makes it. It writes the repo's paths relative to the repo and leaves out the
+  `closed` line, it never rewrites a record, and it refuses a record that would name the operator. `--check` fails
+  while a report has no record.
+- Record a review in the same pull request as the work it measured.
+- In git, `.impeccable/` keeps `design.json` (DESIGN.md's sidecar), `records/` and `critique/ignore.md` (the
+  findings a critique drops), and ignores everything else:
+
+  ```gitignore
+  /.impeccable/*
+  !/.impeccable/design.json
+  !/.impeccable/records/
+  !/.impeccable/critique/
+  /.impeccable/critique/*
+  !/.impeccable/critique/ignore.md
+  ```
+
+- A record keeps Impeccable's own Markdown, so markdownlint skips it: add `.impeccable/records/**` to the
+  `ignores` of `.markdownlint-cli2.yaml`.
 
 ## OU-UR-01 (MUST) An exception is a record with an owner and an end
 
 Tightens: none
 
-An exception lives in `standards/urd/exceptions.yaml`, at the level that owns the rule. It has these fields:
+An exception lives in `standards/urd/exceptions.yaml`, at the level that owns the rule (Ouroboric's:
+[`exceptions.yaml`](exceptions.yaml)). It has these fields:
 
 | Field | Meaning |
 | --- | --- |
 | `id` | the exception's ID, such as `EX-2026-001` |
 | `rule` | the ID of the rule it excuses |
-| `scope` | the repos it covers |
+| `scope` | the repos it covers, or `"*"` for every repo |
 | `what` | the deviation |
 | `why` | the reason |
 | `approved_by` | the person who approved it |
