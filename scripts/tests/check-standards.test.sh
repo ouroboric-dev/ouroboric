@@ -284,6 +284,16 @@ c_ex_shape() {
   exmk exsh3 '- [a\n'
   EXWANT='does not parse' exhas exsh3
 }
+c_unreadable() {
+  # a standards file that is not UTF-8, or not a file, is a problem that names it, never a traceback
+  mk u8 top a.md '## OU-AA-01 (MUST) x\n'
+  mk u8 low b.md '# B \xff\xfe\n'
+  has u8 'low:standards/b.md: cannot read' || return 1
+  mk exdir top a.md '## OU-AA-01 (MUST) x\n'
+  mk exdir low a.md "$EXRULES"
+  mkdir -p "$T/exdir/low/standards/urd/exceptions.yaml"
+  EXWANT='low:standards/urd/exceptions.yaml: urd/exceptions.yaml: cannot read' exhas exdir
+}
 c_ex_real() {
   "$PY" -I -B -c '
 import sys
@@ -296,6 +306,123 @@ rules, _ = cs.check_rules(chain)
 for p in cs.check_exceptions(chain, rules, "ouroboric", {"ouroboric": {"yggdrasil", "odin"}}, date(2026, 12, 12)):
     print(p)
 ' "$SCRIPTS" "$ROOT/standards" | { local o; o="$(cat)"; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
+}
+
+# The command line, on a tree of local bare repos in $T/gh, fetched through --github file://$T/gh/. Their links and
+# .gitmodules URLs are in the GitHub form. org/root (root: true) lists products/mid (an umbrella); org/mid lists
+# engine/leaf and engine/priv (private, never fetched); org/loose is listed nowhere. Git reads no operator config.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+g() { git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }
+ROOTL='[Root](https://github.com/org/root/blob/main/standards/README.md)'
+MIDL='[Mid](https://github.com/org/mid/blob/main/standards/README.md)'
+# agents <item>...: an AGENTS.md whose ## Standards list holds the items, in order
+agents() {
+  printf '# AGENTS.md\n\n## Standards\n\nThis repo obeys these standards.\n\n'
+  local i=1 item; for item in "$@"; do printf '%d. %s\n' "$i" "$item"; i=$((i + 1)); done
+  printf '\n## Map\n\n- x\n'
+}
+# src <name> <file> <text>: write a file of a source repo; the text is printf-escaped
+src() { local f="$T/src/$1/$2"; mkdir -p "$(dirname "$f")"; printf '%b' "$3" >"$f"; }
+commit() { g -C "$T/src/$1" add -A . && g -C "$T/src/$1" commit -qm "$2"; }
+publish() {
+  g clone -q --bare "$T/src/$1" "$T/gh/org/$1" && g -C "$T/gh/org/$1" config uploadpack.allowAnySHA1InWant true
+}
+tree_fixture() {
+  for r in root mid leaf loose; do g init -q "$T/src/$r" || return 1; done
+  src root umbrella.yaml 'root: true\nowner: org\nvisibility: public\nchildren:\n  products/mid: {kind: umbrella, owner: org, visibility: public}\n'
+  src root .gitmodules '[submodule "mid"]\n\tpath = products/mid\n\turl = https://github.com/org/mid.git\n'
+  agents '[Root](standards/README.md)' >"$T/src/root/AGENTS.md"
+  src root standards/README.md '# Root\n\n## RT-AA-01 (MUST) x\n'
+  src root standards/x.yaml 'g: [a]\n'
+  commit root one || return 1
+  src leaf standards/README.md '# Leaf\n'
+  agents "$ROOTL" >"$T/src/leaf/AGENTS.md"
+  commit leaf 'a dropped level' && LEAF_BAD="$(g -C "$T/src/leaf" rev-parse HEAD)" || return 1
+  agents "$ROOTL" "$MIDL" >"$T/src/leaf/AGENTS.md"
+  commit leaf 'the chain' && LEAF_OK="$(g -C "$T/src/leaf" rev-parse HEAD)" || return 1
+  src mid umbrella.yaml 'owner: org\nvisibility: public\nchildren:\n  engine/leaf: {kind: leaf, owner: org, visibility: public}\n  engine/priv: {kind: leaf, owner: org, visibility: private}\n'
+  src mid .gitmodules '[submodule "leaf"]\n\tpath = engine/leaf\n\turl = git@github.com:org/leaf.git\n[submodule "priv"]\n\tpath = engine/priv\n\turl = https://github.com/org/priv\n'
+  agents "$ROOTL" '[Mid](standards/README.md)' >"$T/src/mid/AGENTS.md"
+  src mid standards/README.md '# Mid\n\n## MD-AA-01 (MUST) y\nTightens: RT-AA-01\n'
+  src mid standards/x.yaml 'g: [a, b]\n'
+  src mid standards/urd/exceptions.yaml '- id: EX-2026-005\n  rule: MD-AA-01\n  scope: ["*"]\n  what: w\n  why: y\n  approved_by: founder\n  date: 2026-12-11\n  expires: 2026-12-22\n'
+  g -C "$T/src/mid" add -A . || return 1
+  g -C "$T/src/mid" update-index --add --cacheinfo "160000,$LEAF_OK,engine/leaf" || return 1
+  g -C "$T/src/mid" update-index --add --cacheinfo "160000,$LEAF_OK,engine/priv" || return 1
+  g -C "$T/src/mid" commit -qm one || return 1
+  agents "$ROOTL" >"$T/src/loose/AGENTS.md"
+  commit loose one || return 1
+  for r in root mid leaf loose; do publish "$r" || return 1; done
+}
+# work <repo> <dir>: a clone of org/<repo> in $T/w/<dir>, to check
+work() { g clone -q "file://$T/gh/org/$1" "$T/w/$2"; }
+# cs <arg>...: the command, with no $GITHUB_REPOSITORY, on the fixture's GitHub, on the day $TODAY
+cs() {
+  env -u GITHUB_REPOSITORY "$PY" -I -B "$SCRIPTS/check_standards.py" --root org/root --github "file://$T/gh/" \
+    --today "${TODAY:-2026-12-12}" "$@"
+}
+# want <code> <text> <arg>...: cs exits with the code, prints the text, and never a traceback. The output is in $OUT.
+want() {
+  local code="$1" text="$2" rc; shift 2
+  OUT="$(cs "$@" 2>&1)"; rc=$?
+  if [ "$rc" != "$code" ] || ! grep -qF -- "$text" <<<"$OUT" || grep -q Traceback <<<"$OUT"; then
+    printf 'exit %s, want %s and %s:\n%s\n' "$rc" "$code" "$text" "$OUT" >&2; return 1
+  fi
+}
+c_cli_leaf_ok() { work leaf leaf-ok && want 0 'check-standards: ok (0 warnings)' "$T/w/leaf-ok"; }
+c_cli_dropped_level() {
+  work leaf drop && agents "$ROOTL" >"$T/w/drop/AGENTS.md" || return 1
+  want 1 'org/leaf: AGENTS.md chain is [org/root], expected [org/root, org/mid]' "$T/w/drop" || return 1
+  grep -qF 'check-standards: 1 problems' <<<"$OUT"
+}
+c_cli_loose() { work loose loose && want 0 'check-standards: ok (0 warnings)' "$T/w/loose"; }
+c_cli_mid_ok() {
+  work mid mid-ok && want 0 'check-standards: engine/priv: warning: skipped: private' "$T/w/mid-ok" || return 1
+  grep -qF 'check-standards: ok (1 warnings)' <<<"$OUT"
+}
+c_cli_local_wins() {
+  work mid local && printf '## MD-AA-02 (MUST) z\n\n## MD-AA-01 (MUST) again\n' >"$T/w/local/standards/new.md" || return 1
+  want 1 'duplicate rule ID MD-AA-01' "$T/w/local"
+}
+c_cli_children() {
+  work mid kids && g -C "$T/w/kids" update-index --cacheinfo "160000,$LEAF_BAD,engine/leaf" || return 1
+  want 1 'engine/leaf' "$T/w/kids" || return 1
+  grep -qF 'AGENTS.md chain is [org/root], expected [org/root, org/mid]' <<<"$OUT"
+}
+c_cli_fetch_fail() {
+  work leaf ff || return 1
+  want 2 'cannot fetch org/root at main' --github file:///nonexistent/ --repo org/leaf "$T/w/ff" || return 1
+  ! grep -qF ': ok' <<<"$OUT" || return 1
+  work mid gone && g -C "$T/w/gone" update-index --cacheinfo "160000,$(printf '%040d' 7),engine/leaf" || return 1
+  want 2 "org/leaf at $(printf '%040d' 7)" "$T/w/gone" || return 1
+  want 2 'org/nothere' --root org/nothere "$T/w/ff"
+}
+c_cli_not_root() { work leaf nr && want 1 'org/mid: umbrella.yaml has no root: true' --root org/mid "$T/w/nr"; }
+c_cli_no_section() {
+  work leaf ns && printf '# AGENTS.md\n\n## Map\n' >"$T/w/ns/AGENTS.md" || return 1
+  want 1 'org/leaf: AGENTS.md has no ## Standards chain' "$T/w/ns"
+}
+c_cli_star_owner() {
+  work mid star && TODAY=2027-01-01 want 1 'check-standards: mid:standards/urd/exceptions.yaml: EX-2026-005: expired on 2026-12-22' "$T/w/star" || return 1
+  ! grep -qF 'warning: EX-2026-005' <<<"$OUT"
+}
+c_cli_star_scope() {
+  work leaf star-leaf || return 1
+  TODAY=2027-01-01 want 0 'mid:standards/urd/exceptions.yaml: warning: EX-2026-005: expired on 2026-12-22' "$T/w/star-leaf" || return 1
+  grep -qF 'check-standards: ok (1 warnings)' <<<"$OUT"
+}
+c_cli_bad_utf8() {
+  work mid u8 && printf '# Bad \xff\n' >"$T/w/u8/standards/bad.md" || return 1
+  want 1 'mid:standards/bad.md: cannot read' "$T/w/u8"
+}
+c_cli_identity() {
+  mkdir -p "$T/w/plain" && agents "$ROOTL" >"$T/w/plain/AGENTS.md" || return 1
+  want 2 '--repo' "$T/w/plain" || return 1
+  want 0 'ok (0 warnings)' --repo https://github.com/org/loose.git "$T/w/plain" || return 1
+  want 0 'ok (0 warnings)' --repo git@github.com:org/loose.git "$T/w/plain" || return 1
+  want 2 'not-a-repo' --repo not-a-repo "$T/w/plain" || return 1
+  OUT="$(GITHUB_REPOSITORY=org/loose "$PY" -I -B "$SCRIPTS/check_standards.py" --root org/root \
+    --github "file://$T/gh/" "$T/w/plain" 2>&1)" && grep -qF 'ok (0 warnings)' <<<"$OUT"
 }
 
 check "rules ok" c_rules_ok
@@ -331,4 +458,22 @@ check "exceptions: expired, the owner's error" c_ex_expired_owner
 check "exceptions: expired, a repo's warning" c_ex_expired_scope
 check "exceptions: file shape" c_ex_shape
 check "exceptions: the real file" c_ex_real
+check "a file that cannot be read" c_unreadable
+if tree_fixture; then
+  check "cli: a leaf's chain" c_cli_leaf_ok
+  check "cli: a leaf drops a level" c_cli_dropped_level
+  check "cli: a repo listed nowhere" c_cli_loose
+  check "cli: an umbrella and its children" c_cli_mid_ok
+  check "cli: the local level is the working tree" c_cli_local_wins
+  check "cli: a child's pinned commit" c_cli_children
+  check "cli: a fetch fails" c_cli_fetch_fail
+  check "cli: a root without root: true" c_cli_not_root
+  check "cli: no ## Standards section" c_cli_no_section
+  check "cli: an expired * exception, the owner" c_cli_star_owner
+  check "cli: an expired * exception, a repo below" c_cli_star_scope
+  check "cli: a file that is not UTF-8" c_cli_bad_utf8
+  check "cli: the repo's identity" c_cli_identity
+else
+  echo "FAIL the tree fixture"; fail=1
+fi
 exit "$fail"
