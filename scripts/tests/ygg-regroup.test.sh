@@ -34,38 +34,65 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 REGROUP="$S/ygg-regroup.sh"
 G=(git -c protocol.file.allow=always)
+mkdir -p "$T/tmp" && export TMPDIR="$T/tmp" # the script's own temp folder, which a killed run leaves behind
+admin_of() { # WORKTREE: the admin dir its git dir resolves to
+  git -C "$1" rev-parse --absolute-git-dir 2>/dev/null
+}
 
 # --- Fixtures ------------------------------------------------------------------------------------------------------
-# upstream D: D/up/{odin,voluspa,midgard-react,mimir} and D/up/yggdrasil at its flat commit. mimir is never moved.
+# LEAVES are the upstream leaves of the next fixture; group_of NAME is the folder grouped() moves NAME into ("" for
+# none). mimir is never moved. REL_URLS=1 makes the umbrella's .gitmodules use relative URLs (../NAME).
+LEAVES=(odin voluspa midgard-react mimir)
+REL_URLS=0
+group_of() {
+  case "$1" in
+    gungnir | odin | gleipnir | jormungandr) echo engine ;;
+    voluspa | havamal) echo libraries ;;
+    helheim-go | midgard-react | niflheim-local) echo realms ;;
+    *) echo "" ;;
+  esac
+}
+# upstream D: D/up/<leaf> for each of LEAVES, and D/up/yggdrasil at its flat commit.
 upstream() {
   local d="$1" n u="$1/up/yggdrasil"
-  for n in odin voluspa midgard-react mimir; do
+  for n in "${LEAVES[@]}"; do
     git init -q -b main "$d/up/$n"
     printf '%s\n' "$n" >"$d/up/$n/README"
     git -C "$d/up/$n" add README && git -C "$d/up/$n" commit -qm "$n: first"
   done
   git init -q -b main "$u"
-  for n in odin voluspa midgard-react mimir; do "${G[@]}" -C "$u" submodule add -q "$d/up/$n" "$n"; done
+  for n in "${LEAVES[@]}"; do
+    if [ "$REL_URLS" = 1 ]; then (cd "$u" && "${G[@]}" submodule add -q "../$n" "$n")
+    else "${G[@]}" -C "$u" submodule add -q "$d/up/$n" "$n"; fi
+  done
   printf 'sum v1\n' >"$u/go.work.sum"
   printf 'doc v1\n' >"$u/docs.txt"
   git -C "$u" add go.work.sum docs.txt && git -C "$u" commit -qm flat
 }
-# grouped D: the upstream umbrella's second commit: the leaves moved with git mv, docs.txt changed, a new
+# grouped D: the upstream umbrella's next commit: the leaves moved with git mv, docs.txt changed, a new
 # engine/README.md.
 grouped() {
-  local u="$1/up/yggdrasil"
-  mkdir -p "$u/engine" "$u/libraries" "$u/realms"
-  git -C "$u" mv odin engine/odin
-  git -C "$u" mv voluspa libraries/voluspa
-  git -C "$u" mv midgard-react realms/midgard-react
+  local u="$1/up/yggdrasil" n g
+  for n in "${LEAVES[@]}"; do
+    g="$(group_of "$n")"; [ -n "$g" ] || continue
+    mkdir -p "$u/$g" && git -C "$u" mv "$n" "$g/$n"
+  done
   printf 'doc v2\n' >"$u/docs.txt"
-  printf 'engine\n' >"$u/engine/README.md"
+  mkdir -p "$u/engine" && printf 'engine\n' >"$u/engine/README.md"
   git -C "$u" add docs.txt engine/README.md && git -C "$u" commit -qm grouped
+}
+# bump D NAME PATH: upstream NAME gets a commit, and the upstream umbrella pins it at PATH in a commit of its own.
+bump() {
+  local d="$1" u="$1/up/yggdrasil"
+  printf 'more\n' >>"$d/up/$2/README"
+  git -C "$d/up/$2" commit -qam "$2: second"
+  git -C "$u/$3" pull -q
+  git -C "$u" add "$3" && git -C "$u" commit -qm "bump $2"
 }
 # lived_in L OUT: the local umbrella L lived in; its outside worktrees go in OUT.
 lived_in() {
   local l="$1" out="$2" n
-  for n in odin voluspa midgard-react mimir; do
+  for n in "${LEAVES[@]}"; do
     git -C "$l/$n" checkout -q -B main
     printf 'local\n' >"$l/$n/local.txt"
     git -C "$l/$n" add local.txt && git -C "$l/$n" commit -qm "$n: local"
@@ -75,6 +102,9 @@ lived_in() {
   printf 'wip\n' >"$out/odin-side/wip.txt"
   git -C "$l/odin" worktree add -q -b gone "$out/odin-gone"
   mv "$out/odin-gone" "$out/odin-gone-moved" # odin has a prunable worktree before the run
+  git -C "$l/odin" worktree add -q -b locked "$out/odin-locked"
+  git -C "$l/odin" worktree lock "$out/odin-locked"
+  mv "$out/odin-locked" "$out/odin-locked-moved" # and a locked one whose folder is missing (not prunable)
   (cd "$l/midgard-react" && git worktree add -q -b nested .claude/worktrees/one)
   printf 'scratch\n' >"$l/midgard-react/.claude/worktrees/one/scratch.txt"
   printf 'notes\n' >"$l/voluspa/notes.txt"
@@ -102,7 +132,7 @@ snap() {
   git -C "$u" diff
   git -C "$u" ls-files -s | grep '^160000'
   (cd "$u" && find . -path ./.git -prune -o -printf '%y %p\n' | sort)
-  for f in "$u"/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir "$gd"/modules/*/worktrees/*/gitdir; do
+  for f in "$u"/*/.git "$u"/*/.claude/worktrees/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir "$gd"/modules/*/worktrees/*/gitdir; do
     [ -f "$f" ] && { echo "== $f"; cat "$f"; }
   done
 }
@@ -137,7 +167,7 @@ check "a folder that is not a git superproject is refused (exit 2)" rc_is 2
 D="$T/main"; fixture "$D"
 L="$D/local/yggdrasil"
 mkdir -p "$L/libraries/voluspa" # an empty folder at a new path is allowed
-git -C "$L/voluspa" remote set-url origin "$D/elsewhere" # git submodule sync will set it back
+git -C "$L/voluspa" remote set-url origin "$D/elsewhere" # a deliberate origin; the run must keep it
 upstream_grouped="$(git -C "$D/up/yggdrasil" rev-parse HEAD)"
 flat="$(git -C "$L" rev-parse HEAD)"
 for n in odin voluspa midgard-react mimir; do leafstate "$L/$n" >"$T/before.$n"; done
@@ -160,7 +190,8 @@ run "$REGROUP" "$L"
 check "the run exits 0" rc_is 0
 check "the run prints the plan" has "odin: odin -> engine/odin"
 check "the run says its verification passed" has "verification passed"
-check "the run names the URL git submodule sync changed, with its old value" has "voluspa: remote.origin.url $D/elsewhere"
+check "the run keeps voluspa's deliberate origin URL (no git submodule sync)" \
+  same "$(git -C "$L/libraries/voluspa" config remote.origin.url)" "$D/elsewhere"
 check "the superproject is fast-forwarded to upstream's grouped commit" same "$(git -C "$L" rev-parse HEAD)" "$upstream_grouped"
 for p in odin:engine/odin voluspa:libraries/voluspa midgard-react:realms/midgard-react; do
   n="${p%%:*}" new="$L/${p#*:}"
@@ -173,10 +204,18 @@ done
 check "odin: no worktree became prunable" same "$(prunables "$L/engine/odin")" "$pr_odin_before"
 check "odin: the prunable worktree it had is still the one prunable entry" same "$pr_odin_before" 1
 check "odin: the worktree outside the umbrella still resolves" toplevel_is "$D/outside/odin-side"
+check "odin: the outside worktree's git dir is odin's admin entry" \
+  same "$(admin_of "$D/outside/odin-side")" "$L/.git/modules/odin/worktrees/odin-side"
+check "odin: the locked worktree with a missing folder is still listed and locked" \
+  grep -q -x -F "locked" <(git -C "$L/engine/odin" worktree list --porcelain)
 check "odin: the outside worktree keeps its branch" same "$(git -C "$D/outside/odin-side" symbolic-ref --short HEAD)" side
 check "odin: the outside worktree keeps its untracked file" same "$(git -C "$D/outside/odin-side" status --porcelain)" "?? wip.txt"
 nested="$L/realms/midgard-react/.claude/worktrees/one"
 check "midgard-react: the nested worktree moved with its leaf and resolves" toplevel_is "$nested"
+check "midgard-react: the nested worktree's git dir is midgard-react's admin entry" \
+  same "$(admin_of "$nested")" "$L/.git/modules/midgard-react/worktrees/one"
+check "midgard-react: the admin entry points at the nested worktree's new path" \
+  same "$(cat "$L/.git/modules/midgard-react/worktrees/one/gitdir")" "$nested/.git"
 check "midgard-react: the nested worktree keeps its branch" same "$(git -C "$nested" symbolic-ref --short HEAD 2>&1)" nested
 check "midgard-react: the nested worktree keeps its untracked file" same "$(git -C "$nested" status --porcelain 2>&1)" "?? scratch.txt"
 check "midgard-react: no worktree is prunable" same "$(prunables "$L/realms/midgard-react")" 0
@@ -272,6 +311,53 @@ check "  nothing changed" unchanged
 mv "$RL/engine" "$R/engine-aside-2"
 snap "$RL" >"$T/rsnap.0"
 
+# C1: a stale entry of voluspa whose path is now odin's live worktree.
+git -C "$RL/voluspa" worktree add -q -b stale "$R/outside/shared"
+mv "$R/outside/shared" "$R/outside/shared-old"
+git -C "$RL/odin" worktree add -q -b live "$R/outside/shared"
+snap "$RL" >"$T/rsnap.0"
+run "$REGROUP" "$RL"
+check "a stale worktree entry whose path is another module's live worktree is refused (exit 2)" rc_is 2
+check "  the reason names the path" has "$R/outside/shared"
+check "  nothing changed" unchanged
+check "  the live worktree still belongs to odin" same "$(admin_of "$R/outside/shared")" "$RL/.git/modules/odin/worktrees/shared"
+git -C "$RL/odin" worktree remove "$R/outside/shared" && git -C "$RL/voluspa" worktree prune
+mv "$R/outside/shared-old" "$R/shared-old-aside"
+snap "$RL" >"$T/rsnap.0"
+
+# I2: a worktree of another moved leaf nested in a leaf.
+git -C "$RL/voluspa" worktree add -q -b inodin "$RL/odin/.claude/worktrees/v"
+snap "$RL" >"$T/rsnap.0"
+run "$REGROUP" "$RL"
+check "a worktree of another leaf nested in a leaf is refused (exit 2)" rc_is 2
+check "  the reason names it" has "$RL/odin/.claude/worktrees/v"
+check "  nothing changed" unchanged
+git -C "$RL/voluspa" worktree remove "$RL/odin/.claude/worktrees/v"
+snap "$RL" >"$T/rsnap.0"
+
+# I2: a worktree of a repo outside the umbrella nested in a leaf.
+git init -q -b main "$R/ext" && printf 'x\n' >"$R/ext/x" && git -C "$R/ext" add x && git -C "$R/ext" commit -qm x
+git -C "$R/ext" worktree add -q -b inside "$RL/voluspa/ext-wt"
+snap "$RL" >"$T/rsnap.0"
+run "$REGROUP" "$RL"
+check "a worktree of an outside repo nested in a leaf is refused (exit 2)" rc_is 2
+check "  the reason names it" has "$RL/voluspa/ext-wt"
+check "  nothing changed" unchanged
+git -C "$R/ext" worktree remove "$RL/voluspa/ext-wt"
+snap "$RL" >"$T/rsnap.0"
+
+# A nested worktree whose .git file holds a relative gitdir would break when it moves.
+nwt="$RL/midgard-react/.claude/worktrees/one"
+cp "$nwt/.git" "$R/one.git.orig"
+printf 'gitdir: ../../../../.git/modules/midgard-react/worktrees/one\n' >"$nwt/.git"
+snap "$RL" >"$T/rsnap.0"
+run "$REGROUP" "$RL"
+check "a nested worktree with a relative gitdir is refused (exit 2)" rc_is 2
+check "  the reason names it" has "$nwt"
+check "  nothing changed" unchanged
+cp "$R/one.git.orig" "$nwt/.git"
+snap "$RL" >"$T/rsnap.0"
+
 printf 'mine\n' >"$RL/mine.txt" && git -C "$RL" add mine.txt && git -C "$RL" commit -qm mine
 snap "$RL" >"$T/rsnap.0"
 run "$REGROUP" "$RL"
@@ -312,6 +398,89 @@ check "  the umbrella, leaves and module dirs are as before" same "$(cat "$T/msn
 check "  odin, moved first, is back with its branch and status" same "$(leafstate "$ML/odin" 2>&1)" "$(cat "$T/mback.odin")"
 check "  odin: rev-parse --show-toplevel is the old path" toplevel_is "$ML/odin"
 check "  odin: the outside worktree resolves" toplevel_is "$M/outside/odin-side"
+
+# --- An abnormal stop in the middle of the moves (test hook: after N moves) --------------------------------------------
+K="$T/kill"; fixture "$K"
+KL="$K/local/yggdrasil"
+snap "$KL" >"$T/ksnap.0"
+back_as_before() { snap "$KL" >"$T/ksnap.x"; same "$(cat "$T/ksnap.0")" "$(cat "$T/ksnap.x")"; }
+
+# SIGPIPE: the reader goes away after "moving odin"; the next line the script writes fails.
+YGG_REGROUP_TEST_KILL_AFTER=1 YGG_REGROUP_TEST_PAUSE=1 "$REGROUP" "$KL" 2>"$T/out" |
+  { while IFS= read -r l; do case "$l" in *"moving odin"*) break ;; esac; done; }
+rc="${PIPESTATUS[0]}"
+check "a reader that goes away after the first move: the script exits non-zero" test "$rc" != 0
+check "  and rolls back" has "rolled back"
+check "  the umbrella, leaves and module dirs are as before" back_as_before
+for sig in HUP INT TERM; do
+  YGG_REGROUP_TEST_KILL_AFTER=1 YGG_REGROUP_TEST_SIGNAL="$sig" run "$REGROUP" "$KL"
+  check "SIG$sig after the first move exits 1" rc_is 1
+  check "  and rolls back" has "rolled back"
+  check "  the umbrella, leaves and module dirs are as before" back_as_before
+done
+
+# I4: the old path reappears before the rollback: the leaf stays, consistent, at its new path, and the script prints
+# the commands that move it back.
+YGG_REGROUP_TEST_KILL_AFTER=3 YGG_REGROUP_TEST_SIGNAL=TERM YGG_REGROUP_TEST_REMAKE_OLD=1 run "$REGROUP" "$KL"
+mr="$KL/realms/midgard-react"
+check "an old path that reappeared: exit 1" rc_is 1
+check "  says the leaf was left at its new path" has "midgard-react was left at realms/midgard-react"
+check "  the folder at the old path is untouched (no .git written into it)" gone "$KL/midgard-react/.git"
+check "  midgard-react resolves at its new path" toplevel_is "$mr"
+check "  midgard-react's git dir is its module dir" same "$(admin_of "$mr")" "$KL/.git/modules/midgard-react"
+check "  its nested worktree resolves at the new path" same "$(admin_of "$mr/.claude/worktrees/one")" "$KL/.git/modules/midgard-react/worktrees/one"
+check "  odin and voluspa are back at their old paths" toplevel_is "$KL/odin"
+check "  (voluspa)" toplevel_is "$KL/voluspa"
+check "  HEAD is unchanged" same "$(git -C "$KL" rev-parse HEAD)" "$(head -n 1 "$T/ksnap.0")"
+mv "$KL/midgard-react" "$K/midgard-react-junk"
+grep '^     \$ ' "$T/out" | sed 's/^     \$ //' >"$T/recipe.sh"
+check "  the printed commands move it back" bash -e "$T/recipe.sh"
+check "  after them, everything is as before" back_as_before
+
+# SIGKILL: no rollback can run; a rerun refuses and prints the commands that move the leaf back.
+# (through a second bash, so that its "Killed" line lands in the output, not in the test's)
+YGG_REGROUP_TEST_KILL_AFTER=3 YGG_REGROUP_TEST_SIGNAL=KILL run bash -c '"$@"; exit $?' _ "$REGROUP" "$KL"
+check "SIGKILL after three moves leaves the leaves at their new paths" toplevel_is "$KL/realms/midgard-react"
+run "$REGROUP" "$KL"
+check "  a rerun refuses (exit 2)" rc_is 2
+for p in engine/odin libraries/voluspa realms/midgard-react; do
+  check "  and says $p holds its leaf already" has "$p already holds the leaf"
+done
+grep '^     \$ ' "$T/out" | sed 's/^     \$ //' >"$T/recipe.sh"
+check "  the printed commands move it back" bash -e "$T/recipe.sh"
+check "  after them, everything is as before" back_as_before
+run "$REGROUP" "$KL"
+check "  then a run regroups the umbrella (exit 0)" rc_is 0
+check "  and verifies" has "verification passed"
+
+# --- All nine leaves, relative URLs, pins moved in the commits between, a leaf behind its pin ---------------------------
+LEAVES=(gungnir odin gleipnir jormungandr voluspa havamal helheim-go midgard-react niflheim-local mimir)
+REL_URLS=1
+A="$T/nine"
+upstream "$A"
+git clone -q "$A/up/yggdrasil" "$A/local/yggdrasil"
+AL="$A/local/yggdrasil"
+"${G[@]}" -C "$AL" submodule update -q --init
+lived_in "$AL" "$A/outside"
+git -C "$AL/gleipnir" reset -q --hard HEAD~1 # gleipnir: main is at the pin, so behind the pin REF gives it
+bump "$A" gleipnir gleipnir                   # a commit before the move that moves a pin
+grouped "$A"
+bump "$A" odin engine/odin                    # and one after it
+for n in "${LEAVES[@]}"; do leafstate "$AL/$n" >"$T/abefore.$n"; done
+run "$REGROUP" "$AL"
+check "nine leaves: the run exits 0" rc_is 0
+check "  and verifies" has "verification passed"
+check "  the umbrella is at upstream's last commit" same "$(git -C "$AL" rev-parse HEAD)" "$(git -C "$A/up/yggdrasil" rev-parse HEAD)"
+for n in "${LEAVES[@]}"; do
+  g="$(group_of "$n")"; p="${g:+$g/}$n"
+  check "  $n: at $p, with its branch, HEAD and status" same "$(leafstate "$AL/$p" 2>&1)" "$(cat "$T/abefore.$n")"
+  check "  $n: rev-parse --show-toplevel is $p" toplevel_is "$AL/$p"
+done
+check "  the .gitmodules URLs are still relative" same "$(git -C "$AL" config -f .gitmodules submodule.odin.url)" "../odin"
+check "  the umbrella's status shows no deleted or untracked leaf folder" super_clean_of "$AL" \
+  gungnir odin gleipnir jormungandr voluspa havamal helheim-go midgard-react niflheim-local
+LEAVES=(odin voluspa midgard-react mimir)
+REL_URLS=0
 
 # --- An umbrella that is itself a submodule (its leaves' git dirs are in the outer repo's .git/modules) --------------------
 N="$T/nested"

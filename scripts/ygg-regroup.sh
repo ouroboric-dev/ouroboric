@@ -5,45 +5,63 @@
 #   ygg-regroup.sh [--dry-run] [--force-cwd] UMBRELLA [REF]
 # REF defaults to origin/main. A plain `git pull && git submodule update --init` is unsafe on a lived-in umbrella: the
 # old folders stay behind with the work in them, the module git dirs are pointed at fresh detached checkouts, and the
-# worktrees nested in a leaf break. This script does what `git mv` does for each moved submodule, without the index:
-#   1. Preflight, before any change. It refuses (exit 2) and says why unless: UMBRELLA is the top of a git repo whose
-#      HEAD has a .gitmodules, with no merge, rebase, cherry-pick, revert or bisect in progress; REF exists (when REF
-#      is REMOTE/BRANCH it runs `git fetch --no-recurse-submodules REMOTE` first, also with --dry-run; that changes only
-#      remote-tracking refs); HEAD is an ancestor of REF; nothing is staged; no tracked file that REF changes has a
-#      local change, and `git read-tree -n -m -u HEAD REF` agrees (untracked files and other changed files, such as
-#      go.work.sum, are allowed and kept). For each submodule name whose path in REF's .gitmodules differs from HEAD's:
-#      both paths are gitlinks; the old folder is a populated submodule whose .git file and core.worktree point at the
-#      umbrella's module dir (`git rev-parse --git-path modules/NAME`), with no nested submodules and no core.worktree
-#      in config.worktree; the new path does not exist or is an empty folder, on the same file system, with no link
-#      on the way and no other leaf's path above or below it; no worktree of another repo lives in the old folder; and
-#      no process has its cwd in the old folder (read from /proc/*/cwd; unreadable entries are skipped; the PIDs are
-#      named). --force-cwd skips that last check only.
+# worktrees nested in a leaf break. This script does what `git mv` does for each moved submodule, without the index,
+# and without `git worktree repair` (on git 2.34 it sweeps every linked worktree and can take over another's).
+#   1. Preflight, before any change. It refuses (exit 2) and says why unless:
+#      * UMBRELLA is the top of a git repo whose HEAD has a .gitmodules, with no merge, rebase, cherry-pick, revert or
+#        bisect in progress;
+#      * REF exists: when REF is REMOTE/BRANCH it runs `git fetch --no-recurse-submodules REMOTE` first, also with
+#        --dry-run (that changes only remote-tracking refs); HEAD is an ancestor of REF;
+#      * nothing is staged; no tracked file that REF changes has a local change, and `git read-tree -n -m -u HEAD REF`
+#        agrees (untracked files and other changed files, such as go.work.sum, are allowed and kept);
+#      * every linked worktree entry of the umbrella and of every leaf (`<git dir>/worktrees/<id>`) names a path no
+#        other entry names, in an absolute gitdir file; and each entry whose folder exists has a .git file there that
+#        points back at it. An entry whose folder is missing (prunable, or locked) is left alone;
+#      * for each submodule name whose path in REF's .gitmodules differs from HEAD's (the name has no `/`): both paths
+#        are gitlinks; the old folder is a populated submodule whose .git file and core.worktree point at the
+#        umbrella's module dir (`git rev-parse --git-path modules/NAME`), with no nested submodules and no
+#        core.worktree in config.worktree; the new path does not exist or is an empty folder, on the same file system,
+#        with no link on the way and no other leaf's path above or below it; every `.git` inside the old folder (found
+#        with find) is the .git file of a live worktree of that leaf, with an absolute gitdir; no worktree of another
+#        repo lives there; and no process has its cwd in the old folder (/proc/*/cwd; unreadable entries are skipped;
+#        the PIDs are named; checked again just before the first move). --force-cwd skips only the cwd check.
+#      * When the old folder is missing and the new path holds the leaf (a run that was killed), it refuses and prints
+#        the commands that move the leaf back; run them, then run this script again.
 #   2. The plan: one line per leaf, `NAME: OLD -> NEW`, or "nothing to move". --dry-run stops here (exit 0).
 #   3. For each leaf: mkdir -p the parent, mv the folder (everything in it moves: untracked files, the .git file,
 #      nested worktrees), write its .git file with the relative gitdir for its new depth, set core.worktree in the
-#      module dir's config to the relative path of the new folder, then `git -C NEW worktree repair` and
-#      `git -C NEW worktree repair PATH` for each of its linked worktrees that moved with it. Worktrees outside the
-#      folder need nothing; they are verified. If any step fails, or the fast-forward fails, or the script is
-#      interrupted before the fast-forward, every leaf moved so far is moved back the same way, with its original
-#      .git file and core.worktree, and the folders the script made are removed when empty (exit 1).
-#   4. `git merge --ff-only REF` in the umbrella, with submodule.recurse off and hooks off (a post-merge hook is not
-#      run; a NOTE says so), then `git submodule sync`. A URL that sync changes is printed with its old value. It
-#      never runs `git submodule update`: each leaf keeps its branch and checkout.
+#      module dir's config to the relative path of the new folder, and write the new path into the admin `gitdir`
+#      file of each worktree nested in it. The module dirs do not move, so worktrees outside need nothing.
+#      Until the fast-forward has succeeded, any stop moves every leaf moved so far back, with its original .git
+#      file, core.worktree and admin files, and removes the folders it made when empty: a failed step, a failed
+#      fast-forward, an error exit, SIGINT, SIGTERM or SIGHUP, or a reader that went away (SIGPIPE is ignored, so the
+#      write fails and the script exits). Exit 1. When the old path has reappeared meanwhile, the leaf stays,
+#      consistent, at its new path, and the script prints the commands that move it back. The result is reported
+#      from a check of each leaf, not from the commands' exit codes.
+#   4. `git merge --ff-only REF` in the umbrella, with submodule.recurse, hooks, auto maintenance and auto gc off (a
+#      post-merge hook is not run; a NOTE says so). It never runs `git submodule update` or `git submodule sync`:
+#      each leaf keeps its branch, checkout and remote URLs.
 #   5. Verification, one ok or FAIL line each. For each moved leaf: the old folder is gone; its branch and HEAD are
 #      unchanged; `git status --porcelain` lists the same entries; `rev-parse --show-toplevel` is the new path; the
-#      umbrella's index has a gitlink there and `git submodule status` sees it initialised; each linked worktree of
-#      the module is listed at its path (moved with the leaf, or unchanged), resolves to itself, and none is
-#      prunable that was not before. For the umbrella: HEAD is REF; its status shows no leaf folder deleted or
-#      untracked; its unstaged diff of tracked files is unchanged (go.work.sum's local change is kept); every
-#      untracked entry it had is still there.
+#      umbrella's index has a gitlink there and `git submodule status` sees it initialised; each worktree entry
+#      recorded before the moves is still there, and each whose folder existed is at its path (moved with the leaf,
+#      or unchanged), with `--absolute-git-dir` equal to its entry, the entry naming it, and `worktree list` not
+#      calling it prunable. Entries another session adds or removes during the run are not checked. For the umbrella:
+#      HEAD is REF; its status shows no leaf folder deleted or untracked; its unstaged diff of tracked files is
+#      unchanged (go.work.sum's local change is kept); every untracked entry it had is still there.
 # A second run on a regrouped umbrella prints "nothing to move", fast-forwards if REF moved on, and verifies.
-# Exit: 0 done, 1 a step or a verification failed, 2 refused (nothing was changed). For tests only:
-# YGG_REGROUP_TEST_FAIL=merge makes the fast-forward fail after the moves.
+# Exit: 0 done, 1 a step or a verification failed, 2 refused (nothing was changed).
+# For tests only: YGG_REGROUP_TEST_FAIL=merge makes the fast-forward fail after the moves; after N moves,
+# YGG_REGROUP_TEST_KILL_AFTER=N makes the script, in this order, remake the last leaf's old folder with a file in it
+# (YGG_REGROUP_TEST_REMAKE_OLD=1), sleep (YGG_REGROUP_TEST_PAUSE=SECONDS) and send itself a signal
+# (YGG_REGROUP_TEST_SIGNAL=NAME).
 set -euo pipefail
 # A GIT_DIR or GIT_WORK_TREE from the caller would point every git command below somewhere else.
 # shellcheck disable=SC2046 # one variable name per word
 unset $(git rev-parse --local-env-vars)
 export LC_ALL=C
+trap '' PIPE # a write to a reader that went away fails and the script exits through its EXIT trap, never silently
+QUIET=(-c maintenance.auto=false -c gc.auto=0)
 
 usage() { echo "usage: ygg-regroup.sh [--dry-run] [--force-cwd] UMBRELLA [REF]" >&2; exit 2; }
 refuse() { echo "ygg-regroup: refused: $*" >&2; echo "ygg-regroup: nothing was changed" >&2; exit 2; }
@@ -64,6 +82,23 @@ while [ $# -gt 0 ]; do
 done
 [ "${#pos[@]}" -ge 1 ] && [ "${#pos[@]}" -le 2 ] || usage
 U="${pos[0]}" REF="${pos[1]:-origin/main}"
+
+# phase: pre (nothing changed yet), moving (a leaf may have moved; the EXIT trap rolls back), merged.
+phase=pre
+W="$(mktemp -d)"
+on_exit() {
+  local rc=$?
+  set +e
+  trap '' INT TERM HUP
+  if [ "$phase" = moving ]; then
+    [ "$rc" != 0 ] || rc=1
+    echo "ygg-regroup: stopped while moving the leaves (exit $rc)" >&2
+    rollback
+  fi
+  rm -rf -- "$W"
+  exit "$rc"
+}
+trap on_exit EXIT
 
 # --- 1. Preflight: nothing below changes the umbrella until the plan is printed -------------------------------------
 [ -d "$U" ] || refuse "no folder at $U"
@@ -88,7 +123,7 @@ remote_of() { # REF: the remote REF names (REMOTE/...), or nothing
 remote="$(remote_of "$REF")"
 if [ -n "$remote" ]; then
   say "fetching $remote"
-  git fetch --quiet --no-recurse-submodules "$remote" 2>&1 | indent || refuse "git fetch $remote failed"
+  git "${QUIET[@]}" fetch --quiet --no-recurse-submodules "$remote" 2>&1 | indent || refuse "git fetch $remote failed"
 fi
 ref_sha="$(git rev-parse -q --verify "$REF^{commit}" 2>/dev/null)" || refuse "REF $REF does not exist in $U"
 head_sha="$(git rev-parse HEAD)"
@@ -142,11 +177,70 @@ is_gitlink() { [ "$(git ls-tree "$1" -- "$2" | cut -c1-6)" = 160000 ]; }
 abspath() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$2" "$1" ;; esac; }
 realdir() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
 relpath() { realpath -m --relative-to="$1" -- "$2"; } # FROM TO, both physical
-wt_records() { # GIT_ARGS...: one line per linked worktree (the main one is skipped): PATH<TAB>1 when prunable, else 0
-  git "$@" worktree list --porcelain |
-    awk 'BEGIN { RS = ""; FS = "\n" } NR > 1 { p = substr($1, 10); print p "\t" ($0 ~ /(^|\n)prunable/ ? 1 : 0) }'
-}
 under() { case "$1" in "$2" | "$2"/*) return 0 ;; esac; return 1; } # PATH DIR: PATH is DIR or inside it
+gitlink_of() { # DIR: the physical git dir DIR/.git (a file) points at, or nothing
+  local c
+  [ -f "$1/.git" ] && [ ! -L "$1/.git" ] || return 1
+  c="$(head -n 1 -- "$1/.git")"
+  case "$c" in "gitdir: "*) ;; *) return 1 ;; esac
+  realdir "$(abspath "${c#gitdir: }" "$1")"
+}
+gitdir_of() { git -C "$1" rev-parse --absolute-git-dir 2>/dev/null; } # DIR: the git dir git uses there
+moddir_of() { realdir "$(abspath "$(git rev-parse --git-path "modules/$1")" "$U")"; } # NAME
+# entries ROOT: one line per linked worktree entry ROOT/worktrees/ID: ADMIN<TAB>PATH<TAB>live|missing, where PATH is
+# the folder its gitdir file names. An entry without a readable gitdir file is skipped (git prunes it).
+entries() {
+  local a g
+  for a in "$1"/worktrees/*/; do
+    a="${a%/}"
+    [ -d "$a" ] && [ -f "$a/gitdir" ] || continue
+    g="$(cat -- "$a/gitdir")"
+    if [ -e "$g" ] || [ -L "$g" ]; then printf '%s\t%s\tlive\n' "$a" "${g%/.git}"
+    else printf '%s\t%s\tmissing\n' "$a" "${g%/.git}"; fi
+  done
+}
+cwd_holders() { # the processes whose cwd is in a folder that moves, one per line
+  local d c name
+  for d in /proc/[0-9]*; do
+    c="$(readlink -- "$d/cwd" 2>/dev/null)" || continue
+    for name in "${moves[@]}"; do
+      if under "$c" "$U/${head_path[$name]}"; then
+        echo "${d#/proc/} ($(cat -- "$d/comm" 2>/dev/null || echo '?'), cwd $c)"
+        break
+      fi
+    done
+  done
+}
+# recipe NAME: the commands that move NAME's leaf from its new path back to its old one, one per line after "     $ ".
+recipe() {
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md a g p
+  md="$(moddir_of "$name")"
+  printf '     $ mv -T -- %q %q\n' "$n" "$o"
+  printf '     $ echo %q > %q\n' "gitdir: $(relpath "$o" "$md")" "$o/.git"
+  printf '     $ git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
+  for a in "$md"/worktrees/*/; do
+    a="${a%/}"
+    g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
+    if under "$g" "$n"; then printf '     $ echo %q > %q\n' "$o${g#"$n"}" "$a/gitdir"; fi
+  done
+  p="$(dirname -- "$n")"
+  while [ "$p" != "$U" ] && [ -d "$p" ]; do
+    printf '     $ rmdir --ignore-fail-on-non-empty -- %q\n' "$p"
+    p="$(dirname -- "$p")"
+  done
+}
+
+# A run that was killed may have left leaves at their new paths: say so for all of them at once, with the commands.
+half=""
+for name in "${moves[@]}"; do
+  o="$U/${head_path[$name]}" n="$U/${ref_path[$name]}"
+  case "$name" in */*) continue ;; esac
+  if [ ! -e "$o" ] && [ ! -L "$o" ] && [ -d "$n" ] && [ -f "$n/.git" ] && moddir_of "$name" >/dev/null; then
+    half+="$name: ${head_path[$name]} is missing and ${ref_path[$name]} already holds the leaf"$'\n'"$(recipe "$name")"$'\n'
+  fi
+done
+[ -z "$half" ] || refuse "leaves are at their new paths already (a run that was killed?). These commands move them back; then run this script again:
+$half"
 
 declare -A moddir=() gitfile_orig=() cw_orig=()
 all_paths=()
@@ -155,18 +249,16 @@ for name in "${ref_names[@]}"; do all_paths+=("${ref_path[$name]}"); done
 for name in "${moves[@]}"; do
   old="${head_path[$name]}" new="${ref_path[$name]}"
   o="$U/$old" n="$U/$new"
+  case "$name" in */*) refuse "$name: a submodule name with a / is not handled" ;; esac
   is_gitlink "$head_sha" "$old" || refuse "$name: $old is not a gitlink in HEAD"
   is_gitlink "$ref_sha" "$new" || refuse "$name: $new is not a gitlink in $REF"
-  if [ ! -d "$o" ] || [ -L "$o" ]; then
-    if [ -f "$n/.git" ]; then refuse "$name: the old folder $old is missing and $new already holds a leaf; was it moved by hand, or did a run stop half way? Fix it by hand"; fi
-    refuse "$name: the old folder $old is missing or is a link"
-  fi
+  if [ ! -d "$o" ] || [ -L "$o" ]; then refuse "$name: the old folder $old is missing or is a link"; fi
   [ -f "$o/.git" ] && [ ! -L "$o/.git" ] ||
     refuse "$name: $old/.git is not a file, so $old is not a populated submodule whose git dir is in the umbrella (git submodule absorbgitdirs moves it there)"
   content="$(cat -- "$o/.git")"
   case "$content" in "gitdir: "*) ;; *) refuse "$name: $old/.git does not hold one gitdir line" ;; esac
   [ "$(wc -l <"$o/.git")" -le 1 ] || refuse "$name: $old/.git does not hold one gitdir line"
-  target="$(realdir "$(abspath "${content#gitdir: }" "$o")")" || refuse "$name: the gitdir in $old/.git does not exist"
+  target="$(gitlink_of "$o")" || refuse "$name: the gitdir in $old/.git does not exist"
   mdp="$(abspath "$(git rev-parse --git-path "modules/$name")" "$U")"
   md="$(realdir "$mdp")" || refuse "$name: the umbrella has no module dir for it ($mdp)"
   [ "$target" = "$md" ] || refuse "$name: $old/.git points at $target, not at the umbrella's module dir $md"
@@ -187,7 +279,7 @@ for name in "${moves[@]}"; do
   [ "$(stat -c %d -- "$o")" = "$(stat -c %d -- "$p")" ] || refuse "$name: $old and $new are on different file systems"
   if under "$n" "$o" || under "$o" "$n"; then refuse "$name: $old -> $new moves the leaf into itself"; fi
   for q in "${all_paths[@]}"; do
-    [ "$q" = "$old" ] || [ "$q" = "$new" ] && continue
+    if [ "$q" = "$old" ] || [ "$q" = "$new" ]; then continue; fi
     if under "$U/$q" "$n" || under "$n" "$U/$q" || under "$U/$q" "$o" || under "$o" "$U/$q"; then
       refuse "$name: $old -> $new overlaps the leaf path $q"
     fi
@@ -195,38 +287,59 @@ for name in "${moves[@]}"; do
   moddir["$name"]="$md" gitfile_orig["$name"]="$content" cw_orig["$name"]="$cw"
 done
 
-# No worktree of another repo (the umbrella, another leaf) may live in a folder that moves.
+# The worktree entries of the umbrella and of every leaf: no path named twice, absolute gitdir files, and each live
+# worktree's .git file points back at its own entry. Without this, a stale entry whose path is now another worktree
+# could be taken for it.
 if [ "${#moves[@]}" -gt 0 ]; then
-  others=("--git-dir=$GD")
+  roots=("$(realdir "$(abspath "$(git rev-parse --git-common-dir)" "$U")")")
   for name in "${!head_path[@]}"; do
-    if [ -n "${moddir[$name]:-}" ]; then continue; fi
-    md="$(abspath "$(git rev-parse --git-path "modules/$name")" "$U")"
-    if [ -d "$md" ]; then others+=("--git-dir=$md"); fi
+    if md="$(moddir_of "$name")"; then roots+=("$md"); fi
   done
-  for g in "${others[@]}"; do
-    while IFS=$'\t' read -r wp _; do
-      for name in "${moves[@]}"; do
-        if under "$wp" "$U/${head_path[$name]}"; then refuse "a worktree of ${g#--git-dir=} lives in $name's folder: $wp"; fi
-      done
-    done < <(wt_records "$g" 2>/dev/null || true)
+  declare -A seen=()
+  problems=()
+  : >"$W/entries"
+  for root in "${roots[@]}"; do
+    while IFS=$'\t' read -r a wp state; do
+      printf '%s\t%s\t%s\t%s\n' "$root" "$a" "$wp" "$state" >>"$W/entries"
+      case "$wp" in /*) ;; *) problems+=("$a/gitdir names a relative path ($wp); relative worktree links are not handled"); continue ;; esac
+      if [ -n "${seen[$wp]:-}" ]; then problems+=("two worktree entries name $wp: ${seen[$wp]} and $a"); else seen["$wp"]="$a"; fi
+      if [ "$state" = live ]; then
+        link="$(gitlink_of "$wp" || true)"
+        [ "$link" = "$a" ] || problems+=("$wp/.git points at ${link:-no git dir}, not back at its entry $a")
+      fi
+    done < <(entries "$root")
+  done
+  if [ "${#problems[@]}" -gt 0 ]; then
+    refuse "the worktree entries are not consistent; fix them first (git worktree prune removes the entries of deleted folders):
+$(printf '%s\n' "${problems[@]}" | indent)"
+  fi
+  for name in "${moves[@]}"; do
+    o="$U/${head_path[$name]}" md="${moddir[$name]}"
+    : >"$W/$name.nested"
+    while IFS=$'\t' read -r root a wp state; do
+      under "$wp" "$o" || continue
+      [ "$state" = live ] || continue
+      [ "$root" = "$md" ] || refuse "$name: a worktree of another repo ($root) lives in its folder: $wp"
+      c="$(head -n 1 -- "$wp/.git")"
+      case "${c#gitdir: }" in /*) ;; *) refuse "$name: the nested worktree $wp has a relative gitdir in its .git file; it would break when it moves" ;; esac
+      printf '%s\t%s\n' "$a" "$wp" >>"$W/$name.nested"
+    done <"$W/entries"
+    find "$o" -mindepth 2 -name .git -prune -print >"$W/$name.found" 2>"$W/$name.find.err" || true
+    [ ! -s "$W/$name.find.err" ] || refuse "$name: cannot read all of ${head_path[$name]}:
+$(indent <"$W/$name.find.err")"
+    while IFS= read -r f; do
+      d="$(dirname -- "$f")"
+      if ! awk -F'\t' -v p="$d" '$2 == p { found = 1 } END { exit !found }' "$W/$name.nested"; then
+        refuse "$name: $f is not the .git file of a worktree of $name ($(gitlink_of "$d" || echo 'a folder, a link or not a gitdir file')); move it out of ${head_path[$name]} first"
+      fi
+    done <"$W/$name.found"
   done
 fi
 
 if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
-  held=()
-  for d in /proc/[0-9]*; do
-    c="$(readlink -- "$d/cwd" 2>/dev/null)" || continue
-    for name in "${moves[@]}"; do
-      if under "$c" "$U/${head_path[$name]}"; then
-        held+=("${d#/proc/} ($(cat -- "$d/comm" 2>/dev/null || echo '?'), cwd $c)")
-        break
-      fi
-    done
-  done
-  if [ "${#held[@]}" -gt 0 ]; then
-    refuse "these processes have their cwd in a folder that moves; stop them or cd them away (--force-cwd skips this check):
-$(printf '%s\n' "${held[@]}" | indent)"
-  fi
+  held="$(cwd_holders)"
+  [ -z "$held" ] || refuse "these processes have their cwd in a folder that moves; stop them or cd them away (--force-cwd skips this check):
+$(printf '%s\n' "$held" | indent)"
 fi
 
 # --- 2. The plan ---------------------------------------------------------------------------------------------------
@@ -244,56 +357,42 @@ if [ "$dry" = 1 ]; then
 fi
 
 # --- The state before, for the verification --------------------------------------------------------------------------
-W="$(mktemp -d)"
-trap 'rm -rf -- "$W"' EXIT
 leafstate() { # DIR: the branch, HEAD and porcelain status of a leaf
   git -C "$1" symbolic-ref -q HEAD || echo "(detached)"
   git -C "$1" rev-parse HEAD
   git -C "$1" status --porcelain
 }
 for name in "${moves[@]}"; do
-  o="$U/${head_path[$name]}"
-  leafstate "$o" >"$W/$name.state"
-  wt_records -C "$o" >"$W/$name.wt"
+  leafstate "$U/${head_path[$name]}" >"$W/$name.state"
+  awk -F'\t' -v r="${moddir[$name]}" '$1 == r' "$W/entries" >"$W/$name.entries"
 done
 git status --porcelain >"$W/super.status"
 git diff --ignore-submodules=all >"$W/super.diff"
-urls() { # the submodule URLs in the umbrella's config, and the remote URLs of each leaf where it is now
-  local name p
-  git config --get-regexp '^submodule\..*\.url$' || true
-  for name in "${ref_names[@]}"; do
-    p="$U/${ref_path[$name]}"
-    if [ ! -e "$p/.git" ] && [ -n "${head_path[$name]:-}" ]; then p="$U/${head_path[$name]}"; fi
-    if [ -e "$p/.git" ]; then git -C "$p" config --get-regexp '^remote\..*\.url$' | sed "s|^|$name: |" || true; fi
-  done
-}
-urls >"$W/urls.before"
 
 # --- 3. The moves --------------------------------------------------------------------------------------------------
-declare -A made=() moved=() emptied=()
-interrupted=0
-trap 'interrupted=1' INT TERM HUP
-write_gitfile() { # DIR CONTENT: DIR/.git holds CONTENT, written beside it and renamed over it
-  printf '%s\n' "$2" >"$1/.git.ygg-regroup" && mv -f -- "$1/.git.ygg-regroup" "$1/.git"
+declare -A made=() moved=() emptied=() left=()
+write_file() { # FILE CONTENT: FILE holds CONTENT and a newline, written beside it and renamed over it
+  printf '%s\n' "$2" >"$1.ygg-regroup" && mv -f -- "$1.ygg-regroup" "$1"
 }
-# repair NAME LEAF: `git -C LEAF worktree repair PATH...` with the path, as it is now, of each linked worktree of NAME
-# that existed before: those nested in the leaf moved with it. A bare `worktree repair` is never run: git 2.34 takes a
-# submodule's module dir for its main worktree, so it would take the leaf for a linked worktree and write a stray
-# `gitdir` file into the module dir. With paths, repair still checks every linked worktree's .git file first.
-repair() {
-  local name="$1" leaf="$2" o="$U/${head_path[$1]}" wp pr out
-  local -a paths=()
-  while IFS=$'\t' read -r wp pr; do
-    [ "$pr" = 0 ] || continue
-    if under "$wp" "$o" && [ "$wp" != "$o" ]; then wp="$leaf/${wp#"$o"/}"; fi
-    paths+=("$wp")
-  done <"$W/$name.wt"
-  [ "${#paths[@]}" -gt 0 ] || return 0
-  out="$(git -C "$leaf" worktree repair -- "${paths[@]}" 2>&1)" || { printf '%s\n' "$out" | indent; return 1; }
-  [ -z "$out" ] || printf '%s\n' "$out" | indent
+point_new() { # NAME: the leaf is at its new path
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
+  write_file "$n/.git" "gitdir: $(relpath "$n" "$md")" || return 1
+  git config -f "$md/config" core.worktree "$(relpath "$md" "$n")" || return 1
+  while IFS=$'\t' read -r a wp; do
+    write_file "$a/gitdir" "$n${wp#"$o"}/.git" || return 1
+  done <"$W/$name.nested"
 }
-move_leaf() { # NAME: steps 3 for one leaf; returns 1 at the first step that fails
-  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" p
+point_old() { # NAME: the leaf is at its old path again, with its original files
+  local name="$1" o="$U/${head_path[$1]}" md="${moddir[$1]}" a wp rc=0
+  write_file "$o/.git" "${gitfile_orig[$name]}" || rc=1
+  git config -f "$md/config" core.worktree "${cw_orig[$name]}" || rc=1
+  while IFS=$'\t' read -r a wp; do
+    write_file "$a/gitdir" "$wp/.git" || rc=1
+  done <"$W/$name.nested"
+  return "$rc"
+}
+move_leaf() { # NAME: step 3 for one leaf; returns 1 at the first step that fails
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" p
   local -a mk=()
   p="$(dirname -- "$n")"
   while [ ! -e "$p" ]; do mk=("$p" "${mk[@]}"); p="$(dirname -- "$p")"; done
@@ -303,45 +402,93 @@ move_leaf() { # NAME: steps 3 for one leaf; returns 1 at the first step that fai
   fi
   if [ -d "$n" ]; then rmdir -- "$n" || return 1; emptied["$name"]=1; fi
   mv -T -- "$o" "$n" || return 1
-  [ -d "$n" ] && [ ! -e "$o" ] || { echo "     mv did not move $o to $n" >&2; return 1; }
   moved["$name"]=1
-  write_gitfile "$n" "gitdir: $(relpath "$n" "$md")" || return 1
-  git config -f "$md/config" core.worktree "$(relpath "$md" "$n")" || return 1
+  [ -d "$n" ] && [ ! -e "$o" ] || { echo "     mv did not move $o to $n" >&2; return 1; }
+  point_new "$name" || return 1
   [ "$(git -C "$n" rev-parse --show-toplevel 2>/dev/null)" = "$n" ] || { echo "     git does not see $n as the leaf" >&2; return 1; }
-  repair "$name" "$n" || return 1
 }
-rollback() { # every leaf touched, in reverse order: back to its old path, .git file and core.worktree
-  local i name o n md d ok=1
-  [ "${#moves[@]}" -gt 0 ] || return 0
-  echo "ygg-regroup: rolling back the moves" >&2
+at_old() { # NAME: the leaf, and its nested worktrees, resolve at the old path, and nothing is left at the new one
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
+  [ "$(git -C "$o" rev-parse --show-toplevel 2>/dev/null)" = "$o" ] && [ "$(gitdir_of "$o")" = "$md" ] || return 1
+  if [ -n "${emptied[$name]:-}" ]; then [ -z "$(find "$n" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ] || return 1
+  else [ ! -e "$n" ] || return 1; fi
+  while IFS=$'\t' read -r a wp; do
+    [ "$(cat -- "$a/gitdir" 2>/dev/null)" = "$wp/.git" ] && [ "$(gitdir_of "$wp")" = "$a" ] || return 1
+  done <"$W/$name.nested"
+}
+at_new() { # NAME: the leaf, and its nested worktrees, resolve at the new path
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
+  [ "$(git -C "$n" rev-parse --show-toplevel 2>/dev/null)" = "$n" ] && [ "$(gitdir_of "$n")" = "$md" ] || return 1
+  while IFS=$'\t' read -r a wp; do
+    [ "$(gitdir_of "$n${wp#"$o"}")" = "$a" ] || return 1
+  done <"$W/$name.nested"
+}
+rollback() { # every leaf touched, in reverse order: back to its old path, or left consistent at the new one
+  set +e
+  local i name o n d bad=0
   for ((i = ${#moves[@]} - 1; i >= 0; i--)); do
-    name="${moves[$i]}" o="$U/${head_path[${moves[$i]}]}" n="$U/${ref_path[${moves[$i]}]}" md="${moddir[${moves[$i]}]}"
+    name="${moves[$i]}"
+    o="$U/${head_path[$name]}" n="$U/${ref_path[$name]}"
     if [ -n "${moved[$name]:-}" ]; then
-      if [ -d "$n" ] && [ ! -e "$o" ]; then mv -T -- "$n" "$o" || ok=0; fi
-      write_gitfile "$o" "${gitfile_orig[$name]}" || ok=0
-      git config -f "$md/config" core.worktree "${cw_orig[$name]}" || ok=0
-      repair "$name" "$o" || ok=0
-      [ "$(git -C "$o" rev-parse --show-toplevel 2>/dev/null)" = "$o" ] || ok=0
+      if [ -e "$o" ] || [ -L "$o" ]; then
+        point_new "$name" # something is at the old path again: never write into it; keep the leaf whole where it is
+        left["$name"]=1
+        continue
+      fi
+      if [ -d "$n" ]; then mv -T -- "$n" "$o"; fi
+      point_old "$name"
     fi
-    if [ -n "${emptied[$name]:-}" ]; then mkdir -p -- "$n" || ok=0; fi
+    if [ -n "${emptied[$name]:-}" ] && [ ! -e "$n" ]; then mkdir -p -- "$n"; fi
     if [ -n "${made[$name]:-}" ]; then
-      while IFS= read -r d; do rmdir -- "$d" 2>/dev/null || true; done < <(printf '%s\n' "${made[$name]}" | sort -r)
+      while IFS= read -r d; do rmdir -- "$d" 2>/dev/null; done < <(printf '%s\n' "${made[$name]}" | sort -r)
     fi
   done
-  if [ "$ok" = 1 ]; then
+  for name in "${moves[@]}"; do
+    [ -n "${moved[$name]:-}" ] || continue
+    if [ -n "${left[$name]:-}" ]; then
+      if at_new "$name"; then
+        echo "ygg-regroup: $name was left at ${ref_path[$name]}, whole, because ${head_path[$name]} appeared again. Move ${head_path[$name]} aside, then these commands move the leaf back:" >&2
+        recipe "$name" >&2
+      else
+        echo "ygg-regroup: $name: ${head_path[$name]} appeared again and the leaf does not resolve at ${ref_path[$name]}; check it by hand" >&2
+      fi
+      bad=1
+    elif ! at_old "$name"; then
+      echo "ygg-regroup: $name does not resolve at ${head_path[$name]} after the rollback; check it by hand" >&2
+      bad=1
+    fi
+  done
+  if [ "$bad" = 0 ]; then
     echo "ygg-regroup: rolled back: every leaf is at its old path again; the umbrella is at ${head_sha:0:12}" >&2
   else
-    echo "ygg-regroup: ROLLBACK INCOMPLETE: check each leaf by hand. Old and new paths:" >&2
-    for name in "${moves[@]}"; do echo "     | $name: ${head_path[$name]} <- ${ref_path[$name]}" >&2; done
+    echo "ygg-regroup: ROLLBACK INCOMPLETE: see above; the umbrella is at ${head_sha:0:12}" >&2
   fi
 }
+test_hook() { # COUNT NAME: the test hook after COUNT moves, the last of NAME (see the header)
+  [ "${YGG_REGROUP_TEST_KILL_AFTER:-}" = "$1" ] || return 0
+  if [ -n "${YGG_REGROUP_TEST_REMAKE_OLD:-}" ]; then mkdir -p -- "$U/${head_path[$2]}" && echo junk >"$U/${head_path[$2]}/junk"; fi
+  if [ -n "${YGG_REGROUP_TEST_PAUSE:-}" ]; then sleep "$YGG_REGROUP_TEST_PAUSE"; fi
+  if [ -n "${YGG_REGROUP_TEST_SIGNAL:-}" ]; then kill -s "$YGG_REGROUP_TEST_SIGNAL" "$$"; fi
+}
+
+if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
+  held="$(cwd_holders)"
+  [ -z "$held" ] || refuse "these processes now have their cwd in a folder that moves (--force-cwd skips this check):
+$(printf '%s\n' "$held" | indent)"
+fi
+interrupted=0
+trap 'interrupted=1' INT TERM HUP
+phase=moving
+count=0
 for name in "${moves[@]}"; do
   say "moving $name: ${head_path[$name]} -> ${ref_path[$name]}"
-  if ! move_leaf "$name"; then echo "ygg-regroup: moving $name failed" >&2; rollback; exit 1; fi
-  if [ "$interrupted" = 1 ]; then echo "ygg-regroup: interrupted" >&2; rollback; exit 1; fi
+  if ! move_leaf "$name"; then echo "ygg-regroup: moving $name failed" >&2; exit 1; fi
+  count=$((count + 1))
+  test_hook "$count" "$name"
+  if [ "$interrupted" = 1 ]; then echo "ygg-regroup: interrupted" >&2; exit 1; fi
 done
 
-# --- 4. The fast-forward and sync --------------------------------------------------------------------------------------
+# --- 4. The fast-forward -------------------------------------------------------------------------------------------
 hooks="$(git rev-parse --git-path hooks)"
 hooks="$(abspath "$(git config --get core.hooksPath || printf '%s' "$hooks")" "$U")"
 [ ! -x "$hooks/post-merge" ] || echo "NOTE the umbrella's post-merge hook ($hooks/post-merge) is not run"
@@ -350,27 +497,28 @@ if [ "${YGG_REGROUP_TEST_FAIL:-}" = merge ]; then
   echo "     (test) the fast-forward fails" >&2; merge_ok=0
 elif [ "$head_sha" != "$ref_sha" ]; then
   say "fast-forwarding to $REF"
-  out="$(git -c submodule.recurse=false -c core.hooksPath=/dev/null merge --ff-only --no-autostash --quiet "$ref_sha" 2>&1)" || merge_ok=0
+  out="$(git "${QUIET[@]}" -c submodule.recurse=false -c core.hooksPath=/dev/null merge --ff-only --no-autostash --quiet "$ref_sha" 2>&1)" || merge_ok=0
   [ -z "$out" ] || printf '%s\n' "$out" | indent
 fi
-if [ "$merge_ok" = 0 ] || [ "$interrupted" = 1 ]; then
-  echo "ygg-regroup: the fast-forward failed or was interrupted" >&2
-  if [ "$(git rev-parse HEAD)" = "$head_sha" ]; then rollback
-  else echo "ygg-regroup: HEAD moved, so the leaves stay where they are: check the umbrella by hand" >&2; fi
+if [ "$merge_ok" = 0 ]; then
+  echo "ygg-regroup: the fast-forward failed" >&2
+  if [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+    phase=merged
+    echo "ygg-regroup: HEAD moved anyway, so the leaves stay where they are: check the umbrella by hand" >&2
+  fi
   exit 1
 fi
+phase=merged
 trap - INT TERM HUP
-out="$(git submodule sync --quiet 2>&1)" || { printf '%s\n' "$out" | indent; echo "ygg-regroup: git submodule sync failed" >&2; exit 1; }
-urls >"$W/urls.after"
-if ! cmp -s "$W/urls.before" "$W/urls.after"; then
-  echo "NOTE git submodule sync changed these URLs (before -, after +):"
-  diff "$W/urls.before" "$W/urls.after" | sed -n 's/^< /- /p; s/^> /+ /p' | indent || true
-fi
 
 # --- 5. Verification -----------------------------------------------------------------------------------------------
 bad=0
 ok() { echo "ok   $*"; }
 no() { echo "FAIL $*"; bad=1; }
+prunable_in() { # LEAF PATH: worktree list in LEAF calls PATH prunable
+  git -C "$1" worktree list --porcelain 2>/dev/null |
+    awk -v p="worktree $2" 'BEGIN { RS = ""; FS = "\n" } $1 == p && $0 ~ /(^|\n)prunable/ { f = 1 } END { exit !f }'
+}
 for name in "${moves[@]}"; do
   old="${head_path[$name]}" new="${ref_path[$name]}" o="$U/${head_path[$name]}" n="$U/${ref_path[$name]}"
   if [ ! -e "$o" ] && [ ! -L "$o" ]; then ok "$name: $old is gone"; else no "$name: $old is still there"; fi
@@ -382,25 +530,28 @@ for name in "${moves[@]}"; do
     ok "$name: git status --porcelain lists the same $(tail -n +3 "$W/$name.state" | wc -l) entries"
   else no "$name: git status --porcelain differs"; diff <(tail -n +3 "$W/$name.state") <(tail -n +3 "$W/$name.after") | indent || true; fi
   t="$(git -C "$n" rev-parse --show-toplevel 2>&1 || true)"
-  if [ "$t" = "$n" ]; then ok "$name: the top of the leaf is $new"; else no "$name: the top of the leaf is '$t', not $n"; fi
+  if [ "$t" = "$n" ] && [ "$(gitdir_of "$n")" = "${moddir[$name]}" ]; then ok "$name: the top of the leaf is $new, its git dir the module dir"
+  else no "$name: the top of the leaf is '$t', not $n, or its git dir is not ${moddir[$name]}"; fi
   st="$(git submodule status -- "$new" 2>/dev/null || true)"
   if [ "$(git ls-files -s -- "$new" | cut -c1-6)" = 160000 ] && { [ "${st:0:1}" = " " ] || [ "${st:0:1}" = "+" ]; }; then
     ok "$name: the umbrella has it at $new, initialised"
   else no "$name: git submodule status does not see an initialised leaf at $new"; fi
-  wt_records -C "$n" >"$W/$name.wt.after" 2>&1 || true
-  wt_bad=0 count=0
-  while IFS=$'\t' read -r wp pr; do
-    count=$((count + 1))
-    if under "$wp" "$o" && [ "$wp" != "$o" ]; then wp="$n/${wp#"$o"/}"; fi
-    rec="$(awk -F'\t' -v p="$wp" '$1 == p' "$W/$name.wt.after")"
-    if [ -z "$rec" ]; then no "$name: the worktree $wp is not in the list"; wt_bad=1; continue; fi
-    if [ "${rec##*$'\t'}" = 1 ] && [ "$pr" = 0 ]; then no "$name: the worktree $wp became prunable"; wt_bad=1; continue; fi
-    if [ "$pr" = 0 ] && [ "$(git -C "$wp" rev-parse --show-toplevel 2>/dev/null)" != "$wp" ]; then
-      no "$name: the worktree $wp does not resolve to itself"; wt_bad=1
+  wt_bad=0 live=0 total=0
+  while IFS=$'\t' read -r _ a wp state; do
+    total=$((total + 1))
+    if [ ! -d "$a" ]; then no "$name: the worktree entry $a is gone"; wt_bad=1; continue; fi
+    [ "$state" = live ] || continue
+    live=$((live + 1))
+    if under "$wp" "$o"; then wp="$n${wp#"$o"}"; fi
+    if [ "$(gitdir_of "$wp")" != "$a" ] || [ "$(git -C "$wp" rev-parse --show-toplevel 2>/dev/null)" != "$wp" ]; then
+      no "$name: the worktree $wp does not resolve to its entry $a"; wt_bad=1
+    elif [ "$(cat -- "$a/gitdir")" != "$wp/.git" ]; then
+      no "$name: the entry $a does not name $wp"; wt_bad=1
+    elif prunable_in "$n" "$wp"; then
+      no "$name: worktree list calls $wp prunable"; wt_bad=1
     fi
-  done <"$W/$name.wt"
-  if [ "$(wc -l <"$W/$name.wt.after")" != "$count" ]; then no "$name: the module lists $(wc -l <"$W/$name.wt.after") linked worktrees, not $count"; wt_bad=1; fi
-  [ "$wt_bad" = 1 ] || ok "$name: its $count linked worktrees resolve, none newly prunable"
+  done <"$W/$name.entries"
+  [ "$wt_bad" = 1 ] || ok "$name: its $total recorded worktree entries are there, the $live live ones resolve to themselves (entries added or removed during the run are not checked)"
 done
 if [ "$(git rev-parse HEAD)" = "$ref_sha" ]; then ok "the umbrella is at $REF (${ref_sha:0:12})"; else no "the umbrella is not at $REF"; fi
 git status --porcelain >"$W/super.after"
