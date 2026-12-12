@@ -1,0 +1,5 @@
+root: true
+owner: ouroboric-dev
+visibility: public
+children:
+  products/yggdrasil: {kind: umbrella, owner: ouroboric-dev, visibility: public}
