@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ouroboric-check-standards"
+version = "0.1.0"
+description = "Checks the tree's standards: rule headings, exceptions and the chain of levels."
+requires-python = ">=3.11"
+dependencies = ["PyYAML==6.0.4"]
+
+[project.scripts]
+check-standards = "check_standards:main"
+
+[tool.setuptools]
+py-modules = ["check_standards"]
+package-dir = {"" = "scripts"}

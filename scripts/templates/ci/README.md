@@ -14,8 +14,15 @@ Every hook revision is pinned to a release tag.
 | `shell` | shellcheck-py. The config sets `external-sources=true`, because the hook passes no `-x`: without it, SC1091 fires on every sourced file that isn't among the hook's inputs, even with `source-path` directives. It makes shellcheck follow and check sourced files, which is stricter | `.shellcheckrc` |
 | `actions` | actionlint | |
 | `yaml` | yamllint | `.yamllint.yaml` |
+| `standards` | `check-standards` from ouroboric at `v0.1.0`, with `--root ouroboric-dev/ouroboric`: checks the repo against the standards of its chain (it fetches the public repos of the tree from GitHub) | |
 
 `gitleaks` is always first, even when nobody lists it.
+
+`standards` runs on every `pre-commit run` and fetches the tree, so it takes 10 to 20 seconds and exits 2
+offline. For a quick or offline local run, skip it: `SKIP=check-standards pre-commit run ...`.
+
+`standards` is not in the org config's default list until `new-repo.sh` scaffolds an `AGENTS.md` with its
+`## Standards` chain (backlog B-402). Until then, add it to a repo with `add-ci.sh --add standards`.
 
 ## Choosing pieces
 
@@ -38,6 +45,11 @@ Each line is indented as it will be under `repos:`, because `add-ci.sh` appends 
 
 A piece may have a `<name>.files/` folder. Its files are copied into the repo at the same relative paths.
 Two pieces must not ship the same path.
+
+`add-ci.sh --add <piece>[,<piece>] <dir>` adds pieces to a repo that already has a `.pre-commit-config.yaml`. It
+appends the pieces and copies their files, and touches nothing else. It exits 2 and writes nothing when the
+config is missing, when a piece's repo is already in it, or when a piece file would overwrite a file. It does
+not combine with `--upgrade` or `--ci`.
 
 Realms will ship their own pieces in this format later (the repo-bootstrap proposal, future work item 3).
 
