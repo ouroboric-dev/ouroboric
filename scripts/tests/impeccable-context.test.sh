@@ -256,6 +256,15 @@ check "the 24 and the 26 differ in subject.runs; runs compare in order; unknown 
 check "unknown on either side fails" c_unknown
 check "absent on both sides is equal; absent on one side fails" c_absent
 check "a different last_visit fails" c_last_visit
+c_forbidden() {
+  # forbidden(problem) tells the forbidden-content messages from the field problems.
+  py "c = ic.loads(open(sys.argv[1]).read())
+for note, want in [('seen by alice', 'names the operator'), ('claude.ai/x', 'holds claude.ai'), ('/tmp/claude-1/x', 'holds a scratchpad path'),
+                   ('Claude-Session: x', 'holds a Claude-Session trailer'), ('1b4e28ba-2fa1-11d2-883f-0016d3cca427', 'holds a session id')]:
+    c['note'] = note; p = ic.problems(c, ['alice']); assert p == [want], p; assert ic.forbidden(p[0])
+assert not ic.forbidden('build.tree: required') and not ic.forbidden('judge_saw: none stands alone')" "$T/canon.yaml"
+}
+check "forbidden: the forbidden-content problems are told apart" c_forbidden
 check "fields come in the design's order; different state names give subject.states alone" c_order
 check "loads: more than one space after the colon" c_loads_spaces
 check "problems: invalid state name" c_state_name

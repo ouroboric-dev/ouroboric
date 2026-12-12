@@ -1,24 +1,49 @@
 #!/usr/bin/env python3
-# Keep Impeccable's critique and audit reports as records, in the repo where they were made
+# Keep Impeccable's critique and audit reports as records, in the repo where they were made, each with its context
 # (standards/urd/README.md, the place .impeccable/records/).
-#   impeccable-record.py [--check] [--from SRC] [--from-root PATH] [REPO]
+#   impeccable-record.py [--check] [--from SRC] [--from-root PATH] [context flags] [--report NAME]
+#                        [--judging DIR] [--context-for RECORD] [REPO]
 # Impeccable writes each report to .impeccable/critique/ or .impeccable/audit/ and keeps those folders out of
 # git: they are its local state, and polish later marks a critique "closed: true". This copies each report that
 # has no record yet to REPO/.impeccable/records/<critique|audit>/, under the same name, as it was written, except:
 #   - a path inside the repo the report was made in (--from-root, by default SRC's absolute path) becomes
 #     relative to it, and another path in the home folder starts with ~/;
 #   - the line "closed: true" in the front matter is left out, so a record says what the report said when made.
-# A record is never rewritten: "kept" means it exists already. A record that would still name the operator (their
-# login or their home folder's name as a whole word, in any case, as check-repos.sh's operator check finds them;
-# CHECK_REPOS_OPERATOR replaces those names) is refused and not written, and the exit status is 1.
+# A record is never rewritten: "kept" means it exists already, and its sidecar is never touched. A record that would
+# still name the operator (their login or their home folder's name as a whole word, in any case, as check-repos.sh's
+# operator check finds them; CHECK_REPOS_OPERATOR replaces those names) is refused and not written, and the exit
+# status is 1.
 # --check writes nothing and exits 1 when a report has no record ("MISSING").
-# SRC is the checkout the reports are read from (default REPO; REPO defaults to the current folder). It prints one
-# line per report, with paths relative to SRC or REPO: "recorded", "kept", "REFUSED" or "MISSING".
+# SRC is the checkout the reports are read from (default REPO; REPO defaults to the current folder).
+#
+# The context. A record <name>.md is written with its sidecar <name>.md.context.yaml (impeccable_context.py holds the
+# schema), both or neither. A new report with no context is "NO CONTEXT". The context comes from --judging, from
+# flags, or both (a flag overrides the file):
+#   --tree HASH  --commit X  --fixture ID/VERSION  --fixture-source HASH  --runs A,B
+#   --state NAME=HOW[,since=D][,last_visit=V]  (repeatable; HOW is generated, faked-in-browser or live)
+#   --scope S  --impeccable V  --judge-saw A,B  --compares-with RECORD (repeatable)  --note TEXT
+# --commit X that resolves in REPO is stored as its full hash and gives build.tree (X^{tree}); with --tree too, the
+# two must agree. A commit that does not resolve must be a full 40-hex hash and needs --tree.
+# --judging DIR reads DIR/judging.yaml (the sidecar's fields, plus kind and brief, which is not kept; kind must be
+# the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; several new reports
+# share its context. With flags alone, more than one new report needs --report NAME (a report's file name): else
+# every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
+# --context-for RECORD (a path under .impeccable/records/, relative to REPO or absolute) writes the sidecar of a
+# record that has none and records no reports; an existing sidecar is "kept".
+# A report whose context breaks a rule is "BAD CONTEXT <path>: <problem>"; one that holds a session id, claude.ai, a
+# scratchpad path, a Claude-Session trailer or the operator's name is "REFUSED". Neither stops the other reports.
+# It prints one line per report, with paths relative to SRC or REPO: "recorded", "kept", "REFUSED", "MISSING",
+# "NO CONTEXT" or "BAD CONTEXT". After a record whose commit resolves it prints "TAG judged/<tree12> <commit>: <command>":
+# the as-bot.sh command that pushes that tag. The tool never pushes. Exit status 1 when any line was not recorded/kept.
 # Run it as `python3 -I`; it uses the standard library only.
 import argparse
 import os
 import re
+import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import impeccable_context as ic  # noqa: E402
 
 KINDS = ("critique", "audit")
 NOT_REPORTS = {"ignore.md"}
@@ -62,20 +87,222 @@ def reports(src):
                 yield kind, name, path
 
 
+HEX40 = re.compile(r"[0-9a-f]{40}")
+
+
+def git(repo, *args):
+    p = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def resolve(repo, commit):
+    """(full commit hash, its tree) when the commit resolves in repo, else (None, None)."""
+    full = git(repo, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    tree = git(repo, "rev-parse", "--verify", "--quiet", commit + "^{tree}") if full else None
+    return (full, tree) if full and tree else (None, None)
+
+
+def repo_name(repo):
+    url = git(repo, "remote", "get-url", "origin")
+    if url:
+        return re.sub(r"\.git$", "", url.rstrip("/").replace(":", "/").split("/")[-1])
+    top = git(repo, "rev-parse", "--show-toplevel")
+    return os.path.basename((top or repo).rstrip("/"))
+
+
+def csv(v):
+    return [x.strip() for x in v.split(",") if x.strip()]
+
+
+def parse_state(spec):
+    name, sep, rest = spec.partition("=")
+    parts = rest.split(",")
+    if not sep or not name or not parts[0]:
+        raise ValueError("--state %s: not NAME=HOW[,since=D][,last_visit=V]" % spec)
+    st = {"how": parts[0]}
+    for p in parts[1:]:
+        k, sep, v = p.partition("=")
+        if k not in ("since", "last_visit") or not sep or not v:
+            raise ValueError("--state %s: not NAME=HOW[,since=D][,last_visit=V]" % spec)
+        st[k] = v
+    return name, st
+
+
+def base_context(a, judging_dir):
+    """The context from judging.yaml and the flags, before it is checked: (ctx, kind or None, flags given)."""
+    ctx, kind = {}, None
+    if judging_dir:
+        try:
+            with open(os.path.join(judging_dir, "judging.yaml"), encoding="utf-8") as f:
+                data = ic.loads(f.read())
+        except (OSError, ValueError) as e:
+            raise ValueError("judging.yaml: %s" % e)
+        kind = data.pop("kind", None)
+        data.pop("brief", None)
+        ctx = data
+    ctx["schema"] = ic.SCHEMA
+    build = ctx.setdefault("build", {})
+    subject = ctx.setdefault("subject", {})
+    if not isinstance(build, dict) or not isinstance(subject, dict):
+        raise ValueError("build and subject must be mappings")
+    for flag, target, key in (("tree", build, "tree"), ("commit", build, "commit"), ("fixture", subject, "fixture"),
+                              ("fixture_source", subject, "fixture_source"), ("scope", ctx, "scope"),
+                              ("impeccable", ctx, "impeccable"), ("note", ctx, "note")):
+        if getattr(a, flag) is not None:
+            target[key] = getattr(a, flag)
+    if a.runs is not None:
+        subject["runs"] = csv(a.runs)
+    if a.judge_saw is not None:
+        ctx["judge_saw"] = csv(a.judge_saw)
+    if a.compares_with:
+        ctx["compares_with"] = list(a.compares_with)
+    if a.state:
+        states = subject.get("states")
+        if not isinstance(states, dict):
+            states = {}
+        for spec in a.state:
+            name, st = parse_state(spec)
+            states[name] = st
+        subject["states"] = states
+    if not build:
+        del ctx["build"]
+    if not subject:
+        del ctx["subject"]
+    return ctx, kind
+
+
+def finish_context(ctx, repo, kind, wanted_kind, names):
+    """Resolve the commit, check the context. Returns (context, tag or None, None) or (None, None, (word, text))."""
+    ctx = {k: (dict(v) if isinstance(v, dict) else v) for k, v in ctx.items()}
+    if wanted_kind is not None and wanted_kind != kind:
+        return None, None, ("BAD CONTEXT", "judging.yaml kind %s is not the report's folder %s" % (wanted_kind, kind))
+    build = ctx.get("build", {})
+    tag = None
+    commit = build.get("commit")
+    if commit is not None and commit != "unknown":
+        full, tree = resolve(repo, commit)
+        if full:
+            if build.get("tree") not in (None, tree):
+                return None, None, ("BAD CONTEXT", "build.tree is not the tree of commit %s" % commit)
+            build["commit"], build["tree"] = full, tree
+            tag = (full, tree)
+        elif not HEX40.fullmatch(commit):
+            return None, None, ("BAD CONTEXT", "build.commit: does not resolve in the repo and is not a full 40-hex hash")
+    for rec in ctx.get("compares_with", []) if isinstance(ctx.get("compares_with"), list) else []:
+        if not os.path.isfile(os.path.join(repo, ".impeccable", "records", kind, rec)) or os.path.basename(rec) != rec:
+            return None, None, ("BAD CONTEXT", "compares_with: %s is not a record in .impeccable/records/%s/" % (rec, kind))
+    found = ic.problems(ctx, names)
+    bad = [p for p in found if ic.forbidden(p)]
+    if bad:
+        return None, None, ("REFUSED", "the context " + bad[0])
+    if found:
+        return None, None, ("BAD CONTEXT", "; ".join(found))
+    return ctx, tag, None
+
+
+def write_pair(files):
+    """files: [(path, text)]. Written together or not at all."""
+    tmps = []
+    try:
+        for path, text in files:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(text)
+            tmps.append((tmp, path))
+        for tmp, path in tmps:
+            os.replace(tmp, path)
+    except OSError:
+        for tmp, _ in tmps:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        raise
+
+
+def context_for(a, repo, names):
+    target = a.context_for if os.path.isabs(a.context_for) else os.path.join(repo, a.context_for)
+    target = os.path.normpath(target)
+    rel = os.path.relpath(target, repo)
+    parts = rel.split(os.sep)
+    if len(parts) != 4 or parts[:2] != [".impeccable", "records"] or parts[2] not in KINDS or not os.path.isfile(target):
+        print("MISSING " + rel + ": not a record under .impeccable/records/")
+        return 1
+    sidecar = ic.context_path(target)
+    if os.path.exists(sidecar):
+        print("kept " + ic.context_path(rel))
+        return 0
+    try:
+        if not any_context(a):
+            print("NO CONTEXT " + rel)
+            return 1
+        ctx, kind = base_context(a, a.judging)
+    except ValueError as e:
+        print("BAD CONTEXT %s: %s" % (rel, e))
+        return 1
+    ctx, _, err = finish_context(ctx, repo, parts[2], kind, names)
+    if err:
+        print("%s %s: %s" % (err[0], rel, err[1]))
+        return 1
+    write_pair([(sidecar, ic.dumps(ctx))])
+    print("recorded " + ic.context_path(rel))
+    return 0
+
+
+FLAGS = ("tree", "commit", "fixture", "fixture_source", "runs", "state", "scope", "impeccable", "judge_saw",
+         "compares_with", "note")
+
+
+def any_context(a):
+    return bool(a.judging) or any(getattr(a, f) not in (None, []) for f in FLAGS)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Keep Impeccable's critique and audit reports as records.")
     ap.add_argument("repo", nargs="?", default=".")
     ap.add_argument("--from", dest="src")
     ap.add_argument("--from-root")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--tree")
+    ap.add_argument("--commit")
+    ap.add_argument("--fixture")
+    ap.add_argument("--fixture-source")
+    ap.add_argument("--runs")
+    ap.add_argument("--state", action="append")
+    ap.add_argument("--scope")
+    ap.add_argument("--impeccable")
+    ap.add_argument("--judge-saw")
+    ap.add_argument("--compares-with", action="append")
+    ap.add_argument("--note")
+    ap.add_argument("--report")
+    ap.add_argument("--judging")
+    ap.add_argument("--context-for")
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
-    src = os.path.abspath(a.src) if a.src else repo
+    names = operator_names()
+    if a.context_for:
+        return context_for(a, repo, names)
+    if a.judging:
+        a.judging = os.path.abspath(a.judging)
+    src = os.path.abspath(a.src) if a.src else (os.path.join(a.judging, "build") if a.judging else repo)
     root = a.from_root or src
     home = os.path.expanduser("~")
-    names = operator_names()
     status = 0
-    for kind, name, path in reports(src):
+    found = list(reports(src))
+    if a.report:
+        if not any(n == a.report for _, n, _ in found):
+            print("MISSING " + a.report)
+            return 1
+    new = [r for r in found if not os.path.exists(os.path.join(repo, ".impeccable", "records", r[0], r[1]))]
+    only_new = [r for r in new if not a.report or r[1] == a.report]
+    shared = bool(a.judging) or len(only_new) <= 1
+    given = any_context(a)
+    base, base_kind, base_err = None, None, None
+    if given and not a.check:
+        try:
+            base, base_kind = base_context(a, a.judging)
+        except ValueError as e:
+            base_err = str(e)
+    for kind, name, path in found:
         rel_record = os.path.join(".impeccable", "records", kind, name)
         record = os.path.join(repo, rel_record)
         rel_report = os.path.join(".impeccable", kind, name)
@@ -87,16 +314,37 @@ def main():
             print("MISSING " + rel_report)
             status = 1
             continue
+        if a.report and name != a.report:
+            continue
+        if not given:
+            print("NO CONTEXT " + rel_report)
+            status = 1
+            continue
+        if not shared:
+            print("NO CONTEXT %s: more than one new report: name one with --report" % rel_report)
+            status = 1
+            continue
+        if base_err:
+            print("BAD CONTEXT %s: %s" % (rel_report, base_err))
+            status = 1
+            continue
+        ctx, tag, err = finish_context(base, repo, kind, base_kind, names)
+        if err:
+            print("%s %s: %s" % (err[0], rel_report, err[1]))
+            status = 1
+            continue
         with open(path, encoding="utf-8") as f:
             text = clean(f.read(), root, home)
         if names and names_operator(text, names):
             print("REFUSED " + rel_report + ": the record would name the operator")
             status = 1
             continue
-        os.makedirs(os.path.dirname(record), exist_ok=True)
-        with open(record, "w", encoding="utf-8") as f:
-            f.write(text)
+        write_pair([(record, text), (ic.context_path(record), ic.dumps(ctx))])
         print("recorded " + rel_record)
+        if tag:
+            t12 = tag[1][:12]
+            print("TAG judged/%s %s: scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s"
+                  % (t12, tag[0], repo_name(repo), tag[0], t12))
     return status
 
 

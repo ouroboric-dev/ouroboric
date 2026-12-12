@@ -345,6 +345,15 @@ def problems(ctx, operator_names):
     return out
 
 
+FORBIDDEN = ("holds a session id", "holds claude.ai", "holds a scratchpad path", "holds a Claude-Session trailer",
+             "names the operator")
+
+
+def forbidden(problem):
+    """True when a problem from problems() is forbidden content rather than a field that is wrong."""
+    return problem in FORBIDDEN
+
+
 def context_path(record_path):
     return record_path + ".context.yaml"
 
