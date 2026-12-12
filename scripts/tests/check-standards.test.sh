@@ -266,12 +266,12 @@ c_ex_dates() {
 }
 c_ex_expired_owner() {
   exmk exo "$EX1"
-  EXWANT='low:standards/urd/exceptions.yaml: EX-2026-001: expired on 2026-12-22' exhas exo 2026-12-23 low || return 1
+  EXWANT='low:standards/urd/exceptions.yaml: EX-2026-001: expired after 2026-12-22' exhas exo 2026-12-23 low || return 1
   ! exrun exo 2026-12-23 low | grep -qF 'warning'
 }
 c_ex_expired_scope() {
   exmk exe "$EX1"
-  EXWANT='warning: EX-2026-001: expired on 2026-12-22' exhas exe 2026-12-23 odin || return 1
+  EXWANT='warning: EX-2026-001: expired after 2026-12-22' exhas exe 2026-12-23 odin || return 1
   local o; o="$(exrun exe 2026-12-23 voluspa)" || return 1
   [ -z "$o" ] || { echo "$o" >&2; return 1; }
   exclean exe 2026-12-22 low
@@ -384,12 +384,12 @@ c_cli_leaf_ok() { work leaf leaf-ok && want 0 'check-standards: ok (0 warnings)'
 c_cli_dropped_level() {
   work leaf drop && agents "$ROOTL" >"$T/w/drop/AGENTS.md" || return 1
   want 1 'org/leaf: AGENTS.md chain is [org/root], expected [org/root, org/mid]' "$T/w/drop" || return 1
-  grep -qF 'check-standards: 1 problems' <<<"$OUT"
+  grep -qxF 'check-standards: 1 problem' <<<"$OUT"
 }
 c_cli_loose() { work loose loose && want 0 'check-standards: ok (0 warnings)' "$T/w/loose"; }
 c_cli_mid_ok() {
   work mid mid-ok && want 0 'check-standards: engine/priv: warning: skipped: private' "$T/w/mid-ok" || return 1
-  grep -qF 'check-standards: ok (1 warnings)' <<<"$OUT"
+  grep -qF 'check-standards: ok (1 warning)' <<<"$OUT"
 }
 c_cli_local_wins() {
   work mid local && printf '## MD-AA-02 (MUST) z\n\n## MD-AA-01 (MUST) again\n' >"$T/w/local/standards/new.md" || return 1
@@ -414,13 +414,13 @@ c_cli_no_section() {
   want 1 'org/leaf: AGENTS.md has no ## Standards chain' "$T/w/ns"
 }
 c_cli_star_owner() {
-  work mid star && TODAY=2027-01-01 want 1 'check-standards: mid:standards/urd/exceptions.yaml: EX-2026-005: expired on 2026-12-22' "$T/w/star" || return 1
+  work mid star && TODAY=2027-01-01 want 1 'check-standards: mid:standards/urd/exceptions.yaml: EX-2026-005: expired after 2026-12-22' "$T/w/star" || return 1
   ! grep -qF 'warning: EX-2026-005' <<<"$OUT"
 }
 c_cli_star_scope() {
   work leaf star-leaf || return 1
-  TODAY=2027-01-01 want 0 'mid:standards/urd/exceptions.yaml: warning: EX-2026-005: expired on 2026-12-22' "$T/w/star-leaf" || return 1
-  grep -qF 'check-standards: ok (1 warnings)' <<<"$OUT"
+  TODAY=2027-01-01 want 0 'mid:standards/urd/exceptions.yaml: warning: EX-2026-005: expired after 2026-12-22' "$T/w/star-leaf" || return 1
+  grep -qF 'check-standards: ok (1 warning)' <<<"$OUT"
 }
 c_cli_bad_utf8() {
   work mid u8 && printf '# Bad \xff\n' >"$T/w/u8/standards/bad.md" || return 1
@@ -430,7 +430,7 @@ c_cli_unlisted() {
   # a submodule that umbrella.yaml does not list is below its umbrella: its chain holds the umbrella
   work extra extra && want 0 'check-standards: ok (0 warnings)' "$T/w/extra" || return 1
   # and the umbrella's children check leaves it out
-  work mid unl && want 0 'check-standards: ok (1 warnings)' "$T/w/unl" || return 1
+  work mid unl && want 0 'check-standards: ok (1 warning)' "$T/w/unl" || return 1
   ! grep -qF 'realms/extra' <<<"$OUT"
 }
 c_cli_standards_submodule() {

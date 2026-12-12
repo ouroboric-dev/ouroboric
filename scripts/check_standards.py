@@ -375,7 +375,7 @@ def check_exceptions(chain: list[Level], rules: dict[str, Rule], repo: str, belo
             if start and end and end["expires"] < start["date"]:
                 err("expires before its date")
             elif end and today > end["expires"]:
-                msg = f"expired on {end['expires'].isoformat()}"
+                msg = f"expired after {end['expires'].isoformat()}"  # expires is the last day covered
                 if repo == level.name:
                     err(msg)
                 elif "*" in names or repo in names:
@@ -819,9 +819,9 @@ def main(argv: list[str] | None = None) -> int:
         print(p)
     errors = sum(not p.warning for p in problems)
     if errors:
-        print(f"check-standards: {errors} problems")
+        print(f"check-standards: {errors} problem{'' if errors == 1 else 's'}")
         return 1
-    print(f"check-standards: ok ({len(problems)} warnings)")
+    print(f"check-standards: ok ({len(problems)} warning{'' if len(problems) == 1 else 's'})")
     return 0
 
 
