@@ -13,7 +13,8 @@
 # The command (main) derives the repo's chain from the tree: from the root down, every submodule of an umbrella's
 # .gitmodules is below it (except one under standards/), and a child that umbrella.yaml lists kind: umbrella is walked
 # into. It fails when the ## Standards list of AGENTS.md differs, runs the three checks over that chain, and, in an
-# umbrella, checks the chain of each child its umbrella.yaml lists, at its pinned commit.
+# umbrella, checks each child its umbrella.yaml lists at its pinned commit: its chain, and for a child umbrella the
+# three checks over this chain with the child's standards below it, so a change here brings the child's fixes.
 # Each level above is a shallow, sparse clone of its main (Tree); the repo being checked is read from DIR, its working
 # tree. Exit 0 no error (warnings allowed), 1 an error, 2 usage or a fetch failure.
 #   check-standards --root OWNER/NAME [--repo OWNER/NAME] [--github URL] [--today YYYY-MM-DD] [DIR]
@@ -389,7 +390,10 @@ SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 OWNER_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 GITHUB_URL = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
                         r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?$")
-LOCAL_LINKS = {"standards/README.md", "./standards/README.md"}
+LOCAL_LINK = "standards/README.md"
+CHAIN_LINK = re.compile(r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+)"
+                        r"/blob/main/standards/README\.md$")
+CHAIN_LINK_FORM = f"{LOCAL_LINK} or https://github.com/OWNER/REPO/blob/main/standards/README.md"
 LIST_ITEM = re.compile(r"^\s*\d+[.)]\s+(?P<body>\S.*)$")
 LINK = re.compile(r"^\[(?P<name>[^\]]+)\]\((?P<link>[^)\s]+)\)")
 
@@ -642,8 +646,8 @@ def derive_chain(tree: Tree, root: str, repo: str) -> tuple[list[str], dict[str,
 
 
 def declared_chain(agents_md: str, self_repo: str) -> list[str]:
-    """The chain an AGENTS.md declares in its ## Standards ordered list, each link as owner/name; the link
-    standards/README.md is `self_repo`."""
+    """The chain an AGENTS.md declares in its ## Standards ordered list, each link as owner/name. A link is exactly
+    standards/README.md (`self_repo`) or https://github.com/OWNER/REPO/blob/main/standards/README.md."""
     lines = agents_md.splitlines()
     start = next((i for i, ln in enumerate(lines) if ln.rstrip() == "## Standards"), None)
     chain: list[str] = []
@@ -656,17 +660,19 @@ def declared_chain(agents_md: str, self_repo: str) -> list[str]:
         link = LINK.match(item["body"].strip())
         if not link:
             raise ChainError(self_repo, f"AGENTS.md: a ## Standards item is not [Name](link): {line.strip()!r}")
-        target = self_repo if link["link"] in LOCAL_LINKS else owner_name(link["link"])
-        if target is None:
-            raise ChainError(self_repo, f"AGENTS.md: the link {link['link']} is neither standards/README.md nor "
-                             "a GitHub link")
-        chain.append(target)
+        if link["link"] == LOCAL_LINK:
+            chain.append(self_repo)
+            continue
+        m = CHAIN_LINK.match(link["link"])
+        if not m or m["name"].endswith(".git"):
+            raise ChainError(self_repo, f"AGENTS.md chain link {link['link']} is not {CHAIN_LINK_FORM}")
+        chain.append(f"{m['owner']}/{m['name']}")
     if not chain:
         raise ChainError(self_repo, "AGENTS.md has no ## Standards chain")
     return chain
 
 
-def _compare_chains(where: str, agents: Path, repo: str, expected: list[str]) -> list[Problem]:
+def _compare_chains(where: str, agents: Path, repo: str, expected: list[str], hint: str = "") -> list[Problem]:
     text, problem = _read(agents, where, "AGENTS.md")
     if problem:
         return [problem]
@@ -675,7 +681,7 @@ def _compare_chains(where: str, agents: Path, repo: str, expected: list[str]) ->
     except ChainError as e:
         return [Problem(where, e.message)]
     if declared != expected:
-        return [Problem(where, f"AGENTS.md chain is [{', '.join(declared)}], expected [{', '.join(expected)}]")]
+        return [Problem(where, f"AGENTS.md chain is [{', '.join(declared)}], expected [{', '.join(expected)}]{hint}")]
     return []
 
 
@@ -695,8 +701,12 @@ def _pin(folder: Path, path: str) -> tuple[str | None, str]:
     return None, "no pinned commit: it is not a submodule in the index"
 
 
-def _check_children(tree: Tree, root: str, folder: Path, repo: str) -> list[Problem]:
-    """Step 1, the chain comparison, for each child of the umbrella in `folder`, at its pinned commit."""
+def _check_children(tree: Tree, root: str, folder: Path, repo: str, levels: list[Level], below: dict[str, set[str]],
+                    today: date, known: set[Problem]) -> list[Problem]:
+    """Each child of the umbrella in `folder`, at its pinned commit: its AGENTS.md chain; and for a child of kind
+    umbrella, the three checks over `levels` (this umbrella's chain, its own level from the working tree) with the
+    child's standards at its pin below them, so a change here is checked against the child before it merges (design
+    §9.5). A problem already in `known` (this umbrella's own) is not repeated."""
     try:
         children = _umbrella(folder, repo)["children"]
         urls = _gitmodules(folder, repo)
@@ -721,7 +731,15 @@ def _check_children(tree: Tree, root: str, folder: Path, repo: str) -> list[Prob
             problems.append(Problem(e.where, e.message))
             continue
         where = f"{path} ({child} at {sha[:12]})"
-        problems += _compare_chains(where, tree.fetch(child, sha) / "AGENTS.md", child, expected)
+        pinned = tree.fetch(child, sha)
+        problems += _compare_chains(where, pinned / "AGENTS.md", child, expected)
+        if entry["kind"] != "umbrella":
+            continue
+        chain = [*levels, Level(_bare(child), pinned / "standards")]
+        rules, found = check_rules(chain)
+        found += check_data(chain)
+        found += check_exceptions(chain, rules, _bare(child), below, today)
+        problems += [Problem(f"{where}: {p.where}", p.message, p.warning) for p in found if p not in known]
     return problems
 
 
@@ -730,14 +748,18 @@ def _check(tree: Tree, root: str, repo: str, folder: Path, today: date) -> list[
         expected, below = derive_chain(tree, root, repo)
     except ChainError as e:
         return [Problem(e.where, e.message)]
-    problems = _compare_chains(repo, folder / "AGENTS.md", repo, expected)
+    walk = tree.walks[root]
+    # a repo the tree does not hold is often a fork, or a clone whose origin was renamed: say how to name it
+    hint = "" if repo == root or repo in walk.parent else \
+        f" (checked as {repo}; pass --repo OWNER/NAME if this is a fork or a renamed remote)"
+    problems = _compare_chains(repo, folder / "AGENTS.md", repo, expected, hint)
     levels = [Level(_bare(r), tree.fetch(r) / "standards") for r in expected]
     rules, found = check_rules(levels)
     problems += found
     problems += check_data(levels)
     problems += check_exceptions(levels, rules, _bare(repo), below, today)
     if (folder / "umbrella.yaml").is_file():
-        problems += _check_children(tree, root, folder, repo)
+        problems += _check_children(tree, root, folder, repo, levels, below, today, set(problems))
     return problems
 
 

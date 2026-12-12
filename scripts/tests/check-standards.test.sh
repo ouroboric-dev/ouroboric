@@ -360,6 +360,9 @@ tree_fixture() {
   g -C "$T/src/mid" commit -qm one || return 1
   agents "$ROOTL" >"$T/src/loose/AGENTS.md"
   commit loose one || return 1
+  # root pins products/mid at mid's commit
+  g -C "$T/src/root" update-index --add --cacheinfo "160000,$(g -C "$T/src/mid" rev-parse HEAD),products/mid" \
+    && g -C "$T/src/root" commit -qm 'pin mid' || return 1
   for r in root mid leaf loose extra; do publish "$r" || return 1; done
 }
 # work <repo> <dir>: a clone of org/<repo> in $T/w/<dir>, to check
@@ -451,6 +454,33 @@ c_cli_no_agents() {
   want 1 'AGENTS.md: missing' "$T/w/noag" || return 1
   grep -qF "engine/leaf (org/leaf at ${LEAF_NONE:0:12}): AGENTS.md: missing" <<<"$OUT"
 }
+c_cli_root_ok() { work root root-ok && want 0 'check-standards: ok (0 warnings)' "$T/w/root-ok"; }
+c_cli_child_umbrella_data() {
+  # the root's working tree adds a list entry that the mid umbrella's pinned standards lack
+  work root rdrop && printf 'g: [a, c]\n' >"$T/w/rdrop/standards/x.yaml" || return 1
+  want 1 'products/mid (org/mid at ' "$T/w/rdrop" || return 1
+  grep -qF 'mid:standards/x.yaml: x.yaml: g: drops c from root' <<<"$OUT"
+}
+c_cli_child_umbrella_rules() {
+  # a root rule ID that the mid umbrella's pinned standards define too
+  work root rdup && printf '\n## MD-AA-01 (MUST) z\n' >>"$T/w/rdup/standards/README.md" || return 1
+  want 1 'duplicate rule ID MD-AA-01' "$T/w/rdup" || return 1
+  grep -qF 'products/mid (org/mid at ' <<<"$OUT"
+}
+c_cli_link_form() {
+  # a chain link is standards/README.md or https://github.com/<owner>/<repo>/blob/main/standards/README.md
+  local link
+  for link in https://github.com/org/mid/issues https://github.com/org/mid; do
+    work leaf "lf-${link##*/}" && agents "$ROOTL" "[Mid]($link)" >"$T/w/lf-${link##*/}/AGENTS.md" || return 1
+    want 1 "AGENTS.md chain link $link is not standards/README.md or https://github.com/OWNER/REPO/blob/main/standards/README.md" \
+      "$T/w/lf-${link##*/}" || return 1
+  done
+}
+c_cli_fork() {
+  work leaf fork || return 1
+  want 1 '(checked as someone/leaf; pass --repo OWNER/NAME if this is a fork or a renamed remote)' \
+    --repo someone/leaf "$T/w/fork"
+}
 c_cli_git_env() {
   # a pre-commit hook runs with git's variables set for the user's repo; the clones must never touch that repo
   local v="$T/victim"
@@ -527,6 +557,11 @@ if tree_fixture; then
   check "cli: a child with no pin in the index" c_cli_no_pin
   check "cli: a child with no AGENTS.md at its pin" c_cli_no_agents
   check "cli: git's hook variables never reach the clones" c_cli_git_env
+  check "cli: the root and its child umbrella" c_cli_root_ok
+  check "cli: a child umbrella's data at its pin" c_cli_child_umbrella_data
+  check "cli: a child umbrella's rules at its pin" c_cli_child_umbrella_rules
+  check "cli: a chain link in the wrong form" c_cli_link_form
+  check "cli: a repo the tree does not hold" c_cli_fork
 else
   echo "FAIL the tree fixture"; fail=1
 fi
