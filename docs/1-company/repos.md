@@ -16,8 +16,8 @@ This is a hand-kept list, not Yggdrasil's generated routing file `REPOS.md`.
 ## The tree
 
 The shape the tree is moving to, from the [tree and standards design](design/2026-12-11-tree-and-standards-design.md#6-the-tree).
-Some parts do not exist yet: the grouped folders of `yggdrasil`, `nidavellir-go`, the `standards/mimir` submodule
-and `asgard` as a realm.
+The grouped folders of `yggdrasil` exist (yggdrasil#255). Some parts do not exist yet: `nidavellir-go`, the
+`standards/mimir` submodule and `asgard` as a realm.
 
 ```text
 ouroboric/                                L0  company umbrella = instance umbrella, public
@@ -85,6 +85,7 @@ Submodules of `yggdrasil`, so they sit under `products/yggdrasil/` here.
 | [`voluspa`](https://github.com/ouroboric-dev/voluspa) | the graph library: one folder per graph, with its stage prompts |
 | [`midgard-react`](https://github.com/ouroboric-dev/midgard-react) | the Midgard realm's React flavour: web frontends |
 | [`helheim-go`](https://github.com/ouroboric-dev/helheim-go) | the Helheim realm's Go flavour: backends; holds the source of the realms' shared scripts |
+| [`niflheim-local`](https://github.com/ouroboric-dev/niflheim-local) | the runtime realm: the services a product runs on, and the product start |
 
 ## Other repos
 

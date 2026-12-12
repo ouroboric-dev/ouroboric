@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build `ygg` from the umbrella's checkouts, with its go.work, and prove that the shell will run what was built.
 #   ygg-build.sh [--yggdrasil DIR] [--out FILE [--beside-path]] [--allow-behind] [--force]
-# DIR is the umbrella (default: the yggdrasil folder beside this repo). It must hold go.work and odin.
+# DIR is the umbrella (default: the yggdrasil folder beside this repo, or products/yggdrasil in a single clone). It must hold go.work and odin.
 #   1. For each module that DIR/go.work uses: a tree with uncommitted changes is refused, and so is a checkout
 #      behind its origin/main (unless --allow-behind). Nothing is fetched: the comparison is with the local
 #      origin/main ref, so `git -C MODULE pull` (or fetch) first. Each module and its short commit are printed.
@@ -25,7 +25,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-ygg_dir="$HERE/../../yggdrasil" out="" allow_behind=0 force=0 beside=0
+ygg_dir="$(ygg_default_umbrella "$HERE")" out="" allow_behind=0 force=0 beside=0
 usage() { echo "usage: ygg-build.sh [--yggdrasil DIR] [--out FILE [--beside-path]] [--allow-behind] [--force]" >&2; exit 2; }
 fail() { echo "ygg-build: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do

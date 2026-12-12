@@ -126,7 +126,7 @@ designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=o
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
 dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir"
-suites="$HOME/ygg-it/hidden-suites" ygg_dir="$HERE/../../yggdrasil"
+suites="$HOME/ygg-it/hidden-suites" ygg_dir="$(ygg_default_umbrella "$HERE")"
 while [ $# -gt 0 ]; do
   case "$1" in
     --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;

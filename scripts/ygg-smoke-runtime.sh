@@ -34,7 +34,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" image="localhost/client-gallery-lite:latest" ygg="$HERE/../../yggdrasil" api_image="" web_image=""
+dir="$HOME/ygg-it" image="localhost/client-gallery-lite:latest" ygg="$(ygg_default_umbrella "$HERE")" api_image="" web_image=""
 usage() { echo "usage: ygg-smoke-runtime.sh [--image REF] [--folder DIR] [--yggdrasil DIR] [--api-image REF] [--web-image REF]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in

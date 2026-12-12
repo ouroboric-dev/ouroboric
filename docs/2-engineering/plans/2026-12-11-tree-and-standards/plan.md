@@ -205,7 +205,7 @@ step 6 (Asgard's move) and step 7 (Asgard's template) are not in this plan.
   ```yaml
   # Yggdrasil's baseline: Ouroboric's, plus every realm's checks (YG-HV-01) and the image age of RR-13.
   guarded: [.github/workflows/**, guardrails.yaml, standards/**, devcontainer/checks/**]
-  images: { min_age_days: 14 }   # RR-13
+  images: {min_age_days: 14}   # RR-13
   ```
 
 - [ ] **Step 5: Write `standards/urd/README.md`:** Yggdrasil's places of Urd: `docs/2-engineering/changes/`,
@@ -217,7 +217,7 @@ step 6 (Asgard's move) and step 7 (Asgard's template) are not in this plan.
   live in a private repo the operator's config points to, never in a public repo; `ouroboric` is the L0 of stage
   1, moving its pin of `yggdrasil` is a release, and `guardrail-change` reads `guardrails.yaml`.
 - [ ] **Step 8: Verify.** `npx --no-install markdownlint-cli2` on the changed files → 0 issues;
-  `git grep -nE '^## [A-Z]+-[A-Z0-9-]+ ' -- 'standards/**/*.md' | grep -vE '^[^:]+:[0-9]+:## [A-Z][A-Z0-9-]* (MUST|SHOULD|MAY) '`
+  `git grep -nE '^## [A-Z]+-[A-Z0-9-]+ ' -- 'standards/*.md' 'standards/**/*.md' | grep -vE '^[^:]+:[0-9]+:## [A-Z][A-Z0-9-]* (MUST|SHOULD|MAY) '`
   → no output (every rule heading parses); `git grep -c '^## RR-' standards/realms.md` → 22.
 - [ ] **Step 9: Commit, push as the bot, open the PR** (`yggdrasil`, branch `tree-standards-1-yggdrasil`).
 
@@ -290,7 +290,8 @@ step 6 (Asgard's move) and step 7 (Asgard's template) are not in this plan.
 - [ ] **Step 5: Replace each hit** with a call: `"$ygg/odin"` becomes `"$(ygg_leaf "$ygg" odin)"`, set once per
   leaf near the top of the script where the script uses it more than once. In `ygg-build.sh`, the `go.work` check
   compares against `./<path>` from `ygg_leaf`, relative to the umbrella. Test fixtures with a flat layout stay
-  flat: the fallback covers them.
+  flat: the fallback covers them. Correction: every script that sets `realms.dir` derives it from
+  `dirname "$(ygg_leaf "$ygg" midgard-react)"`, not from a fixed `$ygg/<name>`.
 - [ ] **Step 6: Run every changed script's test** (`bash scripts/tests/<script>.test.sh` for each), and
   `shellcheck` on the changed files → all pass. Then run `scripts/ygg-build.sh --out <scratch>/ygg --beside-path`
   against today's umbrella → builds, as before.
@@ -489,7 +490,7 @@ Start only when the other working session names the window. Tell it when the mov
 
 - [ ] **Step 1: Change the expected strings in the two tests** to the grouped paths
   (`/home/OPERATOR/yggdrasil/libraries/voluspa`, `/home/OPERATOR/yggdrasil/engine/odin/testdata/...`). Run
-  `go test ./internal/cli/ -run 'SmokeContent|SmokeRealms|ExampleRoles'` → FAIL.
+  `go test ./internal/cli/ -run 'SmokeContent|SmokeRealms|TestTheContentSmokeFilesLoad'` → FAIL.
 - [ ] **Step 2: Change the examples** (`engine/odin`, `engine/jormungandr`, `libraries/voluspa`). Run → PASS.
 - [ ] **Step 3: Commit, push as the bot, open the PR** (`odin`, branch `tree-standards-grouped-examples`). It
   merges in the window, just before Task 10's PR.
@@ -510,12 +511,12 @@ Start only when the other working session names the window. Tell it when the mov
 - [ ] **Step 4: Move `odin`'s pointer** to the merge of Task 9.
 - [ ] **Step 5: Verify** in a fresh clone of the branch with `git submodule update --init`:
   `scripts/ygg-build.sh --yggdrasil <clone> --out <scratch>/ygg --beside-path` → builds;
-  `cd <clone>/engine/odin && go test ./internal/cli/ -run 'SmokeContent|ExampleRoles|RealmsContent'` → passes,
+  `cd <clone>/engine/odin && go test ./internal/cli/ -run 'SmokeContent|TestTheContentSmokeFilesLoad|RealmsContent'` → passes,
   not skipped; `scripts/ygg-smoke-content.sh --yggdrasil <clone>` → `smoke-content: PASS` (no money: scripted
   agents).
 - [ ] **Step 6: Commit, push as the bot, open the PR** (`yggdrasil`, branch `tree-standards-grouped`).
 - [ ] **Step 7: After the founder merges it,** send the founder the zsh commands to update a local umbrella
-  (`git pull && git submodule sync && git submodule update --init`) and to fix each `~/ygg-it` config that names a
+  (`scripts/ygg-regroup.sh --dry-run <umbrella>`, then the same without `--dry-run`) and to fix each `~/ygg-it` config that names a
   flat path (`grep -rn 'yggdrasil/\(odin\|voluspa\|jormungandr\|gungnir\|gleipnir\)' ~/ygg-it/*.yaml`), and tell
   the other working session.
 
@@ -565,6 +566,6 @@ Start only when the other working session names the window. Tell it when the mov
 ## After this plan
 
 - Step 2 (`check-standards`, the RR-13 exception as `EX-2026-001`), then the change graph's plan (yggdrasil#242).
-- The change graph design's §9 says "a fresh clone of `yggdrasil`". With Task 11, `yggdrasil` is not a root: a run
-  on it starts from a fresh clone of `ouroboric` with `products/yggdrasil` at `main`. That design is corrected
-  before its plan is written.
+- The change graph design's §7.1 gives `yggdrasil` `root: true`, and its §9 says "a fresh clone of `yggdrasil`".
+  With Task 11, `yggdrasil` is not a root: a run on it starts from a fresh clone of `ouroboric` with
+  `products/yggdrasil` at `main`. That design is corrected before its plan is written.
