@@ -45,7 +45,8 @@ To add the favicon to a page:
 ## Rules
 
 1. **Use the files as they are.** Don't recolour, rotate, stretch, outline or add effects. Don't
-   rebuild the wordmark from the font; use the outlined files.
+   rebuild the wordmark from the font; use the outlined files. The one exception is a state dot in
+   the favicon (rule 7).
 2. **Match the background.** Use the light files on light backgrounds and the `-dark` files on dark
    ones. On a photo or a busy background, put the logo on a solid `bg` panel from the tokens.
 3. **The tail stays orange.** It is the one accent in the logo, like the accent in the palette.
@@ -55,6 +56,13 @@ To add the favicon to a page:
 6. **The favicon is a simplified icon** for 48 px and below. It keeps the logo's head, eye and gated
    tail in the same places, with three scales and wide gaps so it reads at 16 px. Don't use it as the
    logo at larger sizes.
+7. **A state dot in the favicon is the one exception to rule 1.** Decided 2026-12-12 (founder). A page
+   may show a state in its browser tab with a filled dot in the centre of the favicon's ring, in a
+   colour from the tokens. The dot is about 10 of the favicon's 32 units across, with a clear gap to
+   the snake, so the ring keeps its whole shape. It is added in new files beside the favicon
+   (`favicon-<state>.svg`). `favicon.svg` and the other logo files stay as they are. Don't recolour
+   the snake, animate the favicon or put a dot on the icon or the full logo. The first user is the
+   graph editor (Hlidskjalf), which shows the state of a run this way (Odin's `DESIGN.md`, "The tab").
 
 ## How it was made
 
