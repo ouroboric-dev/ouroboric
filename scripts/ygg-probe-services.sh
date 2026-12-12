@@ -40,7 +40,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" build=0 any_ygg=0 seconds=0
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0 seconds=0
 usage() { echo "usage: ygg-probe-services.sh [--build] [--folder DIR] [--yggdrasil DIR] [--resolve-seconds N] [--any-ygg]" >&2; exit 2; }
 fail() { echo "probe-services: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do

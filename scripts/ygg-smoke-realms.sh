@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
     *) echo "usage: ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--design DIR] [--tag TAG]" >&2; exit 2 ;;
   esac
 done
-odin="${YGG_ODIN:-$(ygg_leaf "$HERE/../../yggdrasil" odin)}"
+odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
 [ -n "$graph" ] || graph="$odin/testdata/smoke-realms/smoke-lead"
 want="${YGG_CLI_VERSION:-0.89.0}" bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"

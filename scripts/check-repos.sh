@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check that ouroboric-dev repos have the required setup. See docs/4-ways-of-working/docs-standard.md.
+# Check that ouroboric-dev repos have the required setup. See standards/docs.md.
 #   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.

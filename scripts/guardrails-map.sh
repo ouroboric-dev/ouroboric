@@ -15,7 +15,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-ygg_dir="$HERE/../../yggdrasil"
+ygg_dir="$(ygg_default_umbrella "$HERE")"
 usage() { echo "usage: guardrails-map.sh [--yggdrasil DIR] REPO_DIR..." >&2; exit 2; }
 fail() { echo "guardrails-map: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
