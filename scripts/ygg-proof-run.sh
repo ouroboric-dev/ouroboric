@@ -104,6 +104,8 @@ shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 usage() {
   echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
   echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
@@ -383,7 +385,8 @@ else
   if [ "$baseline" = "$cont" ]; then fail "--baseline $baseline is the run being continued; a run is not its own baseline"; fi
 fi
 # The stale-binary guard, before anything is made or run: the ygg from PATH, or YGG_CMD (checked when it is one file).
-guard_odin="$(cd -P -- "$ygg_dir/odin" 2>/dev/null && pwd -P || echo "$ygg_dir/odin")"
+odin_dir="$(ygg_leaf "$ygg_dir" odin)"
+guard_odin="$(cd -P -- "$odin_dir" 2>/dev/null && pwd -P || echo "$odin_dir")"
 ygg_guard proof-run "$guard_odin" "$any_ygg" "$dry" "${YGG_CMD:-}" || exit 2
 # The baseline, found before anything is made or started: a bad one costs nothing. A baseline the proof run recorded
 # that is gone now only drops the comparison, so that the run can still be continued.
@@ -431,7 +434,7 @@ if [ -z "$cont" ]; then
   fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
   fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
   fill ENGINE "$engine"; fill FOLDER "$dir_abs"; fill BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
-  fill REALMS "$ygg_dir"; fill GRAPHS "$ygg_dir/voluspa"
+  fill REALMS "$(dirname "$(ygg_leaf "$ygg_dir" midgard-react)")"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
   fill TASKS "$tasks"; fill SUITES "$suites"
   # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.
   if [ "$escalation_stop" -eq 1 ]; then text+=$'\n'"gates: { escalation: stop }"; fi

@@ -25,6 +25,7 @@ unset YGG_ENGINE_CHECK
 # The script under test sits next to a stand-in ygg-engine.sh, as in the tree.
 mkdir -p "$T/tree/scripts" "$T/tree/yggdrasil"
 cp "$S/ygg-smoke-runtime.sh" "$T/tree/scripts/"
+mkdir -p "$T/tree/scripts/lib"; cp "$S/lib/ygg-leaf.sh" "$T/tree/scripts/lib/"
 cat >"$T/tree/scripts/ygg-engine.sh" <<'EOF2'
 #!/usr/bin/env bash
 echo "engine $*" >>"$FAKE_CALLS"

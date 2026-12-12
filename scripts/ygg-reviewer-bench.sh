@@ -54,13 +54,15 @@
 # Exit 0, or 2 for a refusal.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 usage() {
   echo "usage: ygg-reviewer-bench.sh --model MODEL --leaf DIR --sessions N [--fault REGEX] [--effort low|medium|high|off] [--out OUT] [--odin DIR] [--tasks DIR] [--gleipnir DIR] [--opencode BIN] [--any-opencode] [--dry-run]" >&2
   exit 2
 }
 fail() { echo "reviewer-bench: $*" >&2; exit 2; }
 model="" leaf="" sessions="" fault="" effort=high effort_given=0 out="" dry=0 bin="" any=0 url="" context="" output=""
-odin="$HERE/../../yggdrasil/odin" tasks="$HERE/../../mimir" gleipnir="$HERE/../../yggdrasil/gleipnir"
+odin="$(ygg_leaf "$HERE/../../yggdrasil" odin)" tasks="$HERE/../../mimir" gleipnir="$(ygg_leaf "$HERE/../../yggdrasil" gleipnir)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;

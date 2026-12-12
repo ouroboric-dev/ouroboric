@@ -23,6 +23,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 ygg_dir="$HERE/../../yggdrasil" out="" allow_behind=0 force=0 beside=0
 usage() { echo "usage: ygg-build.sh [--yggdrasil DIR] [--out FILE [--beside-path]] [--allow-behind] [--force]" >&2; exit 2; }
 fail() { echo "ygg-build: $*" >&2; exit 2; }
@@ -41,7 +43,9 @@ for tool in git go sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "$to
 [ -d "$ygg_dir" ] || fail "no umbrella folder at $ygg_dir (--yggdrasil)"
 ygg_dir="$(cd "$ygg_dir" && pwd)"
 [ -f "$ygg_dir/go.work" ] || fail "$ygg_dir/go.work is missing"
-[ -d "$ygg_dir/odin" ] || fail "$ygg_dir/odin is missing"
+odin_dir="$(ygg_leaf "$ygg_dir" odin)"
+odin_rel="./${odin_dir#"$ygg_dir"/}" # odin's path in go.work
+[ -d "$odin_dir" ] || fail "$odin_dir is missing"
 
 # The modules: the paths of go.work's `use` lines, both `use ./x` and the block form.
 mapfile -t modules < <(awk '
@@ -51,7 +55,7 @@ mapfile -t modules < <(awk '
   /^use[[:space:]]+[^(]/ { sub(/^use[[:space:]]+/, ""); sub(/\/\/.*/, ""); gsub(/[[:space:]]/, ""); print }
 ' "$ygg_dir/go.work")
 [ "${#modules[@]}" -gt 0 ] || fail "$ygg_dir/go.work uses no module"
-printf '%s\n' "${modules[@]}" | grep -q -x -F ./odin || fail "$ygg_dir/go.work does not use ./odin"
+printf '%s\n' "${modules[@]}" | grep -q -x -F "$odin_rel" || fail "$ygg_dir/go.work does not use $odin_rel"
 
 # 1. The inputs. All problems are listed before the script stops.
 problems=0
@@ -103,7 +107,7 @@ mkdir -p "$(dirname "$out")"
 # 3. The build, to a temporary file in the same folder, so a running ygg is not overwritten in place.
 tmp="$out.new.$$" tmp_facts="$out.build.txt.new.$$"
 trap 'rm -f -- "$tmp" "$tmp_facts"' EXIT
-(cd "$ygg_dir/odin" && GOWORK="$ygg_dir/go.work" go build -o "$tmp" ./cmd/ygg) || fail "go build of ygg failed in $ygg_dir/odin; $out is as it was"
+(cd "$odin_dir" && GOWORK="$ygg_dir/go.work" go build -o "$tmp" ./cmd/ygg) || fail "go build of ygg failed in $odin_dir; $out is as it was"
 [ -f "$tmp" ] || fail "go build wrote no $tmp; $out is as it was"
 {
   echo "format: 1"

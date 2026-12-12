@@ -12,6 +12,8 @@
 # shellcheck disable=SC2015,SC2329  # `cond && ok || bad` reports only (ok and bad just print); checks run by name as check_$c
 set -uo pipefail
 ROOT="${CHECK_REPOS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"   # holds the side-by-side clones
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ygg-leaf.sh"
 ORG="ouroboric-dev"
 UMBRELLAS=" ouroboric yggdrasil asgard "
 FACTORIES=" yggdrasil asgard "   # the only repos with issues on
@@ -39,7 +41,7 @@ RECORDS=(
 )
 unset BOT_REPOS     # set only by bot_repos below, never from the environment
 gh_api() { env -u GITHUB_TOKEN gh api "$@"; }
-local_path() { if [[ "$LEAVES" == *" $1 "* ]]; then echo "$ROOT/yggdrasil/$1"; else echo "$ROOT/$1"; fi; }
+local_path() { if [[ "$LEAVES" == *" $1 "* ]]; then ygg_leaf "$ROOT/yggdrasil" "$1"; else echo "$ROOT/$1"; fi; }
 fail=0
 ok()  { echo "PASS $1 $2${3:+: $3}"; }
 bad() { echo "FAIL $1 $2: $3"; fail=1; }
