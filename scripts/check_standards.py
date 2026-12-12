@@ -182,7 +182,7 @@ def _compare(rel: str, key: str, below: object, above: object, who: dict, out: l
         out.append(f"{label}{below} differs from {above} ({who.get(key, '?')})")
 
 
-def _merge(key: str, below: object, above: object, level: str, who: dict) -> object:
+def _merge(rel: str, key: str, below: object, above: object, level: str, who: dict) -> object:
     """The merge of a lower value into the one above it; the types already agree (or `above` is None)."""
     if above is None:
         _own(key, below, level, who)
@@ -191,7 +191,7 @@ def _merge(key: str, below: object, above: object, level: str, who: dict) -> obj
         merged = dict(above)
         for k, v in below.items():
             sub = f"{key}.{k}" if key else str(k)
-            merged[k] = _merge(sub, v, above.get(k), level, who) if k in above else _own(sub, v, level, who)
+            merged[k] = _merge(rel, sub, v, above.get(k), level, who) if k in above else _own(sub, v, level, who)
         return merged
     if isinstance(above, list) and isinstance(below, list):
         merged_list = list(above)
@@ -200,7 +200,12 @@ def _merge(key: str, below: object, above: object, level: str, who: dict) -> obj
                 merged_list.append(entry)
                 who.setdefault((key, str(entry)), level)
         return merged_list
-    return above  # a scalar is equal (or already reported)
+    direction = STRICTER.get((rel, key))
+    if direction and _is_number(above) and _is_number(below) and (below > above) == (direction == "higher") \
+            and below != above:
+        who[key] = level  # the stricter number is the merged one, and this level set it
+        return below
+    return above  # any other scalar is equal (or already reported)
 
 
 def _own(key: str, value: object, level: str, who: dict) -> object:
@@ -240,7 +245,7 @@ def check_data(chain: list[Level]) -> list[Problem]:
                 found: list[str] = []
                 _compare(rel, "", data, merged[rel], owners, found)
                 problems += [Problem(where, f"{rel}: {m}") for m in found]
-                merged[rel] = _merge("", data, merged[rel], level.name, owners)
+                merged[rel] = _merge(rel, "", data, merged[rel], level.name, owners)
             else:
                 merged[rel] = _own("", data, level.name, owners)
     return problems

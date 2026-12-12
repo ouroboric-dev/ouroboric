@@ -126,6 +126,10 @@ c_real_tree() {
 drun() { data "$T/$1/top/standards" "$T/$1/low/standards"; }
 dhas() { drun "$1" | grep -qF -- "$2"; }
 dclean() { local o; o="$(drun "$1")" || return 1; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
+# d3has <case> <text>, d3clean <case>: as dhas and dclean, on three levels (top, mid, low)
+d3run() { data "$T/$1/top/standards" "$T/$1/mid/standards" "$T/$1/low/standards"; }
+d3has() { d3run "$1" | grep -qF -- "$2"; }
+d3clean() { local o; o="$(d3run "$1")" || return 1; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
 BASE='guarded: [.github/workflows/**, guardrails.yaml, standards/**]\n'
 c_data_ok() {
   mkdir -p "$T/dok/top/standards/hvergelmir" "$T/dok/low/standards/hvergelmir"
@@ -185,6 +189,29 @@ c_data_scalar() {
   dhas sc 'x.yaml: mode: loose differs from strict (top)' && dhas sc 'x.yaml: list: is a scalar, not a list like the one in top'
 }
 
+c_data_three_number() {
+  mk n3 top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk n3 mid hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 21}\n"
+  mk n3 low hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 15}\n"
+  d3has n3 'images.min_age_days: 15 loosens 21 (mid)'
+}
+c_data_three_omit() {
+  mk om top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk om mid hvergelmir/baseline.yaml "${BASE}"
+  mk om low hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  d3clean om || return 1
+  mk om2 top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk om2 mid hvergelmir/baseline.yaml "${BASE}"
+  mk om2 low hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 7}\n"
+  d3has om2 'images.min_age_days: 7 loosens 14 (top)'
+}
+c_data_three_list() {
+  mk l3 top x.yaml 'g: [a]\n'
+  mk l3 mid x.yaml 'g: [a, b]\n'
+  mk l3 low x.yaml 'g: [a]\n'
+  d3has l3 'g: drops b from mid'
+}
+
 check "rules ok" c_rules_ok
 check "headings in fences are not rules" c_fence
 check "bad headings" c_bad_heading
@@ -205,4 +232,7 @@ check "data: absent keys, files and folders" c_data_absent
 check "data: exceptions never merge" c_data_exceptions
 check "data: a file that does not parse" c_data_bad_yaml
 check "data: scalars and types" c_data_scalar
+check "data: a number tightened in the middle" c_data_three_number
+check "data: a middle level omits a key" c_data_three_omit
+check "data: a list grown in the middle" c_data_three_list
 exit "$fail"
