@@ -220,25 +220,28 @@ cwd_holders() { # the processes whose cwd is in a folder that moves, one per lin
 }
 # recipe NAME: the commands that bring NAME's leaf back to its old path with links for it there: the leaf's .git file,
 # core.worktree and the admin entries of its nested worktrees. When the leaf is at its new path, a mv first, and an
-# rmdir of each folder above the new path that is then empty. One command per line, indented with four spaces, so
-# that they paste as they are. With AT=new the leaf is taken to be at its new path even though something is at the
-# old one (the operator moves that aside first).
+# rmdir of each folder above the new path that is then empty. With AT=new the leaf is taken to be at its new path
+# even though something is at the old one (the operator moves that aside first). The commands are one block,
+# `( set -e` ... `)`, indented with four spaces: pasted into bash or zsh, the block stops at its first failure (a
+# failed mv -T leaves the files after it alone), and the next block still runs.
 recipe() { # NAME [AT]
   local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md a g p
   md="$(moddir_of "$name")"
+  echo "    ( set -e"
   if [ "${2:-}" = new ] || { [ ! -e "$o" ] && [ -d "$n" ]; }; then printf '    mv -T -- %q %q\n' "$n" "$o"; fi
-  printf '    echo %q > %q\n' "gitdir: $(relpath "$o" "$md")" "$o/.git"
+  printf "    printf '%%s\\\\n' %q > %q\\n" "gitdir: $(relpath "$o" "$md")" "$o/.git"
   printf '    git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
   for a in "$md"/worktrees/*/; do
     a="${a%/}"
     g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
-    if under "$g" "$n"; then printf '    echo %q > %q\n' "$o${g#"$n"}" "$a/gitdir"; fi
+    if under "$g" "$n"; then printf "    printf '%%s\\\\n' %q > %q\\n" "$o${g#"$n"}" "$a/gitdir"; fi
   done
   p="$(dirname -- "$n")"
   while [ "$p" != "$U" ] && [ -d "$p" ]; do
     printf '    rmdir --ignore-fail-on-non-empty -- %q\n' "$p"
     p="$(dirname -- "$p")"
   done
+  echo "    )"
 }
 # links_at_old NAME: the leaf at its old path has links for it there, and no nested admin entry names the new path.
 links_at_old() {
@@ -323,6 +326,8 @@ if [ "${#moves[@]}" -gt 0 ]; then
   done
   declare -A seen=() names=()
   problems=""
+  stale_dir="${roots[0]}/regroup-stale-$(date +%Y%m%d-%H%M%S)" # the umbrella's git dir, outside every worktrees/
+  stale_label() { if [ "$1" = "${roots[0]}" ]; then echo umbrella; else echo "${1##*/}"; fi; } # ROOT
   : >"$W/entries"
   for root in "${roots[@]}"; do
     while IFS=$'\t' read -r a wp state; do
@@ -339,7 +344,8 @@ if [ "${#moves[@]}" -gt 0 ]; then
       link="$(gitlink_of "$wp" || true)"
       if [ "$link" = "$a" ]; then :
       elif [ -n "$link" ] && [ "${names[$link]:-}" = "$wp" ]; then
-        problems+="$wp is a worktree of the entry $link; the stale entry is $a, which names the same path. git worktree prune keeps it, because the path exists. Remove that folder by hand:"$'\n'"$(printf '    rm -r -- %q' "$a")"$'\n'
+        bk="$stale_dir/$(stale_label "$root")-${a##*/}"
+        problems+="$wp is a worktree of the entry $link; the stale entry is $a, which names the same path. git worktree prune keeps it, because the path exists. These commands move it, whole, out of the worktrees folder into a backup (if a worktree you moved still points at this entry, run git worktree repair <its new path> instead):"$'\n'"$(printf '    ( set -e\n    mkdir -p -- %q\n    mv -- %q %q\n    )' "$stale_dir" "$a" "$bk")"$'\n'
       else
         problems+="$wp/.git points at ${link:-no git dir}, not back at its entry $a; check both by hand"$'\n'
       fi

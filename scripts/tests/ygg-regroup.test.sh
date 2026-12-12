@@ -38,6 +38,17 @@ mkdir -p "$T/tmp" && export TMPDIR="$T/tmp" # the script's own temp folder, whic
 commands() { # the commands the script printed, which are indented with four spaces and nothing else
   grep -E '^    [^ |]' "$T/out" | sed 's/^    //'
 }
+# paste_in SHELL FILE: FILE run as an operator pastes it: by bash, or by zsh -f (bash when zsh is not installed), with
+# no -e of the test's own: each printed recipe stops at its first failure by itself.
+ZSH="$(command -v zsh || true)"
+if [ -n "$ZSH" ]; then echo "ok   zsh is installed ($ZSH): the zsh cases run in zsh -f"
+else echo "ok   zsh is not installed: the zsh cases run in bash"; fi
+paste_in() {
+  case "$1" in
+    bash) bash "$2" ;;
+    zsh) if [ -n "$ZSH" ]; then "$ZSH" -f "$2"; else bash "$2"; fi ;;
+  esac
+}
 admin_of() { # WORKTREE: the admin dir its git dir resolves to
   git -C "$1" rev-parse --absolute-git-dir 2>/dev/null
 }
@@ -326,9 +337,15 @@ check "  nothing changed" unchanged
 check "  the live worktree still belongs to odin" same "$(admin_of "$R/outside/shared")" "$RL/.git/modules/odin/worktrees/shared"
 check "  the reason names the stale entry" has "the stale entry is $RL/.git/modules/voluspa/worktrees/shared"
 check "  and does not send the operator to git worktree prune" hasnt "git worktree prune removes"
+check "  and says when to run git worktree repair instead" has "run git worktree repair <its new path> instead"
 commands >"$T/fix.sh"
-check "  the printed fix removes exactly the stale entry" same "$(cat "$T/fix.sh")" "rm -r -- $RL/.git/modules/voluspa/worktrees/shared"
-bash -e "$T/fix.sh"
+check "  the printed fix deletes nothing" hasnt "rm -r"
+check "  the printed fix moves exactly the stale entry to a backup outside the worktrees folder" \
+  grep -q -E "^mv -- $RL/.git/modules/voluspa/worktrees/shared $RL/.git/regroup-stale-[0-9-]+/voluspa-shared\$" "$T/fix.sh"
+check "  the printed fix is one block that stops at a failure" same "$(head -n 1 "$T/fix.sh") $(tail -n 1 "$T/fix.sh")" "( set -e )"
+paste_in bash "$T/fix.sh"
+check "  after it, the entry is gone from voluspa's worktrees" gone "$RL/.git/modules/voluspa/worktrees/shared"
+check "  and kept, whole, in the backup" test -f "$(echo "$RL"/.git/regroup-stale-*/voluspa-shared)/HEAD"
 run "$REGROUP" --dry-run "$RL"
 check "  after the printed fix, the preflight passes" rc_is 0
 check "  and odin's live worktree is untouched" same "$(admin_of "$R/outside/shared")" "$RL/.git/modules/odin/worktrees/shared"
@@ -407,7 +424,7 @@ check "  and says midgard-react's links name another path" has "midgard-react: m
 check "  and says odin is at its new path" has "engine/odin already holds the leaf"
 commands >"$T/recipe.sh"
 check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
-check "  the printed commands fix all three" bash -e "$T/recipe.sh"
+check "  the printed commands, pasted into zsh -f, fix all three" paste_in zsh "$T/recipe.sh"
 snap "$BL" >"$T/bsnap.2"
 check "  after them, everything is as before" same "$(cat "$T/bsnap.0")" "$(cat "$T/bsnap.2")"
 
@@ -474,7 +491,7 @@ check "  HEAD is unchanged" same "$(git -C "$KL" rev-parse HEAD)" "$(head -n 1 "
 mv "$KL/midgard-react" "$K/midgard-react-junk"
 commands >"$T/recipe.sh"
 check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
-check "  the printed commands move it back" bash -e "$T/recipe.sh"
+check "  the printed commands, pasted into bash, move it back" paste_in bash "$T/recipe.sh"
 check "  after them, everything is as before" back_as_before
 
 # SIGKILL: no rollback can run; a rerun refuses and prints the commands that move the leaf back.
@@ -488,7 +505,22 @@ for p in engine/odin libraries/voluspa realms/midgard-react; do
 done
 commands >"$T/recipe.sh"
 check "  the printed commands paste as they are (no prompt prefix)" hasnt '     $ '
-check "  the printed commands move it back" bash -e "$T/recipe.sh"
+check "  each leaf's commands are one block that stops at a failure" same "$(grep -c -x '( set -e' "$T/recipe.sh") $(grep -c -x ')' "$T/recipe.sh")" "3 3"
+# A folder in the way at odin's old path: its mv -T fails, and nothing after it in odin's block may run.
+mkdir -p "$KL/odin" && printf 'x\n' >"$KL/odin/in-the-way"
+for sh in bash zsh; do
+  paste_in "$sh" "$T/recipe.sh" >/dev/null 2>&1
+  check "  pasted into $sh with a folder in odin's way: no .git file is written into that folder" gone "$KL/odin/.git"
+  check "  and odin's core.worktree still names its new path" \
+    same "$(git config -f "$KL/.git/modules/odin/config" core.worktree)" "../../../engine/odin"
+  check "  and odin still resolves at its new path" toplevel_is "$KL/engine/odin"
+done
+mv "$KL/odin" "$K/odin-in-the-way"
+check "  the other leaves' blocks ran: voluspa is back" toplevel_is "$KL/voluspa"
+run "$REGROUP" "$KL"
+check "  a rerun names odin alone" has "engine/odin already holds the leaf"
+commands >"$T/recipe.sh"
+check "  the printed commands, pasted into zsh -f, move it back" paste_in zsh "$T/recipe.sh"
 check "  after them, everything is as before" back_as_before
 run "$REGROUP" "$KL"
 check "  then a run regroups the umbrella (exit 0)" rc_is 0
