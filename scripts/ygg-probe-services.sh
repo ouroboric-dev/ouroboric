@@ -38,6 +38,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" build=0 any_ygg=0 seconds=0
 usage() { echo "usage: ygg-probe-services.sh [--build] [--folder DIR] [--yggdrasil DIR] [--resolve-seconds N] [--any-ygg]" >&2; exit 2; }
 fail() { echo "probe-services: $*" >&2; exit 2; }
@@ -66,14 +68,17 @@ engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "
 case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
 for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
-for f in odin helheim-go/pack.yaml niflheim-local/pack.yaml gleipnir/scripted/scripted.go; do
-  [ -e "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+odin="$(ygg_leaf "$umbrella" odin)" go_realm="$(ygg_leaf "$umbrella" helheim-go)"
+local_realm="$(ygg_leaf "$umbrella" niflheim-local)" gleipnir="$(ygg_leaf "$umbrella" gleipnir)"
+realms_dir="$(dirname "$go_realm")" # the folder of the realms: the umbrella, or its realms/
+for f in "$odin" "$go_realm/pack.yaml" "$local_realm/pack.yaml" "$gleipnir/scripted/scripted.go"; do
+  [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
 done
 for need in postgres s3; do
-  grep -q -E "^needs:.*\b$need\b" "$umbrella/helheim-go/pack.yaml" || fail "$umbrella/helheim-go/pack.yaml does not need $need: this probe asks the services of a Go leaf"
-  grep -q -E "^  $need:" "$umbrella/niflheim-local/pack.yaml" || fail "$umbrella/niflheim-local/pack.yaml provides no $need"
+  grep -q -E "^needs:.*\b$need\b" "$go_realm/pack.yaml" || fail "$go_realm/pack.yaml does not need $need: this probe asks the services of a Go leaf"
+  grep -q -E "^  $need:" "$local_realm/pack.yaml" || fail "$local_realm/pack.yaml provides no $need"
 done
-ygg_guard probe-services "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg_guard probe-services "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 data="$(cd "$HERE/testdata/probe-services" && pwd)"
 
@@ -107,7 +112,7 @@ sandbox:
   mounts:
     - { host: $dir, engine: $bind }
 realms:
-  dir: $umbrella
+  dir: $realms_dir
 EOF
 
 results=() bad=0

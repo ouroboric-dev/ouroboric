@@ -32,6 +32,8 @@
 # Exit 0 only when every check passes.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" image="localhost/client-gallery-lite:latest" ygg="$HERE/../../yggdrasil" api_image="" web_image=""
 usage() { echo "usage: ygg-smoke-runtime.sh [--image REF] [--folder DIR] [--yggdrasil DIR] [--api-image REF] [--web-image REF]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -47,7 +49,8 @@ done
 fail() { echo "smoke-runtime: $*" >&2; exit 2; }
 
 ygg="$(cd "$ygg" 2>/dev/null && pwd)" || fail "no yggdrasil folder at $ygg (--yggdrasil)"
-api_src="$ygg/helheim-go/templates/api" web_src="$ygg/midgard-react/templates/web" start_src="$ygg/niflheim-local/templates/product/start.sh"
+api_src="$(ygg_leaf "$ygg" helheim-go)/templates/api" web_src="$(ygg_leaf "$ygg" midgard-react)/templates/web"
+start_src="$(ygg_leaf "$ygg" niflheim-local)/templates/product/start.sh"
 for f in "$api_src/release.sh" "$web_src/release.sh" "$start_src"; do
   [ -f "$f" ] || fail "$f is missing; --yggdrasil must hold helheim-go, midgard-react and niflheim-local (the realms at the merged main)"
 done

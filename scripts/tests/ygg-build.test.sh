@@ -253,6 +253,25 @@ PATH="$GB:$BASEPATH" guard "$U/odin" 0 0 "$T/second/note" >"$T/out"
 check "CMD: a file that is not executable is used unchecked" bash -c "grep -q -F 'is not one executable file' '$T/out' && grep -q PASS '$T/out'"
 rm -rf "$T/second"
 
+# --- an umbrella whose leaves are in group folders (.gitmodules paths, names unchanged): odin is engine/odin
+GU="$T/grouped"; mkdir -p "$GU"
+printf 'go 1.26\n\nuse (\n\t./engine/odin\n)\n' >"$GU/go.work"
+printf '[submodule "odin"]\n\tpath = engine/odin\n\turl = x\n' >"$GU/.gitmodules"
+mkdir -p "$GU/engine/odin"; git -C "$GU/engine/odin" init -q -b main
+printf 'x\n' >"$GU/engine/odin/f.txt"; git -C "$GU/engine/odin" add f.txt; "${G[@]}" -C "$GU/engine/odin" commit -q -m first
+git -C "$GU/engine/odin" update-ref refs/remotes/origin/main HEAD
+fresh
+PATH="$T/pathbin:$GB:$BASEPATH" run "$S/ygg-build.sh" --yggdrasil "$GU"
+check "grouped: an umbrella with odin in engine/odin builds, exit 0" test "$rc" -eq 0
+check "grouped: it builds ./cmd/ygg in engine/odin" grep -q -F "./cmd/ygg in $GU/engine/odin GOWORK=$GU/go.work" "$FAKE_LOG"
+printf 'go 1.26\n\nuse (\n\t./odin\n)\n' >"$GU/go.work"
+fresh
+PATH="$T/pathbin:$GB:$BASEPATH" run "$S/ygg-build.sh" --yggdrasil "$GU"
+check "grouped: a go.work that names ./odin, not ./engine/odin, is refused" bash -c "[ $rc -eq 2 ] && grep -q -F 'go.work does not use ./engine/odin' '$T/out'"
+stale "$T/none" "$GU/engine/odin" >"$T/out"
+check "grouped: the stale message's command names the umbrella" has "--yggdrasil $GU"
+check "grouped: and not the group folder" hasnt "--yggdrasil $GU/engine"
+
 hermetic_done
 echo; [ "$fail" -eq 0 ] && echo "ygg-build.test.sh: all ok" || echo "ygg-build.test.sh: FAILURES"
 exit "$fail"

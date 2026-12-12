@@ -34,6 +34,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-captures.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-captures: $*" >&2; exit 2; }
@@ -59,14 +61,17 @@ engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "
 case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
 for tool in jq python3 git sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
-for f in odin voluspa/software/pack.yaml midgard-react/pack.yaml gleipnir/scripted/scripted.go; do
-  [ -e "$umbrella/$f" ] || fail "$umbrella/$f is missing (--yggdrasil)"
+odin="$(ygg_leaf "$umbrella" odin)" voluspa="$(ygg_leaf "$umbrella" voluspa)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
+realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
+gleipnir="$(ygg_leaf "$umbrella" gleipnir)"
+for f in "$odin" "$voluspa/software/pack.yaml" "$midgard/pack.yaml" "$gleipnir/scripted/scripted.go"; do
+  [ -e "$f" ] || fail "$f is missing (--yggdrasil)"
 done
-grep -q '^  captures:' "$umbrella/midgard-react/pack.yaml" || fail "$umbrella/midgard-react/pack.yaml has no leaf.captures: this midgard-react has no capture rung"
-grep -q 'ReadsImages' "$umbrella/gleipnir/scripted/scripted.go" || fail "the scripted adapter in $umbrella/gleipnir/scripted/scripted.go has no ReadsImages (gungnir.ImageReader): Odin refuses a review that is given pictures to an adapter that cannot say it reads them"
-[ -n "$design" ] || design="$umbrella/midgard-react/testdata/design-input"
+grep -q '^  captures:' "$midgard/pack.yaml" || fail "$midgard/pack.yaml has no leaf.captures: this midgard-react has no capture rung"
+grep -q 'ReadsImages' "$gleipnir/scripted/scripted.go" || fail "the scripted adapter in $gleipnir/scripted/scripted.go has no ReadsImages (gungnir.ImageReader): Odin refuses a review that is given pictures to an adapter that cannot say it reads them"
+[ -n "$design" ] || design="$midgard/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
-ygg_guard smoke-captures "$umbrella/odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
+ygg_guard smoke-captures "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 data="$HERE/testdata/smoke-captures"
 
@@ -102,9 +107,9 @@ sandbox:
   mounts:
     - { host: $dir, engine: $bind }
 realms:
-  dir: $umbrella
+  dir: $realms_dir
 graphs:
-  dir: $umbrella/voluspa
+  dir: $voluspa
 EOF
 
 results=() bad=0

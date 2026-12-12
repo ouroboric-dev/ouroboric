@@ -230,6 +230,15 @@ check "the config has the tasks folder" grep -q -x "  tasks_dir: $TK" "$FY"
 check "the config has the suites folder" grep -q -x "  suite_dir: $SU" "$FY"
 check "the config has the realms and graphs" grep -q "dir: $YG/voluspa" "$FY"
 check "the config has the engine" grep -q 'engine: unix:///run/user/1000/podman/podman.sock' "$FY"
+# A grouped umbrella: the config's realms folder is <umbrella>/realms, its graphs folder is in libraries/.
+# shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
+. "$HERE/grouped-umbrella.sh"
+group_umbrella "$YG" "$T/ygg-grouped"
+run "$SCRIPT" "${GBASE[@]}" --yggdrasil "$T/ygg-grouped" --any-ygg --name grouped --dry-run
+PG="$(find "$D" -maxdepth 1 -name 'proof-grouped-*' | head -n 1)"
+check "grouped umbrella: the config's realms folder is <umbrella>/realms" bash -c 'grep -A1 "^realms:" "$1" | grep -q -x -F "  dir: $2/realms"' _ "$PG/factory.yaml" "$T/ygg-grouped"
+check "grouped umbrella: the graphs folder is in libraries/" grep -q -F "dir: $T/ygg-grouped/libraries/voluspa" "$PG/factory.yaml"
+rm -rf "$PG"
 check "no place is left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$FY"
 check "proof.meta is private (600)" bash -c '[ "$(stat -c %a "$1")" = 600 ]' _ "$P/proof.meta"
 check "no credential value is in the config" bash -c '! grep -r -q "VALUE" "$1"' _ "$P"

@@ -38,8 +38,10 @@
 # comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
+. "$HERE/lib/ygg-leaf.sh"
 dir="$HOME/ygg-it" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference="" suiteengine=""
-odin="${YGG_ODIN:-$HERE/../../yggdrasil/odin}"
+odin="${YGG_ODIN:-$(ygg_leaf "$HERE/../../yggdrasil" odin)}"
 usage() { echo "usage: ygg-smoke-grade.sh [--folder DIR] [--tasks DIR] [--odin DIR] [--build] [--limits] [--clip] [--task ID --suite-dir DIR --reference DIR [--suite-engine DIR]]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
