@@ -328,7 +328,7 @@ publish() {
   g clone -q --bare "$T/src/$1" "$T/gh/org/$1" && g -C "$T/gh/org/$1" config uploadpack.allowAnySHA1InWant true
 }
 tree_fixture() {
-  for r in root mid leaf loose; do g init -q "$T/src/$r" || return 1; done
+  for r in root mid leaf loose extra; do g init -q "$T/src/$r" || return 1; done
   src root umbrella.yaml 'root: true\nowner: org\nvisibility: public\nchildren:\n  products/mid: {kind: umbrella, owner: org, visibility: public}\n'
   src root .gitmodules '[submodule "mid"]\n\tpath = products/mid\n\turl = https://github.com/org/mid.git\n'
   agents '[Root](standards/README.md)' >"$T/src/root/AGENTS.md"
@@ -336,23 +336,31 @@ tree_fixture() {
   src root standards/x.yaml 'g: [a]\n'
   commit root one || return 1
   src leaf standards/README.md '# Leaf\n'
+  commit leaf 'no AGENTS.md' && LEAF_NONE="$(g -C "$T/src/leaf" rev-parse HEAD)" || return 1
   agents "$ROOTL" >"$T/src/leaf/AGENTS.md"
   commit leaf 'a dropped level' && LEAF_BAD="$(g -C "$T/src/leaf" rev-parse HEAD)" || return 1
   agents "$ROOTL" "$MIDL" >"$T/src/leaf/AGENTS.md"
   commit leaf 'the chain' && LEAF_OK="$(g -C "$T/src/leaf" rev-parse HEAD)" || return 1
   src mid umbrella.yaml 'owner: org\nvisibility: public\nchildren:\n  engine/leaf: {kind: leaf, owner: org, visibility: public}\n  engine/priv: {kind: leaf, owner: org, visibility: private}\n'
-  src mid .gitmodules '[submodule "leaf"]\n\tpath = engine/leaf\n\turl = git@github.com:org/leaf.git\n[submodule "priv"]\n\tpath = engine/priv\n\turl = https://github.com/org/priv\n'
+  # realms/extra is a submodule that umbrella.yaml does not list: below mid, never children-checked (its pin has a
+  # dropped level). standards/mimir is a submodule of the standards, not a member of the tree.
+  agents "$ROOTL" >"$T/src/extra/AGENTS.md"
+  commit extra 'a dropped level' && EXTRA_BAD="$(g -C "$T/src/extra" rev-parse HEAD)" || return 1
+  agents "$ROOTL" "$MIDL" >"$T/src/extra/AGENTS.md"
+  commit extra 'the chain' || return 1
+  src mid .gitmodules '[submodule "leaf"]\n\tpath = engine/leaf\n\turl = git@github.com:org/leaf.git\n[submodule "priv"]\n\tpath = engine/priv\n\turl = https://github.com/org/priv\n[submodule "extra"]\n\tpath = realms/extra\n\turl = https://github.com/org/extra.git\n[submodule "mimir"]\n\tpath = standards/mimir\n\turl = https://github.com/org/mimir.git\n'
   agents "$ROOTL" '[Mid](standards/README.md)' >"$T/src/mid/AGENTS.md"
   src mid standards/README.md '# Mid\n\n## MD-AA-01 (MUST) y\nTightens: RT-AA-01\n'
   src mid standards/x.yaml 'g: [a, b]\n'
-  src mid standards/urd/exceptions.yaml '- id: EX-2026-005\n  rule: MD-AA-01\n  scope: ["*"]\n  what: w\n  why: y\n  approved_by: founder\n  date: 2026-12-11\n  expires: 2026-12-22\n'
+  src mid standards/urd/exceptions.yaml '- id: EX-2026-005\n  rule: MD-AA-01\n  scope: ["*"]\n  what: w\n  why: y\n  approved_by: founder\n  date: 2026-12-11\n  expires: 2026-12-22\n- id: EX-2026-006\n  rule: MD-AA-01\n  scope: [extra]\n  what: w\n  why: y\n  approved_by: founder\n  date: 2026-12-11\n  expires: 2026-12-22\n'
   g -C "$T/src/mid" add -A . || return 1
   g -C "$T/src/mid" update-index --add --cacheinfo "160000,$LEAF_OK,engine/leaf" || return 1
   g -C "$T/src/mid" update-index --add --cacheinfo "160000,$LEAF_OK,engine/priv" || return 1
+  g -C "$T/src/mid" update-index --add --cacheinfo "160000,$EXTRA_BAD,realms/extra" || return 1
   g -C "$T/src/mid" commit -qm one || return 1
   agents "$ROOTL" >"$T/src/loose/AGENTS.md"
   commit loose one || return 1
-  for r in root mid leaf loose; do publish "$r" || return 1; done
+  for r in root mid leaf loose extra; do publish "$r" || return 1; done
 }
 # work <repo> <dir>: a clone of org/<repo> in $T/w/<dir>, to check
 work() { g clone -q "file://$T/gh/org/$1" "$T/w/$2"; }
@@ -415,6 +423,45 @@ c_cli_bad_utf8() {
   work mid u8 && printf '# Bad \xff\n' >"$T/w/u8/standards/bad.md" || return 1
   want 1 'mid:standards/bad.md: cannot read' "$T/w/u8"
 }
+c_cli_unlisted() {
+  # a submodule that umbrella.yaml does not list is below its umbrella: its chain holds the umbrella
+  work extra extra && want 0 'check-standards: ok (0 warnings)' "$T/w/extra" || return 1
+  # and the umbrella's children check leaves it out
+  work mid unl && want 0 'check-standards: ok (1 warnings)' "$T/w/unl" || return 1
+  ! grep -qF 'realms/extra' <<<"$OUT"
+}
+c_cli_standards_submodule() {
+  mkdir -p "$T/w/mimir" && agents "$ROOTL" >"$T/w/mimir/AGENTS.md" || return 1
+  want 0 'check-standards: ok (0 warnings)' --repo org/mimir "$T/w/mimir"
+}
+c_cli_scope_unlisted() {
+  work mid scu && want 0 'ok' "$T/w/scu" || return 1
+  ! grep -qF 'scope extra' <<<"$OUT"
+}
+c_cli_bad_key() {
+  work mid key && printf 'owner: org\nchildren:\n  1: {kind: leaf}\n' >"$T/w/key/umbrella.yaml" || return 1
+  want 1 'org/mid: umbrella.yaml: children has a path that is not a string: 1' "$T/w/key"
+}
+c_cli_no_pin() {
+  work mid nopin && g -C "$T/w/nopin" rm -q --cached engine/leaf || return 1
+  want 1 'check-standards: engine/leaf: no pinned commit' "$T/w/nopin"
+}
+c_cli_no_agents() {
+  work mid noag && g -C "$T/w/noag" update-index --cacheinfo "160000,$LEAF_NONE,engine/leaf" || return 1
+  want 1 'AGENTS.md: missing' "$T/w/noag" || return 1
+  grep -qF "engine/leaf (org/leaf at ${LEAF_NONE:0:12}): AGENTS.md: missing" <<<"$OUT"
+}
+c_cli_git_env() {
+  # a pre-commit hook runs with git's variables set for the user's repo; the clones must never touch that repo
+  local v="$T/victim"
+  g init -q "$v" && printf 'u\n' >"$v/file" && g -C "$v" add file && g -C "$v" commit -qm u || return 1
+  cp "$v/.git/index" "$T/victim.index" && cp "$v/.git/config" "$T/victim.config" || return 1
+  work leaf genv || return 1
+  GIT_INDEX_FILE="$v/.git/index" want 0 'ok (0 warnings)' --repo org/leaf "$T/w/genv" || return 1
+  GIT_DIR="$v/.git" want 0 'ok (0 warnings)' --repo org/leaf "$T/w/genv" || return 1
+  cmp "$v/.git/index" "$T/victim.index" && cmp "$v/.git/config" "$T/victim.config" \
+    && [ ! -e "$v/.git/info/sparse-checkout" ]
+}
 c_cli_identity() {
   mkdir -p "$T/w/plain" && agents "$ROOTL" >"$T/w/plain/AGENTS.md" || return 1
   want 2 '--repo' "$T/w/plain" || return 1
@@ -473,6 +520,13 @@ if tree_fixture; then
   check "cli: an expired * exception, a repo below" c_cli_star_scope
   check "cli: a file that is not UTF-8" c_cli_bad_utf8
   check "cli: the repo's identity" c_cli_identity
+  check "cli: a submodule umbrella.yaml does not list" c_cli_unlisted
+  check "cli: a submodule of standards/ is not in the tree" c_cli_standards_submodule
+  check "cli: an exception's scope names an unlisted submodule" c_cli_scope_unlisted
+  check "cli: a child path that is not a string" c_cli_bad_key
+  check "cli: a child with no pin in the index" c_cli_no_pin
+  check "cli: a child with no AGENTS.md at its pin" c_cli_no_agents
+  check "cli: git's hook variables never reach the clones" c_cli_git_env
 else
   echo "FAIL the tree fixture"; fail=1
 fi

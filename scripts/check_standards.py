@@ -10,9 +10,10 @@
 # (STRICTER), and any other scalar is equal. urd/exceptions.yaml is never merged.
 # check_exceptions reads each level's urd/exceptions.yaml (OU-UR-01) and checks the records, and their expiry.
 # A folder of standards/ that holds a .git entry is a submodule, not a rule file (design §9.5).
-# The command (main) derives the repo's chain from the tree: umbrella.yaml from the root down, one kind: umbrella child
-# at a time, each child's repo from the umbrella's .gitmodules. It fails when the ## Standards list of AGENTS.md
-# differs, runs the three checks over that chain, and, in an umbrella, checks each child's chain at its pinned commit.
+# The command (main) derives the repo's chain from the tree: from the root down, every submodule of an umbrella's
+# .gitmodules is below it (except one under standards/), and a child that umbrella.yaml lists kind: umbrella is walked
+# into. It fails when the ## Standards list of AGENTS.md differs, runs the three checks over that chain, and, in an
+# umbrella, checks the chain of each child its umbrella.yaml lists, at its pinned commit.
 # Each level above is a shallow, sparse clone of its main (Tree); the repo being checked is read from DIR, its working
 # tree. Exit 0 no error (warnings allowed), 1 an error, 2 usage or a fetch failure.
 #   check-standards --root OWNER/NAME [--repo OWNER/NAME] [--github URL] [--today YYYY-MM-DD] [DIR]
@@ -430,8 +431,35 @@ def _bare(repo: str) -> str:
     return repo.split("/", 1)[1]
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+# The variables that tie git to one repo, as `git rev-parse --local-env-vars` prints them (git 2.56). A pre-commit hook
+# runs with some set (GIT_INDEX_FILE, GIT_DIR) for the user's repo: a clone that kept them would write there.
+LOCAL_ENV_VARS = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+                  "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+                  "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+                  "GIT_SHALLOW_FILE", "GIT_COMMON_DIR")
+_clean_env: dict[str, str] | None = None
+
+
+def _no_repo_env() -> dict[str, str]:
+    """os.environ without the variables of LOCAL_ENV_VARS, nor any more that this git lists."""
+    global _clean_env
+    if _clean_env is None:
+        env = {k: v for k, v in os.environ.items() if k not in LOCAL_ENV_VARS}
+        try:
+            r = subprocess.run(["git", "rev-parse", "--local-env-vars"], env=env, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=GIT_TIMEOUT)
+            listed = set(r.stdout.split()) if r.returncode == 0 else set()
+        except (OSError, subprocess.TimeoutExpired):
+            listed = set()
+        _clean_env = {k: v for k, v in env.items() if k not in listed}
+    return _clean_env
+
+
+def _git(*args: str, own_repo: bool = False) -> subprocess.CompletedProcess:
+    """Run git. Only a call on DIR itself (`own_repo`) keeps the variables of the caller's repo, so a hook reads the
+    index being committed; every other call (the clones, the files they hold) runs without them."""
+    env = dict(os.environ if own_repo else _no_repo_env(), GIT_TERMINAL_PROMPT="0")
     return subprocess.run(["git", *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
 
@@ -512,12 +540,16 @@ def _umbrella(folder: Path, repo: str) -> dict:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
-        raise ChainError(repo, f"umbrella.yaml: does not parse: {str(e).strip().splitlines()[0]}") from None
+        first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        raise ChainError(repo, f"umbrella.yaml: does not parse: {first}") from None
     if not isinstance(data, dict):
         raise ChainError(repo, "umbrella.yaml: is not a mapping")
     children = data.get("children") or {}
     if not isinstance(children, dict) or not all(isinstance(e, dict) for e in children.values()):
         raise ChainError(repo, "umbrella.yaml: children is not a mapping of path to entry")
+    for path in children:
+        if not isinstance(path, str):
+            raise ChainError(repo, f"umbrella.yaml: children has a path that is not a string: {path!r}")
     for path, entry in children.items():
         if entry.get("kind") not in ("umbrella", "leaf"):
             raise ChainError(repo, f"umbrella.yaml: {path}: kind is {entry.get('kind')!r}, not umbrella or leaf")
@@ -546,7 +578,14 @@ def _gitmodules(folder: Path, repo: str) -> dict[str, str]:
     return {m["path"]: m["url"] for m in by_name.values() if "path" in m and "url" in m}
 
 
+def _in_standards(path: str) -> bool:
+    """A submodule under standards/ belongs to the standards (design §9.5), not to the tree."""
+    return path == "standards" or path.startswith("standards/")
+
+
 def _walk(tree: Tree, root: str) -> _Walk:
+    """The tree from `root`. Every submodule in an umbrella's .gitmodules is below it, except one under standards/;
+    a child is an umbrella, and is walked into, only when its parent's umbrella.yaml lists it kind: umbrella."""
     if root in tree.walks:
         return tree.walks[root]
     folder = tree.fetch(root)
@@ -557,18 +596,20 @@ def _walk(tree: Tree, root: str) -> _Walk:
     queue = [(root, folder, data)]
     while queue:
         umbrella, folder, data = queue.pop(0)
-        urls = _gitmodules(folder, umbrella)
-        for path, entry in sorted(data["children"].items()):
-            url = urls.get(path)
-            if url is None:
+        urls = {p: u for p, u in _gitmodules(folder, umbrella).items() if not _in_standards(p)}
+        listed = data["children"]
+        for path in sorted(listed):
+            if path not in urls:
                 raise ChainError(umbrella, f"umbrella.yaml lists {path}, but .gitmodules has no url for it")
-            child = owner_name(url)
+        for path in sorted(urls):
+            child = owner_name(urls[path])
             if child is None:
-                raise ChainError(umbrella, f".gitmodules: the url of {path} is not a GitHub URL: {url}")
+                raise ChainError(umbrella, f".gitmodules: the url of {path} is not a GitHub URL: {urls[path]}")
             if child == root or child in walk.parent:
                 raise ChainError(umbrella, f"{path} ({child}) is listed twice; also by {walk.parent.get(child, root)}")
             walk.parent[child] = umbrella
-            if entry["kind"] != "umbrella":
+            entry = listed.get(path)
+            if entry is None or entry["kind"] != "umbrella":
                 continue
             walk.umbrellas.add(child)
             if entry.get("visibility") == "private" and child != tree.local_repo:
@@ -580,9 +621,9 @@ def _walk(tree: Tree, root: str) -> _Walk:
 
 
 def derive_chain(tree: Tree, root: str, repo: str) -> tuple[list[str], dict[str, set[str]]]:
-    """The chain of `repo` (owner/name), root first: the umbrellas from the root to the one that lists it, and the repo
-    itself when it is an umbrella; [root] for a repo that no umbrella lists. Also `below`: for each umbrella's bare
-    name, the bare names of every repo under it."""
+    """The chain of `repo` (owner/name), root first: the umbrellas from the root to the one whose .gitmodules holds
+    it, and the repo itself when it is an umbrella; [root] for a repo in no umbrella. Also `below`: for each umbrella's
+    bare name, the bare names of every submodule repo under it, at any depth."""
     walk = _walk(tree, root)
     chain = [repo] if repo in walk.umbrellas else []
     up = walk.parent.get(repo)
@@ -641,7 +682,7 @@ def _compare_chains(where: str, agents: Path, repo: str, expected: list[str]) ->
 def _pin(folder: Path, path: str) -> tuple[str | None, str]:
     """The commit a submodule path is pinned to in the index of `folder`, or None and why."""
     try:
-        r = _git("-C", str(folder), "ls-files", "-s", "--", path)
+        r = _git("-C", str(folder), "ls-files", "-s", "--", path, own_repo=True)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, f"git ls-files: {e}"
     if r.returncode != 0:
@@ -707,7 +748,7 @@ def _identity(given: str | None, folder: Path, base: str) -> tuple[str | None, s
             repo = _repo_arg(value, base)
             return (repo, "") if repo else (None, f"{what} {value} is not OWNER/NAME or a GitHub URL")
     try:
-        r = _git("-C", str(folder), "remote", "get-url", "origin")
+        r = _git("-C", str(folder), "remote", "get-url", "origin", own_repo=True)
     except (OSError, subprocess.TimeoutExpired):
         r = None
     repo = owner_name(r.stdout, base) if r is not None and r.returncode == 0 else None
