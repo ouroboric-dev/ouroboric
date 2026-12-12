@@ -30,6 +30,11 @@ has() { grep -q -F -- "$1" "$T/out"; }
 hasnt() { ! grep -q -F -- "$1" "$T/out"; }
 rc_is() { [ "$rc" = "$1" ]; }
 same() { [ "$1" = "$2" ]; }
+fails() { ! "$@"; }
+# block AFTER: the indented `( set -e` ... `)` block printed after the first output line holding AFTER, unindented.
+block() {
+  awk -v k="$1" 'index($0, k) { f = 1; next } f && $0 == "    ( set -e" { b = 1 } b { sub(/^    /, ""); print } b && $0 == ")" { exit }' "$T/out"
+}
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 REGROUP="$S/ygg-regroup.sh"
@@ -137,7 +142,37 @@ fixture() {
   lived_in "$d/local/yggdrasil" "$d/outside"
   grouped "$d"
 }
-# snap U: the state a run that changes nothing must leave as it was (remote-tracking refs aside).
+# fixture_full D FULL...: as fixture, but each leaf in FULL is a full clone inside the umbrella (its .git a folder,
+# no module dir), with a worktree outside the umbrella (D/outside/NAME-out, with an untracked file) and one nested in
+# the leaf (.claude/worktrees/f); and two whose folder is missing: one locked and moved by hand to
+# D/outside/NAME-locked-moved, one prunable (moved to D/attic).
+fixture_full() {
+  local d="$1" n l="$1/local/yggdrasil"; shift
+  local -a rest=()
+  upstream "$d"
+  git clone -q "$d/up/yggdrasil" "$l"
+  for n in "${LEAVES[@]}"; do
+    if printf '%s\n' "$@" | grep -q -x -F -- "$n"; then
+      git -C "$l" submodule --quiet init -- "$n"
+      git clone -q "$d/up/$n" "$l/$n"
+    else rest+=("$n"); fi
+  done
+  "${G[@]}" -C "$l" submodule update -q --init -- "${rest[@]}"
+  lived_in "$l" "$d/outside"
+  for n in "$@"; do
+    git -C "$l/$n" worktree add -q -b full-out "$d/outside/$n-out"
+    printf 'wip\n' >"$d/outside/$n-out/wip.txt"
+    (cd "$l/$n" && git worktree add -q -b full-in .claude/worktrees/f)
+    git -C "$l/$n" worktree add -q -b full-locked "$d/outside/$n-locked"
+    git -C "$l/$n" worktree lock "$d/outside/$n-locked"
+    mv "$d/outside/$n-locked" "$d/outside/$n-locked-moved"
+    git -C "$l/$n" worktree add -q -b full-gone "$d/outside/$n-gone"
+    mkdir -p "$d/attic" && mv "$d/outside/$n-gone" "$d/attic/$n-gone"
+  done
+  grouped "$d"
+}
+# snap U [OUT]: the state a run that changes nothing must leave as it was (remote-tracking refs aside); with OUT, the
+# .git files of the worktrees in OUT too.
 snap() {
   local u="$1" gd f
   gd="$(git -C "$u" rev-parse --absolute-git-dir)"
@@ -146,7 +181,9 @@ snap() {
   git -C "$u" diff
   git -C "$u" ls-files -s | grep '^160000'
   (cd "$u" && find . -path ./.git -prune -o -printf '%y %p\n' | sort)
-  for f in "$u"/*/.git "$u"/*/.claude/worktrees/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir "$gd"/modules/*/worktrees/*/gitdir; do
+  for f in "$u"/*/.git "$u"/*/.claude/worktrees/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir \
+    "$gd"/modules/*/worktrees/*/gitdir "$u"/*/.git/config "$u"/*/.git/worktrees/*/gitdir \
+    ${2:+"$2"/*/.git} ${2:+"$2"/*/.git.ygg-regroup}; do
     [ -f "$f" ] && { echo "== $f"; cat "$f"; }
   done
 }
@@ -554,6 +591,169 @@ check "  the umbrella's status shows no deleted or untracked leaf folder" super_
   gungnir odin gleipnir jormungandr voluspa havamal helheim-go midgard-react niflheim-local
 LEAVES=(odin voluspa midgard-react mimir)
 REL_URLS=0
+
+# --- Full-clone leaves: a leaf whose .git is a folder, beside absorbed ones ---------------------------------------------
+F="$T/full"; fixture_full "$F" voluspa midgard-react
+FL="$F/local/yggdrasil"
+check "full clones: voluspa's .git is a folder" test -d "$FL/voluspa/.git"
+check "  the umbrella has no module dir for it" gone "$FL/.git/modules/voluspa"
+for n in odin voluspa midgard-react mimir; do leafstate "$FL/$n" >"$T/fbefore.$n"; done
+check "  voluspa's locked worktree, moved by hand, works before the run" \
+  same "$(admin_of "$F/outside/voluspa-locked-moved")" "$FL/voluspa/.git/worktrees/voluspa-locked"
+run "$REGROUP" --dry-run "$FL"
+check "  the dry run passes (exit 0)" rc_is 0
+check "  the plan says the locked entry with a missing folder needs repair after the run" \
+  has "NEEDS REPAIR after the run: voluspa: its worktree entry voluspa-locked (locked) names the missing folder $F/outside/voluspa-locked"
+check "  and the prunable one" has "NEEDS REPAIR after the run: voluspa: its worktree entry voluspa-gone names the missing folder $F/outside/voluspa-gone"
+check "  and midgard-react's" has "NEEDS REPAIR after the run: midgard-react: its worktree entry midgard-react-gone"
+check "  with the repair command at the new path" has "    git -C $FL/libraries/voluspa worktree repair PATH"
+check "  but not odin's, whose module dir does not move" hasnt "NEEDS REPAIR after the run: odin"
+run "$REGROUP" "$FL"
+check "  the run exits 0" rc_is 0
+check "  and verifies" has "verification passed"
+check "  but does not just say passed: 4 entries need repair" \
+  has "verification passed, but 4 worktree entries need repair after the run (see the NEEDS REPAIR lines)"
+check "  the NEEDS REPAIR lines come after the verification too" \
+  same "$(grep -c '^NEEDS REPAIR after the run: voluspa: its worktree entry voluspa-locked ' "$T/out")" 2
+cp "$T/out" "$T/full.out"
+check "  voluspa's hand-moved worktree is broken after the run, as said" fails toplevel_is "$F/outside/voluspa-locked-moved"
+cmd="$(grep -m 1 -x "    git -C .*/libraries/voluspa worktree repair PATH" "$T/full.out" | sed 's/^    //')"
+printf '%s\n' "${cmd% PATH} $F/outside/voluspa-locked-moved" >"$T/repair.sh"
+check "  the printed repair command, with its path, runs" paste_in bash "$T/repair.sh"
+check "  then it resolves to the moved entry" \
+  same "$(admin_of "$F/outside/voluspa-locked-moved")" "$FL/libraries/voluspa/.git/worktrees/voluspa-locked"
+check "  and is still locked" grep -q -x -F locked <(git -C "$FL/libraries/voluspa" worktree list --porcelain)
+cp "$T/full.out" "$T/out"
+block "entry voluspa-gone names" >"$T/drop.sh"
+check "  the printed commands for a gone worktree are a block" same "$(head -n 1 "$T/drop.sh") $(tail -n 1 "$T/drop.sh")" "( set -e )"
+check "  pasted into zsh -f, they run" paste_in zsh "$T/drop.sh"
+check "  the entry is gone from the worktrees folder" gone "$FL/libraries/voluspa/.git/worktrees/voluspa-gone"
+check "  and kept in a backup" test -f "$(echo "$FL/libraries/voluspa/.git"/regroup-stale-*/voluspa-gone/gitdir)"
+for p in odin:engine/odin voluspa:libraries/voluspa midgard-react:realms/midgard-react; do
+  n="${p%%:*}" new="$FL/${p#*:}"
+  check "  $n: branch, HEAD and status as before" same "$(leafstate "$new" 2>&1)" "$(cat "$T/fbefore.$n")"
+  check "  $n: rev-parse --show-toplevel is the new path" toplevel_is "$new"
+done
+for p in voluspa:libraries/voluspa midgard-react:realms/midgard-react; do
+  n="${p%%:*}" new="$FL/${p#*:}"
+  check "  $n: --absolute-git-dir is the new path's .git" same "$(admin_of "$new")" "$new/.git"
+  check "  $n: the worktree outside resolves to the moved git dir" same "$(admin_of "$F/outside/$n-out")" "$new/.git/worktrees/$n-out"
+  check "  $n: its .git file names the moved entry" same "$(cat "$F/outside/$n-out/.git")" "gitdir: $new/.git/worktrees/$n-out"
+  check "  $n: the outside worktree keeps its untracked file" same "$(git -C "$F/outside/$n-out" status --porcelain)" "?? wip.txt"
+  check "  $n: the nested worktree resolves to the moved git dir" same "$(admin_of "$new/.claude/worktrees/f")" "$new/.git/worktrees/f"
+  check "  $n: the nested worktree's entry names its new path" same "$(cat "$new/.git/worktrees/f/gitdir")" "$new/.claude/worktrees/f/.git"
+done
+check "  voluspa: no worktree is prunable" same "$(prunables "$FL/libraries/voluspa")" 0
+check "  midgard-react: only its gone worktree is prunable" same "$(prunables "$FL/realms/midgard-react")" 1
+check "  midgard-react: its other nested worktree resolves too" \
+  same "$(admin_of "$FL/realms/midgard-react/.claude/worktrees/one")" "$FL/realms/midgard-react/.git/worktrees/one"
+check "  odin, absorbed, resolves to its module dir" same "$(admin_of "$FL/engine/odin")" "$FL/.git/modules/odin"
+check "  odin's outside worktree resolves" toplevel_is "$F/outside/odin-side"
+check "  no module dir was made for voluspa" gone "$FL/.git/modules/voluspa"
+run "$REGROUP" "$FL"
+check "  a second run says nothing to move" has "nothing to move"
+
+# Full clones: refusals, a SIGKILL in the moves and one in the rollback.
+F2="$T/fullkill"; fixture_full "$F2" voluspa midgard-react
+F2L="$F2/local/yggdrasil"
+fresnap() { snap "$F2L" "$F2/outside" >"$T/fk.0"; }
+fback() { snap "$F2L" "$F2/outside" >"$T/fk.x"; same "$(cat "$T/fk.0")" "$(cat "$T/fk.x")"; }
+cp "$F2/outside/voluspa-out/.git" "$F2/voluspa-out.git.orig"
+printf 'gitdir: %s\n' "$F2/nowhere" >"$F2/outside/voluspa-out/.git"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a worktree whose .git does not point back is refused (exit 2)" rc_is 2
+check "  the reason names it" has "$F2/outside/voluspa-out/.git points at"
+check "  nothing changed" fback
+cp "$F2/voluspa-out.git.orig" "$F2/outside/voluspa-out/.git"
+
+git -C "$F2L/voluspa" config core.worktree "$F2L/voluspa"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: core.worktree set in the clone is refused (exit 2)" rc_is 2
+check "  the reason names it" has "voluspa: $F2L/voluspa/.git/config sets core.worktree"
+check "  nothing changed" fback
+git -C "$F2L/voluspa" config --unset core.worktree
+
+mkdir -p "$F2L/.git/modules/voluspa"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a module dir beside the full clone is refused (exit 2)" rc_is 2
+check "  the reason names it" has "voluspa: voluspa is a full clone (its .git is a folder), but the umbrella also has a module dir for it"
+check "  nothing changed" fback
+mv "$F2L/.git/modules/voluspa" "$F2/modules-voluspa-aside"
+
+mv "$F2L/voluspa/.git" "$F2/voluspa-git-aside"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a leaf with no .git is refused (exit 2)" rc_is 2
+check "  the reason says what a leaf needs, not absorbgitdirs" has "voluspa: voluspa/.git is missing or a link, so voluspa is not a populated leaf (a full clone has a .git folder, an absorbed submodule a .git file)"
+check "  nothing changed" fback
+mv "$F2/voluspa-git-aside" "$F2L/voluspa/.git"
+
+fresnap
+(cd "$F2/outside/voluspa-out" && exec sleep 300) &
+sleeper=$!
+for _ in $(seq 50); do [ "$(readlink "/proc/$sleeper/cwd" 2>/dev/null)" = "$F2/outside/voluspa-out" ] && break; sleep 0.1; done
+run "$REGROUP" "$F2L"
+check "full clones: a process with its cwd in an outside worktree of a full clone is refused (exit 2)" rc_is 2
+check "  the reason names its PID" has "$sleeper"
+check "  and the worktree" has "in voluspa's worktree $F2/outside/voluspa-out"
+check "  nothing changed" fback
+run "$REGROUP" --force-cwd --dry-run "$F2L"
+check "  --force-cwd skips that check (dry run, exit 0)" rc_is 0
+kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; sleeper=""
+
+fresnap
+for sh in bash zsh; do
+  YGG_REGROUP_TEST_KILL_AFTER=3 YGG_REGROUP_TEST_SIGNAL=KILL run bash -c '"$@"; exit $?' _ "$REGROUP" "$F2L"
+  check "full clones: SIGKILL after three moves leaves midgard-react at its new path" test -d "$F2L/realms/midgard-react/.git"
+  run "$REGROUP" "$F2L"
+  check "  a rerun refuses (exit 2)" rc_is 2
+  check "  and names voluspa" has "libraries/voluspa already holds the leaf"
+  check "  and midgard-react" has "realms/midgard-react already holds the leaf"
+  commands >"$T/recipe.sh"
+  check "  the printed commands, pasted into $sh, move the leaves back" paste_in "$sh" "$T/recipe.sh"
+  check "  after them, everything is as before" fback
+done
+YGG_REGROUP_TEST_FAIL=merge YGG_REGROUP_TEST_KILL_IN_ROLLBACK=1 run bash -c '"$@"; exit $?' _ "$REGROUP" "$F2L"
+check "full clones: a SIGKILL in the rollback leaves midgard-react at its old path" test -d "$F2L/midgard-react/.git"
+run "$REGROUP" "$F2L"
+check "  a rerun refuses (exit 2)" rc_is 2
+check "  and says midgard-react's links name another path" has "midgard-react: midgard-react holds the leaf, but its links name another path"
+commands >"$T/recipe.sh"
+check "  the printed commands, pasted into zsh -f, fix all three" paste_in zsh "$T/recipe.sh"
+check "  after them, everything is as before" fback
+
+YGG_REGROUP_TEST_KILL_IN_WRITE="$F2/outside/voluspa-out/.git" run bash -c '"$@"; exit $?' _ "$REGROUP" "$F2L"
+check "full clones: a SIGKILL between a temp write and its rename leaves a stray" test -f "$F2/outside/voluspa-out/.git.ygg-regroup"
+run "$REGROUP" "$F2L"
+check "  a rerun refuses (exit 2)" rc_is 2
+check "  and its commands remove the stray" has "    rm -f -- $F2/outside/voluspa-out/.git.ygg-regroup"
+commands >"$T/recipe.sh"
+check "  the printed commands, pasted into zsh -f, run" paste_in zsh "$T/recipe.sh"
+check "  the stray is gone" gone "$F2/outside/voluspa-out/.git.ygg-regroup"
+check "  after them, everything is as before" fback
+
+strays=("$F2/outside/voluspa-out/.git.ygg-regroup" "$F2L/odin/.git.ygg-regroup" "$F2L/midgard-react/.git/worktrees/f/gitdir.ygg-regroup")
+decoys=("$F2/outside/voluspa-out/.git.ygg-regroupX" "$F2/outside/odin-side/.git.ygg-regroup" "$F2L/voluspa/sub/.git.ygg-regroup")
+mkdir -p "$F2L/voluspa/sub"
+for f in "${strays[@]}" "${decoys[@]}"; do printf 'x\n' >"$f"; done
+run "$REGROUP" --dry-run "$F2L"
+check "full clones: strays from a stopped run, with the leaves at their old paths: the dry run passes (exit 0)" rc_is 0
+for f in "${strays[@]}"; do check "  it names the stray $f" has "NOTE a stray temp file from a stopped run: $f; the run removes it"; done
+for f in "${decoys[@]}"; do check "  but not $f" hasnt "stopped run: $f;"; done
+for f in "${strays[@]}"; do check "  the dry run keeps $f" test -f "$f"; done
+run "$REGROUP" "$F2L"
+check "  then a run regroups the umbrella (exit 0)" rc_is 0
+check "  and verifies" has "verification passed"
+for f in "${strays[@]}"; do check "  it removed the stray $f" has "removed the stray temp file $f"; done
+check "  the strays are gone" gone "$F2L/engine/odin/.git.ygg-regroup"
+check "  outside too" gone "$F2/outside/voluspa-out/.git.ygg-regroup"
+check "  and in the admin entry" gone "$F2L/realms/midgard-react/.git/worktrees/f/gitdir.ygg-regroup"
+for f in "$F2/outside/voluspa-out/.git.ygg-regroupX" "$F2/outside/odin-side/.git.ygg-regroup" "$F2L/libraries/voluspa/sub/.git.ygg-regroup"; do
+  check "  it kept $f" test -f "$f"
+done
 
 # --- An umbrella that is itself a submodule (its leaves' git dirs are in the outer repo's .git/modules) --------------------
 N="$T/nested"
