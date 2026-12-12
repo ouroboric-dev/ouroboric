@@ -269,4 +269,29 @@ check "fields come in the design's order; different state names give subject.sta
 check "loads: more than one space after the colon" c_loads_spaces
 check "problems: invalid state name" c_state_name
 check "problems: state without how" c_how_missing
+c_compare_args() {
+  py "assert ic.compare_args(['a', 'b']) == ('a', 'b', False)
+assert ic.compare_args(['--anyway', 'a', 'b']) == ('a', 'b', True)
+assert ic.compare_args(['a', '--anyway', 'b']) == ('a', 'b', True)
+assert ic.compare_args(['a']) is None and ic.compare_args(['a', 'b', 'c']) is None and ic.compare_args(['--anyway', 'a']) is None"
+}
+check "compare_args: --anyway anywhere, two records or None" c_compare_args
+c_check_comparable() {
+  # texts stay as they are, even when a path holds the words 'not comparable: '
+  local d="$T/not comparable: x"; mkdir -p "$d/critique"
+  : >"$d/critique/a.md"; : >"$d/critique/b.md"
+  py "import io, contextlib
+d = sys.argv[1] + '/critique/'
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf): ic.check_comparable('critique', d + 'a.md', d + 'b.md', False)
+    raise AssertionError('no exit')
+except SystemExit as e:
+    assert e.code == 1
+assert buf.getvalue() == 'NOT COMPARABLE: no context for ' + d + 'a.md\\nNOT COMPARABLE: no context for ' + d + 'b.md\\n', buf.getvalue()
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): ic.check_comparable('critique', d + 'a.md', d + 'b.md', True)
+assert buf.getvalue() == 'WARNING: no context for ' + d + 'a.md\\nWARNING: no context for ' + d + 'b.md\\n', buf.getvalue()" "$d"
+}
+check "check_comparable: texts are built once, a path with 'not comparable: ' is kept" c_check_comparable
 exit "$fail"

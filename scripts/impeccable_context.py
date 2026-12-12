@@ -13,6 +13,7 @@ Every value is a string. Anything else (tabs, anchors, tags, block scalars, mult
 import json
 import os
 import re
+import sys
 
 SCHEMA = "impeccable.record-context/v1"
 HOWS = ("generated", "faked-in-browser", "live")
@@ -399,6 +400,63 @@ def not_comparable(kind_a, a, kind_b, b):
         if not _same(a.get(f), b.get(f)):
             out.append(f)
     return out
+
+
+# ---------------------------------------------------------------- comparing two records
+
+def compare_args(argv):
+    """(old, new, anyway) from the arguments after the script name; --anyway may stand anywhere. None on a wrong count."""
+    args = [a for a in argv if a != "--anyway"]
+    if len(args) != 2:
+        return None
+    return args[0], args[1], len(args) != len(argv)
+
+
+def check_comparable(kind, old, new, anyway):
+    """Run the comparison check of the design (section 7) on two record paths of the given kind.
+
+    Prints NOT COMPARABLE lines and exits 1; with anyway it prints WARNING lines and returns.
+    """
+    lines, ctxs = [], []  # lines: (text after NOT COMPARABLE: , text after WARNING: )
+    for path in (old, new):
+        ctx = None
+        try:
+            with open(context_path(path), encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            msg = "no context for " + path
+            lines.append((msg, msg))
+        else:
+            try:
+                ctx = loads(text)
+                found = problems(ctx, [])
+                if found:
+                    ctx = None
+                    msg = "bad context for %s: %s" % (path, found[0])
+                    lines.append((msg, msg))
+            except ValueError as e:
+                ctx = None
+                msg = "bad context for %s: %s" % (path, e)
+                lines.append((msg, msg))
+        ctxs.append(ctx)
+    if all(ctxs):
+        fields = not_comparable(kind, ctxs[0], kind, ctxs[1])
+        for path in (old, new):
+            folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
+            if folder in KINDS and folder != kind and "kind" not in fields:
+                fields.insert(0, "kind")
+        if fields:
+            joined = ", ".join(fields)
+            lines.append((joined, "not comparable: " + joined))
+    if not lines:
+        return
+    if anyway:
+        for _, warn in lines:
+            print("WARNING: " + warn)
+        return
+    for strict, _ in lines:
+        print("NOT COMPARABLE: " + strict)
+    sys.exit(1)
 
 
 # ---------------------------------------------------------------- the index

@@ -85,56 +85,12 @@ def likeness(a, b):
     return same_place, overlap
 
 
-def check_context(kind, old, new, anyway):
-    """Run the comparison check of the design (section 7). Exit 1 with NOT COMPARABLE lines unless anyway."""
-    lines, ctxs = [], []
-    for path in (old, new):
-        ctx = None
-        try:
-            with open(ic.context_path(path), encoding="utf-8") as f:
-                text = f.read()
-        except OSError:
-            lines.append("no context for " + path)
-        else:
-            try:
-                ctx = ic.loads(text)
-                found = ic.problems(ctx, [])
-                if found:
-                    ctx = None
-                    lines.append("bad context for %s: %s" % (path, found[0]))
-            except ValueError as e:
-                ctx = None
-                lines.append("bad context for %s: %s" % (path, e))
-        ctxs.append(ctx)
-    if all(ctxs):
-        fields = ic.not_comparable(kind, ctxs[0], kind, ctxs[1])
-        for path in (old, new):
-            folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
-            if folder in ic.KINDS and folder != kind and "kind" not in fields:
-                fields.insert(0, "kind")
-        if fields:
-            lines.append("not comparable: " + ", ".join(fields))
-    if not lines:
-        return
-    if anyway:
-        for line in lines:
-            print("WARNING: " + line)
-        return
-    for line in lines:
-        print("NOT COMPARABLE: " + line.removeprefix("not comparable: "))
-    sys.exit(1)
-
-
-def arguments():
-    args = [a for a in sys.argv[1:] if a != "--anyway"]
-    if len(args) != 2:
-        sys.exit(__doc__)
-    return args[0], args[1], len(args) != len(sys.argv) - 1
-
-
 def main():
-    old, new, anyway = arguments()
-    check_context(KIND, old, new, anyway)
+    got = ic.compare_args(sys.argv[1:])
+    if got is None:
+        sys.exit(__doc__)
+    old, new, anyway = got
+    ic.check_comparable(KIND, old, new, anyway)
     (om, os_, of), (nm, ns, nf) = load(old), load(new)
     print(f"old  {om.get('timestamp', '?')}  {om.get('total_score', '?')}/{om.get('max_score', '?')}")
     print(f"new  {nm.get('timestamp', '?')}  {nm.get('total_score', '?')}/{nm.get('max_score', '?')}")
