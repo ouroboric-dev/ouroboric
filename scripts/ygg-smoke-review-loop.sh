@@ -41,7 +41,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$HERE/../../yggdrasil" design="" build=0 any_ygg=0
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-review-loop.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-review-loop: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do

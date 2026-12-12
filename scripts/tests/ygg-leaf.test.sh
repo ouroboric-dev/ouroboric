@@ -38,4 +38,26 @@ U="$T/e"; mkdir -p "$U"
 printf '[submodule "voluspa"]\n\tpath = libraries/voluspa\n' > "$U/.gitmodules"
 check "a tab-indented path" leaf_is "$U" voluspa "$U/libraries/voluspa"
 
+# ygg_default_umbrella HERE: HERE is a scripts folder. The sibling yggdrasil clone when it has a .gitmodules, else
+# HERE/../products/yggdrasil when that has one, else the sibling path (so the error names the usual place).
+default_is() { # HERE WANT
+  local got; got="$(ygg_default_umbrella "$1")"; local rc=$?
+  [ "$rc" = 0 ] && [ "$got" = "$2" ]
+}
+
+W="$T/side"; mkdir -p "$W/ouroboric/scripts" "$W/yggdrasil"
+touch "$W/yggdrasil/.gitmodules"
+check "a sibling clone with .gitmodules" default_is "$W/ouroboric/scripts" "$W/ouroboric/scripts/../../yggdrasil"
+
+W="$T/single"; mkdir -p "$W/ouroboric/scripts" "$W/ouroboric/products/yggdrasil"
+touch "$W/ouroboric/products/yggdrasil/.gitmodules"
+check "a single clone: products/yggdrasil" default_is "$W/ouroboric/scripts" "$W/ouroboric/scripts/../products/yggdrasil"
+
+W="$T/both"; mkdir -p "$W/ouroboric/scripts" "$W/ouroboric/products/yggdrasil" "$W/yggdrasil"
+touch "$W/ouroboric/products/yggdrasil/.gitmodules" "$W/yggdrasil/.gitmodules"
+check "both: the sibling wins" default_is "$W/ouroboric/scripts" "$W/ouroboric/scripts/../../yggdrasil"
+
+W="$T/none"; mkdir -p "$W/ouroboric/scripts" "$W/ouroboric/products/yggdrasil" "$W/yggdrasil"
+check "neither has .gitmodules: the sibling path" default_is "$W/ouroboric/scripts" "$W/ouroboric/scripts/../../yggdrasil"
+
 exit "$fail"
