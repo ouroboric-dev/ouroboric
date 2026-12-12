@@ -217,7 +217,7 @@ Rules for third-party strategies:
 - **Invoke explicitly, never rely on auto-triggering.** In an independent JetBrains test, Ponytail
   activated on its own in zero of ten sessions.
 - **Vendor a pinned, reviewed copy** (recorded in `skills.lock`; see
-  [writing styles §5](writing-styles.md#5-vendored-skills)). Feed the skill's instructions to the agent as
+  [writing styles §5](../../standards/writing.md#5-vendored-skills)). Feed the skill's instructions to the agent as
   part of its prompt. Don't install plugin hooks. Otherwise, a compromised upstream update would run
   inside every session of every run.
 - **Benchmark every strategy.** Run the same brief with and without it, and compare the hidden score,

@@ -45,7 +45,7 @@ if [ -z "$ygg" ]; then
   if command -v ygg >/dev/null 2>&1; then
     ygg=ygg
   else
-    odin="${YGG_ODIN:-$(ygg_leaf "$HERE/../../yggdrasil" odin)}"
+    odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
     ygg="cd '$odin' && go run ./cmd/ygg"
   fi
 fi

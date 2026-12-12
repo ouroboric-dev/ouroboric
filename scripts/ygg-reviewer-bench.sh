@@ -62,7 +62,7 @@ usage() {
 }
 fail() { echo "reviewer-bench: $*" >&2; exit 2; }
 model="" leaf="" sessions="" fault="" effort=high effort_given=0 out="" dry=0 bin="" any=0 url="" context="" output=""
-odin="$(ygg_leaf "$HERE/../../yggdrasil" odin)" tasks="$HERE/../../mimir" gleipnir="$(ygg_leaf "$HERE/../../yggdrasil" gleipnir)"
+odin="$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)" tasks="$HERE/../../mimir" gleipnir="$(ygg_leaf "$(ygg_default_umbrella "$HERE")" gleipnir)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;

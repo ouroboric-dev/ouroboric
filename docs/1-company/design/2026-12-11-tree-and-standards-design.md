@@ -472,7 +472,7 @@ one working. A guarded `graph.yaml` then stops only when someone truly changes a
 | `gungnir` | `gate.go`, `sandbox*.go`, `schema/**` |
 | `odin` | the gates, landing, ledger, locks and guards (above) |
 | `gleipnir` | `sandbox/**`, `checks/**`, `scan/**` |
-| `voluspa` | `*/graph.yaml` |
+| `voluspa` | `**/graph.yaml` |
 | each realm | `devcontainer/checks/**`, `devcontainer/Containerfile` |
 | `jormungandr`, `havamal` | the baseline only |
 
