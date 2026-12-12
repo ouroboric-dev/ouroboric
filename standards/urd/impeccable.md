@@ -105,7 +105,8 @@ the tool would write. A record whose judge saw anything other than `none` is mar
 
 ## Fixtures and states
 
-Slice 3 of the design adds the fixtures and the judging script. Neither is in this tree yet.
+Slice 2 (in odin) adds the fixtures, the generator and the scopes. Slice 3 (in ouroboric) adds the judging script
+and `serve.sh`. None of them is in this tree yet.
 
 A fixture is a frozen run that a generator writes, so a judge opens the same page every time. Its name is
 `<id>/<version>`. A merged version never changes, and neither does its golden digest. Every time in a fixture is
@@ -136,7 +137,7 @@ new, so the session holds no project memory. The report lands in `<dir>/build/.i
 
 The brief is [`impeccable-brief.md`](impeccable-brief.md), a template with a version. The script fills in the
 kind, the scope, the build, the states and the fixture. The scope is a file in odin,
-`testdata/impeccable/scopes/<id>/<version>.md` (slice 3, not yet in this tree). `judging.yaml` holds the sidecar's
+`testdata/impeccable/scopes/<id>/<version>.md` (slice 2, in odin, not yet there). `judging.yaml` holds the sidecar's
 fields, plus `kind` and `brief` (the brief's version), which the sidecar does not keep.
 
 ## How to record
