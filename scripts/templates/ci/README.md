@@ -18,6 +18,9 @@ Every hook revision is pinned to a release tag.
 
 `gitleaks` is always first, even when nobody lists it.
 
+`standards` runs on every `pre-commit run` and fetches the tree, so it takes 10 to 20 seconds and exits 2
+offline. For a quick or offline local run, skip it: `SKIP=check-standards pre-commit run ...`.
+
 `standards` is not in the org config's default list until `new-repo.sh` scaffolds an `AGENTS.md` with its
 `## Standards` chain (backlog B-402). Until then, add it to a repo with `add-ci.sh --add standards`.
 
