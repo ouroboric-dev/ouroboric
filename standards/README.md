@@ -46,7 +46,7 @@ Every rule is a heading of this form, with an optional `Tightens:` line under it
 Tightens: OU-HV-02
 ```
 
-- The ID is `<level>-<area>-<number>`. `OU` is Ouroboric. An ID never changes and is never reused.
+- The ID is `<level>-<area>-<number>`. `OU` is Ouroboric. An ID never changes and is never reused. Existing IDs keep their names (`RR-01` to `RR-27`).
 - The word is MUST, SHOULD or MAY.
 - `Tightens:` names the rule above that this rule makes stricter, or `none`.
 

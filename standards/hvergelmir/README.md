@@ -56,7 +56,7 @@ These are the first lists, to be confirmed in stage 1's spec.
 | `gungnir` | `gate.go`, `sandbox*.go`, `schema/**` |
 | `odin` | the gates, landing, ledger, locks and guards |
 | `gleipnir` | `sandbox/**`, `checks/**`, `scan/**` |
-| `voluspa` | `*/graph.yaml` |
+| `voluspa` | `**/graph.yaml` |
 | each realm | `devcontainer/checks/**`, `devcontainer/Containerfile` |
 | `jormungandr`, `havamal` | the baseline only |
 

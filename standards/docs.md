@@ -47,8 +47,10 @@ docs/
     voice/                 tone, vocabulary, messaging pillars, copywriting rules
     prompts/               image-generation and copy prompts
   assets/
-    diagrams/              diagram sources and their light and dark renders (see [diagrams](../docs/4-ways-of-working/diagrams.md))
+    diagrams/              diagram sources and their light and dark renders (see diagrams, below)
 ```
+
+The rules for diagrams are in [diagrams](../docs/4-ways-of-working/diagrams.md).
 
 Raw sources that shouldn't be published, such as AI-generated rasters, stay out of the repo; only
 final vectors and exports are committed.
