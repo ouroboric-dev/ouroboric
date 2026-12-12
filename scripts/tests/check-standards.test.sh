@@ -4,6 +4,7 @@
 # for a message. Python is $CHECK_STANDARDS_PYTHON when set; else a venv with PyYAML, made once in the temp dir.
 # shellcheck disable=SC2329,SC2016  # the case functions are called by check
 set -uo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$SCRIPTS/.." && pwd)"
@@ -27,7 +28,7 @@ fi
 # chain <dir>...: run check_rules on levels named after each folder (its parent's name), root first; print the
 # problems, one per line.
 chain() {
-  "$PY" -I -c '
+  "$PY" -I -B -c '
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
@@ -35,6 +36,18 @@ import check_standards as cs
 levels = [cs.Level(Path(p).parent.name, Path(p)) for p in sys.argv[2:]]
 _, problems = cs.check_rules(levels)
 for p in problems:
+    print(p)
+' "$SCRIPTS" "$@"
+}
+# data <dir>...: run check_data on levels named after each folder's parent, root first
+data() {
+  "$PY" -I -B -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import check_standards as cs
+levels = [cs.Level(Path(p).parent.name, Path(p)) for p in sys.argv[2:]]
+for p in cs.check_data(levels):
     print(p)
 ' "$SCRIPTS" "$@"
 }
@@ -109,6 +122,69 @@ c_real_tree() {
   [ -z "$o" ] || { echo "$o" >&2; return 1; }
 }
 
+# drun <case>: the data problems of a case's two levels. dhas <case> <text>, dclean <case>: as has and clean.
+drun() { data "$T/$1/top/standards" "$T/$1/low/standards"; }
+dhas() { drun "$1" | grep -qF -- "$2"; }
+dclean() { local o; o="$(drun "$1")" || return 1; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
+BASE='guarded: [.github/workflows/**, guardrails.yaml, standards/**]\n'
+c_data_ok() {
+  mkdir -p "$T/dok/top/standards/hvergelmir" "$T/dok/low/standards/hvergelmir"
+  cp "$ROOT/standards/hvergelmir/baseline.yaml" "$T/dok/top/standards/hvergelmir/baseline.yaml"
+  cp "$SCRIPTS/testdata/check-standards/yggdrasil-baseline.yaml" "$T/dok/low/standards/hvergelmir/baseline.yaml"
+  dclean dok
+}
+c_data_drop() {
+  mk drop top hvergelmir/baseline.yaml "$BASE"
+  mk drop low hvergelmir/baseline.yaml 'guarded: [.github/workflows/**, guardrails.yaml]\n'
+  dhas drop 'hvergelmir/baseline.yaml: guarded: drops standards/** from top'
+}
+c_data_narrow() {
+  mk nar top hvergelmir/baseline.yaml "$BASE"
+  mk nar low hvergelmir/baseline.yaml 'guarded: [.github/workflows/ci.yml, guardrails.yaml, standards/**]\n'
+  dhas nar 'guarded: drops .github/workflows/** from top'
+}
+c_data_lower() {
+  mk low1 top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk low1 low hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 7}\n"
+  dhas low1 'hvergelmir/baseline.yaml: images.min_age_days: 7 loosens 14 (top)' || return 1
+  mk low2 top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk low2 low hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 21}\n"
+  dclean low2
+}
+c_data_unknown() {
+  mk unkn top hvergelmir/baseline.yaml "${BASE}images: {max_size: 5}\n"
+  mk unkn low hvergelmir/baseline.yaml "${BASE}images: {max_size: 6}\n"
+  dhas unkn 'images.max_size: no direction is known for this number' || return 1
+  mk unkn2 top hvergelmir/baseline.yaml "${BASE}images: {max_size: 5}\n"
+  mk unkn2 low hvergelmir/baseline.yaml "${BASE}images: {max_size: 5}\n"
+  dclean unkn2
+}
+c_data_absent() {
+  mk abs top hvergelmir/baseline.yaml "${BASE}images: {min_age_days: 14}\n"
+  mk abs low hvergelmir/baseline.yaml "${BASE}"
+  mk abs top other/x.yaml 'a: 1\n'
+  dclean abs || return 1
+  # a level with no standards folder is no problem, and the next level compares with the merged value
+  mk gap top hvergelmir/baseline.yaml "$BASE"
+  mkdir -p "$T/gap/low"
+  dclean gap
+}
+c_data_exceptions() {
+  mk exc top urd/exceptions.yaml '- id: EX-2026-001\n  scope: [a]\n'
+  mk exc low urd/exceptions.yaml '- id: EX-2026-009\n  scope: [b]\n'
+  dclean exc
+}
+c_data_bad_yaml() {
+  mk bad2 top hvergelmir/baseline.yaml "$BASE"
+  mk bad2 low hvergelmir/baseline.yaml 'guarded: [a\n'
+  dhas bad2 'low:standards/hvergelmir/baseline.yaml: hvergelmir/baseline.yaml: does not parse'
+}
+c_data_scalar() {
+  mk sc top x.yaml 'mode: strict\nlist: [a]\n'
+  mk sc low x.yaml 'mode: loose\nlist: b\n'
+  dhas sc 'x.yaml: mode: loose differs from strict (top)' && dhas sc 'x.yaml: list: is a scalar, not a list like the one in top'
+}
+
 check "rules ok" c_rules_ok
 check "headings in fences are not rules" c_fence
 check "bad headings" c_bad_heading
@@ -120,4 +196,13 @@ check "tightens syntax" c_tightens_syntax
 check "tightens ok" c_tightens_ok
 check "submodule skipped" c_submodule
 check "real tree" c_real_tree
+check "data ok (the real baselines)" c_data_ok
+check "data: a list drops an entry" c_data_drop
+check "data: a narrower glob is a drop" c_data_narrow
+check "data: a limit loosened" c_data_lower
+check "data: a number with no direction" c_data_unknown
+check "data: absent keys, files and folders" c_data_absent
+check "data: exceptions never merge" c_data_exceptions
+check "data: a file that does not parse" c_data_bad_yaml
+check "data: scalars and types" c_data_scalar
 exit "$fail"
