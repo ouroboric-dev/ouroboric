@@ -58,6 +58,10 @@ EOF
 # The stub ygg. The graph of `run` says which of the two runs this is. FAKE_LIBS_EXTRA: the library run starts one
 # more node. FAKE_LIBS_REVERSED: it writes the reviewers' lines in the other order. FAKE_PACK_RC, FAKE_LIBS_RC: a
 # run's exit code (a run that is not done ends at node `review-web`, in both runs when both are set).
+# FAKE_BOUND: the run binds a contract, as a graph with a contract step does: it publishes docs/contract/openapi.yaml,
+# both leaves hold those bytes, and the API task's first attempt fails its static check, whose log says that
+# openapi.yaml is not the binding contract. FAKE_BOUND_WEB: the web leaf's copy holds these bytes instead.
+# FAKE_BOUND_NO_REFUSAL: no check refuses anything.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -91,6 +95,17 @@ mkdir -p "$R"
   fi
   { [ "$graph" = software ] || [ -z "${FAKE_LIBS_EXTRA:-}" ]; } || ev node_started extra
   ev check_result lint
+  if [ -n "${FAKE_BOUND:-}" ]; then
+    mkdir -p "$proj/docs/contract" "$proj/repos/api" "$proj/repos/web/contracts" "$R/logs"
+    printf 'openapi: 3.1.0\n' | tee "$proj/docs/contract/openapi.yaml" "$proj/repos/api/openapi.yaml" >"$proj/repos/web/contracts/api.openapi.yaml"
+    [ -z "${FAKE_BOUND_WEB:-}" ] || printf '%s\n' "$FAKE_BOUND_WEB" >"$proj/repos/web/contracts/api.openapi.yaml"
+    if [ -z "${FAKE_BOUND_NO_REFUSAL:-}" ]; then
+      jq -cn '{event: "check_result", "ygg.node.id": "version-t001-implement", "ygg.attempt": 1, "ygg.result": "static: exit status 1"}'
+      echo "static: openapi.yaml is not the binding contract (SHA-256 1, want 2)" >"$R/logs/version-t001-implement-1-static.log"
+    fi
+    jq -cn '{event: "check_result", "ygg.node.id": "version-t001-implement", "ygg.attempt": 2, "ygg.result": "static: exit 0"}'
+    echo "openapi.yaml is the binding contract" >"$R/logs/version-t001-implement-2-static.log"
+  fi
   if [ -n "${FAKE_STOP_GATE:-}" ]; then ev gate_pending "$FAKE_STOP_GATE"
   elif [ "$rc" -eq 0 ]; then ev run_finished ""; else ev node_failed review-web; ev run_failed ""; fi
 } >"$R/ledger.jsonl"
@@ -193,6 +208,72 @@ new_case; FAKE_STOP_GATE=plan-gate smoke
 check "another gate: never approved" [ "$(grep -c '^approve ' "$FAKE_ARGS_LOG")" -eq 0 ]
 check "another gate: the run did not end done" fails "the software run did not end done \(exit 3"
 check "another gate: exit 1" [ "$rc" -eq 1 ]
+
+# --- one graph alone (--graph), from a draft library (--library): one run, no comparison ---
+LIB="$T/draft-voluspa"
+mkdir -p "$LIB"
+one() { smoke --graph voluspa/software-contract --library "$LIB"; }
+new_case; one
+W5="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "one graph: exit 0" [ "$rc" -eq 0 ]
+check "one graph: it ended done" passes "the voluspa/software-contract run ended done"
+check "one graph: verdict" has "smoke-content: PASS"
+check "one graph: ygg ran once, with that graph" bash -c '[ "$(grep -c "^run " "$1")" -eq 1 ] && grep "^run " "$1" | grep -q -F -- "--graph voluspa/software-contract "' _ "$C/args"
+check "one graph: it uses the kit's brief and the design input" bash -c 'grep "^run " "$1" | grep -q -F -- "--brief '"$K"'/brief.md" && grep "^run " "$1" | grep -q -F -- "--design '"$U"'/midgard-react/testdata/design-input"' _ "$C/args"
+check "one graph: no ledgers compared" hasnt "ledgers"
+check "one graph: one project" bash -c '[ "$(find "$1" -mindepth 1 -maxdepth 1 -type d -name "project-*" | wc -l)" -eq 1 ]' _ "$W5"
+check "one graph: its output is kept" bash -c '[ -s "$1/one-run.txt" ]' _ "$W5"
+check "one graph: no binding contract, no line about one" hasnt "binding contract"
+check "--library: the config's voluspa library is the draft" grep -q -F "voluspa: { dir: $LIB }" "$W5/factory.yaml"
+check "--library: the config's graphs.dir is the draft" bash -c 'grep -A1 "^graphs:" "$1" | grep -q -x -F "  dir: $2"' _ "$W5/factory.yaml" "$LIB"
+check "--library: jormungandr is still the umbrella's" grep -q -F "jormungandr: { dir: $U/jormungandr }" "$W5/factory.yaml"
+check "--library: the umbrella's voluspa is named nowhere" bash -c '! grep -q -F "$1/voluspa" "$2"' _ "$U" "$W5/factory.yaml"
+check "one graph: the report has the run's line" grep -q -F "PASS  the voluspa/software-contract run ended done" "$W5/report.txt"
+new_case; FAKE_LIBS_RC=1 one
+check "one graph not done: exit 1" [ "$rc" -eq 1 ]
+check "one graph not done: FAIL" fails "the voluspa/software-contract run did not end done \(exit 1"
+check "one graph not done: the verdict names it" has "smoke-content: FAIL (the voluspa/software-contract run did not end done"
+new_case; FAKE_STOP_GATE=version-t001-contract-gate one
+check "one graph at a contract gate: approved once" [ "$(grep -c '^approve .* version-t001-contract-gate ' "$FAKE_ARGS_LOG")" -eq 1 ]
+check "one graph at a contract gate: ends done" passes "the voluspa/software-contract run ended done"
+new_case; smoke --library "$LIB"
+W6="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "--library with two graphs: both run" [ "$(grep -c '^run ' "$C/args")" -eq 2 ]
+check "--library with two graphs: the config's voluspa library is the draft" grep -q -F "voluspa: { dir: $LIB }" "$W6/factory.yaml"
+check "--library with two graphs: exit 0" [ "$rc" -eq 0 ]
+
+# --- one graph that binds a contract: both leaves hold it, and a check refused a change to it ---
+new_case; FAKE_BOUND=1 one
+check "a bound run: exit 0" [ "$rc" -eq 0 ]
+check "a bound run: the API leaf holds the contract" passes "repos/api/openapi.yaml holds the binding contract"
+check "a bound run: the web leaf's copy holds the contract" passes "repos/web/contracts/api.openapi.yaml holds the binding contract"
+check "a bound run: the refusal is named" passes "a check refused a change to the binding contract \(version-t001-implement, attempt 1: static: exit status 1; "
+check "a bound run: verdict" has "smoke-content: PASS"
+new_case; FAKE_BOUND=1 FAKE_BOUND_WEB='openapi: 3.0.0' one
+check "a copy that differs: exit 1" [ "$rc" -eq 1 ]
+check "a copy that differs: FAIL" fails "repos/web/contracts/api.openapi.yaml does not hold the binding contract"
+check "a copy that differs: the API leaf still passes" passes "repos/api/openapi.yaml holds the binding contract"
+new_case; FAKE_BOUND=1 FAKE_BOUND_NO_REFUSAL=1 one
+check "no refusal: exit 1" [ "$rc" -eq 1 ]
+check "no refusal: FAIL" fails "no check refused a change to the binding contract"
+
+# --- the new options' refusals, before anything is made ---
+new_case; smoke --graph
+check "--graph with no graph: exit 2" [ "$rc" -eq 2 ]
+new_case; smoke --library
+check "--library with no folder: exit 2" [ "$rc" -eq 2 ]
+new_case; smoke --library "$C/absent"
+check "a missing --library: exit 2" [ "$rc" -eq 2 ]
+check "a missing --library: says so" has "--library"
+check "a missing --library makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+for bad in "a'b" 'a b' '-x' 'a;b'; do
+  new_case; smoke --graph "$bad"
+  check "a graph named $bad is refused: exit 2" [ "$rc" -eq 2 ]
+  check "a graph named $bad makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+done
+mkdir -p "$T/lib'quote"
+new_case; smoke --library "$T/lib'quote"
+check "a --library with a quote is refused: exit 2" [ "$rc" -eq 2 ]
 
 # --- a sandbox build that fails ---
 new_case; FAKE_BUILD_RC=1 smoke
