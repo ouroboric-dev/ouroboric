@@ -20,12 +20,16 @@
 # --graph GRAPH runs that one graph alone, in one project, and compares nothing: the smoke passes when the run ends
 # done (change binding-contract-and-scenarios, CS-T07: a draft graph proved on its own). --library DIR is the Voluspa
 # folder the runs read, the library graphs and the graph pack (libraries.voluspa and graphs.dir in the config), in
-# place of the umbrella's: a draft graph on a Voluspa branch, checked out in DIR. Either run that binds an API
-# contract (its project has docs/contract/openapi.yaml, which Odin publishes from a graph's contract step) is held to
-# it, with a PASS or FAIL for each: each leaf of the kit holds those bytes (repos/api/openapi.yaml, the API realm's
-# contract, and repos/web/contracts/api.openapi.yaml, the web realm's copy), and a check refused a change to it (a
-# check of the run whose log says "not the binding contract": the kit's API implementer edits openapi.yaml in its first
-# attempt on purpose).
+# place of the umbrella's: a draft graph on a Voluspa branch, checked out in DIR; it must hold library.yaml.
+# Before any run the smoke reads each graph's graph.yaml in that folder (voluspa/NAME is graphs/NAME/graph.yaml, a
+# pack NAME the graph its NAME/pack.yaml names) and refuses a graph it cannot find there. A graph that has a contract
+# node (one that uses the step jormungandr/contract, inline or in a voluspa graph part it includes) must bind an API
+# contract: its run FAILs when it leaves no docs/contract/openapi.yaml. A graph with no contract node gets no contract
+# line unless its run publishes one. Either run that binds an API contract (its project has docs/contract/openapi.yaml,
+# which Odin publishes from a graph's contract step) is held to it, with a PASS or FAIL for each: each leaf of the kit
+# holds those bytes (repos/api/openapi.yaml, the API realm's contract, and repos/web/contracts/api.openapi.yaml, the web
+# realm's copy), and a check refused a change to it (a check of the run whose log says "not the binding contract": the
+# kit's API implementer edits openapi.yaml in its first attempt on purpose).
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
@@ -76,7 +80,10 @@ umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--
 odin="$(ygg_leaf "$umbrella" odin)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
 realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
 voluspa="$(ygg_leaf "$umbrella" voluspa)"
-if [ -n "$library" ]; then voluspa="$(cd "$library" 2>/dev/null && pwd)" || fail "no folder $library (--library)"; fi
+if [ -n "$library" ]; then
+  voluspa="$(cd "$library" 2>/dev/null && pwd)" || fail "no folder $library (--library)"
+  [ -f "$voluspa/library.yaml" ] || fail "$voluspa/library.yaml is missing: --library is a Voluspa folder, which holds library.yaml"
+fi
 kit="$odin/testdata/smoke-content"
 for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
   [ -f "$f" ] || fail "$f is missing (--yggdrasil)"
@@ -87,6 +94,43 @@ ygg_guard smoke-content "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 # A ' & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
 case "$umbrella$dir$engine$voluspa" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
+
+# Whether a run must bind an API contract comes from its graph, not from a flag: a graph with a contract node binds
+# one. graph_file NAME prints the graph.yaml the run of NAME reads from the Voluspa folder: voluspa/PART is the library
+# graph graphs/PART/graph.yaml, a bare NAME the graph pack NAME/ (the file its pack.yaml's graph: names, else
+# graph.yaml). Only Voluspa holds graphs among the config's libraries, so another library's name fails.
+graph_file() {
+  local g
+  case "$1" in
+    voluspa/*) printf '%s\n' "$voluspa/graphs/${1#voluspa/}/graph.yaml" ;;
+    */*) return 1 ;;
+    *)
+      g="$(sed -n -E "s/^graph:[[:space:]]*[\"']?([^\"'[:space:]#]+).*/\1/p" "$voluspa/$1/pack.yaml" 2>/dev/null | head -n 1)"
+      printf '%s\n' "$voluspa/$1/${g:-graph.yaml}"
+      ;;
+  esac
+}
+# binds_contract FILE [SEEN]: exit 0 when the graph in FILE, or a Voluspa graph part it includes (graph: voluspa/PART,
+# at any depth), has a node that uses the step jormungandr/contract, in YAML's block or flow style. Comment lines do
+# not count; a gate named pointer-contract or a step jormungandr/contract-review is no contract node.
+binds_contract() {
+  local f="$1" seen="${2:-}" part
+  case " $seen " in *" $f "*) return 1 ;; esac
+  [ -f "$f" ] || return 1 # a missing part: ygg run refuses the graph
+  grep -v '^[[:space:]]*#' "$f" | grep -q -E "(^|[{,[:space:]])step:[[:space:]]*[\"']?jormungandr/contract[\"']?[[:space:]]*([,}#]|\$)" && return 0
+  while IFS= read -r part; do
+    binds_contract "$voluspa/graphs/$part/graph.yaml" "$seen $f" && return 0
+  done < <(grep -v '^[[:space:]]*#' "$f" | sed -n -E "s/^(.*[{,[:space:]])?graph:[[:space:]]*[\"']?voluspa\/([a-z0-9][a-z0-9-]*).*/\2/p")
+  return 1
+}
+contract_graphs=" " # the graphs of this smoke that bind a contract, each between spaces
+graphs=(software voluspa/software)
+[ -z "$graph" ] || graphs=("$graph")
+for g in "${graphs[@]}"; do
+  gf="$(graph_file "$g")" || fail "--graph $g: the runs read graphs from the Voluspa folder only (voluspa/NAME, or a graph pack's NAME)"
+  [ -f "$gf" ] || fail "the graph $g has no $gf (--library, or the umbrella's voluspa); the smoke reads it to know whether the run must bind a contract"
+  ! binds_contract "$gf" || contract_graphs+="$g "
+done
 
 work="$(mktemp -d "$dir/smoke-content-$(date +%Y%m%d-%H%M%S).XXXX")"
 chmod 755 "$work"
@@ -168,7 +212,13 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
   local said="ended done"
   [ "$rc" -eq 0 ] || said="did not end done"
   verdict "$rc" "the $3 run $said (exit $run_rc, run ${R##*/}; its output is $work/$1-run.txt)"
-  [ ! -f "$p/docs/contract/openapi.yaml" ] || bound "$1" "$3"
+  # A run that published a contract is held to it; a run whose graph has a contract node and that published none
+  # fails, so a contract step that publishes nothing, or an Odin that stops binding, is no silent PASS.
+  if [ -f "$p/docs/contract/openapi.yaml" ]; then
+    bound "$1" "$3"
+  elif [[ "$contract_graphs" == *" $2 "* ]]; then
+    verdict 1 "the $3 run bound no contract: its graph has a contract node (jormungandr/contract), and $p/docs/contract/openapi.yaml is missing (Odin publishes it from that step)"
+  fi
 }
 
 # The kit's leaves that hold the binding contract: the API realm's contract (leaf.contract) and the web realm's copy
