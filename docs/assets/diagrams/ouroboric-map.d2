@@ -14,7 +14,7 @@ ouroboric: "Ouroboric: the company\ncharter, standards, journal, brand" {
     ginnungagap: "Ginnungagap\nmakes realms (later)" {style.stroke-dash: 4}
     realms: "Realms\nMidgard, Helheim (v0)\nJotunheim, Muspelheim (later)"
     gungnir: "Gungnir\ncontract for all modules" {style.stroke-dash: 4}
-    later: "Later: Ratatoskr routing, Norns observability,\nMimir benchmarks, Bragi content" {style.stroke-dash: 4}
+    later: "Later: Ratatoskr routing, Norns observability,\nBragi content" {style.stroke-dash: 4}
     realms -> odin: "recipes"
     asgard -> odin: "recipe (later)" {style.stroke-dash: 4}
     odin -> jorm
@@ -23,8 +23,14 @@ ouroboric: "Ouroboric: the company\ncharter, standards, journal, brand" {
     voluspa -> odin: "graphs"
     ginnungagap -> realms: "creates" {style.stroke-dash: 4}
   }
+  urd: "Urd: the record and the council\nledgers, approvals, exceptions"
+  mimir: "Mimir: the benchmarks\nunlisted submodule, beyond the factory's reach"
+  hvergelmir: "Hvergelmir: what gnaws at the tree\nguardrails and the baseline"
 }
 products: "Companies and products it makes\ne.g. photografy, client gallery"
 founder -> ouroboric.yggdrasil.asgard: "approves direction" {style.stroke: ${accent}; style.stroke-width: 3}
 ouroboric.yggdrasil -> products: "kickstarts (Asgard realm), builds and verifies (the other realms)"
+ouroboric.mimir -> ouroboric.yggdrasil: "measures" {style.stroke-dash: 4}
+ouroboric.hvergelmir -> ouroboric.yggdrasil: "guards" {style.stroke-dash: 4}
+ouroboric.urd -> ouroboric.yggdrasil: "records" {style.stroke-dash: 4}
 products -> ouroboric: "lessons and benchmarks feed back" {style.stroke-dash: 4; style.stroke: ${accent}}

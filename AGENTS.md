@@ -25,11 +25,18 @@ loosen these.
    `scripts/orgs/local/`, and only generic examples are committed. Docs, plans and fixtures never name
    an operator either: `scripts/check-repos.sh --check operator` fails when they do.
 
+## Standards
+
+This repo obeys these standards, merged from the top down. A lower one may add or tighten, never loosen.
+
+1. [Ouroboric](standards/README.md)
+
 ## Map
 
 - Company direction: `docs/1-company/` (charter, roadmap, budget, legal, readiness, repositories).
-- Standards: `docs/4-ways-of-working/` (spec-driven development, docs standard, writing styles,
-  diagrams).
+- Standards: `standards/` (the docs standard, writing styles, and the wells: `urd/`, `hvergelmir/`). Every rule
+  there binds the products below.
+- Ways of working: `docs/4-ways-of-working/` (spec-driven development, diagrams).
 - Research and journal: `docs/5-research/`, `docs/6-journal/`.
 - Brand: `docs/7-branding/` (story, identity, logo).
 
