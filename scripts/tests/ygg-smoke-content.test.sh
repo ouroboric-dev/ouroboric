@@ -32,9 +32,19 @@ U="$T/umbrella"
 K="$U/odin/testdata/smoke-content"
 mkdir -p "$K" "$U/midgard-react/testdata/design-input" "$U/voluspa"
 printf '{}\n' >"$U/midgard-react/testdata/design-input/tokens.json"
+# Jormungandr's steps and loop as the smoke reads them: a step's output is in its manifest. contract writes the API
+# contract (ygg.contract/v1), as Jormungandr's does; so does api-contract, a step of another name; the rest do not.
+for st in spec:ygg.spec/v1 contract:ygg.contract/v1 api-contract:ygg.contract/v1 contract-review:ygg.review/v1; do
+  mkdir -p "$U/jormungandr/steps/${st%%:*}"
+  printf 'name: %s\nversion: 1.0.0\nrole: planner\noutput: %s\n' "${st%%:*}" "${st#*:}" >"$U/jormungandr/steps/${st%%:*}/step.yaml"
+done
+mkdir -p "$U/jormungandr/loops/implement"
+printf 'name: implement\noutput: ygg.implement/v1\n' >"$U/jormungandr/loops/implement/loop.yaml"
+printf 'name: jormungandr\nlevels: [steps, loops]\n' >"$U/jormungandr/library.yaml"
 # voluspa_lib DIR: a Voluspa folder as the smoke reads it: library.yaml, the graph pack software (pack.yaml and its
 # graph) and the library graph software (graphs/software/graph.yaml). Neither graph has a contract node: each has a
-# task's contract gate (gate: pointer-contract), which is no contract step.
+# task's contract gate (gate: pointer-contract), which is no contract step, and the library graph has keys that end in
+# step and output (sidestep, prior_output) with a contract's values, which are no node's step or output.
 voluspa_lib() {
   mkdir -p "$1/software" "$1/graphs/software"
   printf 'name: voluspa\nlevels: [graphs]\n' >"$1/library.yaml"
@@ -42,7 +52,8 @@ voluspa_lib() {
   printf 'name: software\nnodes:\n  - id: spec\n    stage: spec\n  - id: contract-gate\n    kind: gate\n    gate: pointer-contract\n' >"$1/software/graph.yaml"
   printf '%s\n' '# A step contract would bind it: step: jormungandr/contract' 'name: software' 'nodes:' '  - id: spec' \
     '    step: jormungandr/spec' '  - graph: voluspa/ui-design' '  - id: contract-gate' '    kind: gate' '    gate: pointer-contract' \
-    '  - id: other' '    step: jormungandr/contract-review' >"$1/graphs/software/graph.yaml"
+    '  - id: other' '    step: jormungandr/contract-review' '    sidestep: jormungandr/contract' '    prior_output: ygg.contract/v1' \
+    '  - id: tasks' '    kind: foreach' '    nodes:' '      - id: implement' '        loop: jormungandr/implement' >"$1/graphs/software/graph.yaml"
 }
 voluspa_lib "$U/voluspa"
 printf '# Brief\n' >"$K/brief.md"
@@ -281,7 +292,7 @@ new_case; one
 check "a contract graph, no contract: exit 1" [ "$rc" -eq 1 ]
 check "a contract graph, no contract: the run still ended done" passes "the voluspa/software-contract run ended done"
 check "a contract graph, no contract: FAIL names the missing contract" fails "the voluspa/software-contract run bound no contract: .*docs/contract/openapi.yaml is missing"
-check "a contract graph, no contract: FAIL names the graph's contract node" fails "the voluspa/software-contract run bound no contract: its graph has a contract node \(jormungandr/contract\)"
+check "a contract graph, no contract: FAIL names the graph's contract node" fails "the voluspa/software-contract run bound no contract: its graph has a node that writes ygg.contract/v1 \(step jormungandr/contract\)"
 check "a contract graph, no contract: the verdict names it" has "smoke-content: FAIL (the voluspa/software-contract run bound no contract"
 # A contract node in a graph part the graph includes binds the run too; written in YAML's flow style here.
 mkdir -p "$LIB/graphs/with-part" "$LIB/graphs/contract-part"
@@ -297,6 +308,48 @@ check "one graph with no contract node: verdict" has "smoke-content: PASS"
 check "one graph with no contract node: no line about a contract" hasnt "contract"
 new_case; smoke --graph software --library "$LIB"
 check "the pack alone: exit 0, no line about a contract" bash -c '[ "$1" -eq 0 ] && ! grep -q contract "$2"' _ "$rc" "$T/out"
+# Odin binds a run whose graph has a node that writes ygg.contract/v1, whatever writes it: an inline node whose output
+# is that, a fan-out that assembles it, or a step of any name whose manifest declares it.
+mkdir -p "$LIB/graphs/inline-contract" "$LIB/graphs/fanout-contract" "$LIB/graphs/named-contract"
+printf '%s\n' 'name: inline-contract' 'nodes:' '  - id: api' '    kind: agent' '    role: planner' '    output: ygg.contract/v1' >"$LIB/graphs/inline-contract/graph.yaml"
+printf '%s\n' 'name: fanout-contract' 'nodes:' '  - { id: api, kind: fanout, assemble: ygg.contract/v1 }' >"$LIB/graphs/fanout-contract/graph.yaml"
+printf '%s\n' 'name: named-contract' 'nodes:' '  - id: api' '    step: jormungandr/api-contract' >"$LIB/graphs/named-contract/graph.yaml"
+new_case; smoke --graph voluspa/inline-contract --library "$LIB"
+check "an inline node that writes the contract, no contract: exit 1" [ "$rc" -eq 1 ]
+check "an inline node that writes the contract, no contract: FAIL names it" fails "the voluspa/inline-contract run bound no contract: its graph has a node that writes ygg.contract/v1 \(output: ygg.contract/v1\)"
+new_case; smoke --graph voluspa/fanout-contract --library "$LIB"
+check "a fan-out that assembles the contract, no contract: FAIL" fails "the voluspa/fanout-contract run bound no contract"
+new_case; smoke --graph voluspa/named-contract --library "$LIB"
+check "a step of another name that writes the contract, no contract: exit 1" [ "$rc" -eq 1 ]
+check "a step of another name that writes the contract, no contract: FAIL names it" fails "the voluspa/named-contract run bound no contract: its graph has a node that writes ygg.contract/v1 \(step jormungandr/api-contract\)"
+# A pack's graph is the file its pack.yaml names: here flow.yaml, which writes the contract; its graph.yaml does not.
+mkdir -p "$LIB/contract-pack"
+printf 'name: contract-pack\nversion: 0.1.0\ngraph: flow.yaml\n' >"$LIB/contract-pack/pack.yaml"
+printf '%s\n' 'name: contract-pack' 'nodes:' '  - id: spec' '    stage: spec' >"$LIB/contract-pack/graph.yaml"
+printf '%s\n' 'name: contract-pack' 'nodes:' '  - id: api' '    stage: contract' '    output: ygg.contract/v1' >"$LIB/contract-pack/flow.yaml"
+new_case; smoke --graph contract-pack --library "$LIB"
+check "a pack whose pack.yaml names its graph, no contract: exit 1" [ "$rc" -eq 1 ]
+check "a pack whose pack.yaml names its graph, no contract: FAIL" fails "the contract-pack run bound no contract"
+
+# --- a library that is a git folder is read as the run reads it, at its HEAD, not its working tree ---
+GLIB="$T/git-voluspa"
+voluspa_lib "$GLIB"
+mkdir -p "$GLIB/graphs/software-contract"
+cp "$LIB/graphs/software-contract/graph.yaml" "$GLIB/graphs/software-contract/graph.yaml"
+git -C "$GLIB" init -q -b main && git -C "$GLIB" add -A && git -C "$GLIB" -c user.name=t -c user.email=t@example.invalid commit -q -m draft
+printf '%s\n' '  - id: contract' '    step: jormungandr/contract' >>"$GLIB/graphs/software/graph.yaml"
+printf '%s\n' 'name: software-contract' 'nodes:' '  - id: spec' '    step: jormungandr/spec' >"$GLIB/graphs/software-contract/graph.yaml"
+mkdir -p "$GLIB/graphs/untracked"
+cp "$LIB/graphs/software-contract/graph.yaml" "$GLIB/graphs/untracked/graph.yaml"
+new_case; smoke --graph voluspa/software --library "$GLIB"
+check "a contract step not committed does not count: exit 0" [ "$rc" -eq 0 ]
+check "a contract step not committed does not count: no line about a contract" hasnt "contract"
+new_case; smoke --graph voluspa/software-contract --library "$GLIB"
+check "a committed contract step counts, though the working tree dropped it: exit 1" [ "$rc" -eq 1 ]
+check "a committed contract step counts, though the working tree dropped it: FAIL" fails "the voluspa/software-contract run bound no contract"
+new_case; smoke --graph voluspa/untracked --library "$GLIB"
+check "a graph not committed is refused: exit 2" [ "$rc" -eq 2 ]
+check "a graph not committed is refused: says HEAD" has "at HEAD"
 
 # --- the new options' refusals, before anything is made ---
 new_case; smoke --graph
