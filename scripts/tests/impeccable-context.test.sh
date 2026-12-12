@@ -144,6 +144,102 @@ c_constants() {
   py "assert ic.SCHEMA == 'impeccable.record-context/v1'; assert ic.HOWS == ('generated', 'faked-in-browser', 'live'); assert ic.SAW == ('none', 'memory', 'earlier-report', 'unknown')"
 }
 
+# not_comparable on two copies of the canonical context, changed case by case.
+c_same() {
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+b['build'] = {'tree': '1' * 40}; b['judge_saw'] = ['memory', 'earlier-report']; a['judge_saw'] = ['unknown']
+assert ic.not_comparable('critique', a, 'critique', b) == [], ic.not_comparable('critique', a, 'critique', b)" "$T/canon.yaml"
+}
+c_kind() {
+  py "
+a = ic.loads(open(sys.argv[1]).read())
+r = ic.not_comparable('critique', a, 'audit', a); assert r == ['kind'], r" "$T/canon.yaml"
+}
+c_runs() {
+  # 22-09-03Z judged one run (the 24); 02-04-13Z judged three (the 26).
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+a['subject']['runs'] = ['20261209-014714-8f75c8']
+b['subject']['runs'] = ['20261211-020655-265c40', '20261212-015000-350025', '20261209-014714-8f75c8']
+r = ic.not_comparable('critique', a, 'critique', b); assert 'subject.runs' in r, r
+b['subject']['runs'] = ['20261209-014714-8f75c8']; assert ic.not_comparable('critique', a, 'critique', b) == []
+a['subject']['runs'] = ['x', 'y']; b['subject']['runs'] = ['y', 'x']
+assert ic.not_comparable('critique', a, 'critique', b) == ['subject.runs']
+a['subject']['runs'] = 'unknown'; b['subject']['runs'] = 'unknown'
+assert ic.not_comparable('critique', a, 'critique', b) == ['subject.runs']
+a['subject']['runs'] = ['unknown']; b['subject']['runs'] = ['unknown']
+assert ic.not_comparable('critique', a, 'critique', b) == ['subject.runs']" "$T/canon.yaml"
+}
+c_unknown() {
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+b['impeccable'] = 'unknown'
+assert ic.not_comparable('critique', a, 'critique', b) == ['impeccable']
+assert ic.not_comparable('critique', b, 'critique', a) == ['impeccable']
+assert ic.not_comparable('critique', b, 'critique', b) == ['impeccable']
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+a['subject']['states'] = 'unknown'
+assert ic.not_comparable('critique', a, 'critique', b) == ['subject.states']
+assert ic.not_comparable('critique', b, 'critique', a) == ['subject.states']" "$T/canon.yaml"
+}
+c_absent() {
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+del a['subject']['states']['waiting']['since']; del b['subject']['states']['waiting']['since']
+assert ic.not_comparable('critique', a, 'critique', b) == []
+del b['scope']; del a['scope']
+assert ic.not_comparable('critique', a, 'critique', b) == []
+b = ic.loads(open(sys.argv[1]).read())
+r = ic.not_comparable('critique', a, 'critique', b); assert r == ['subject.states.waiting.since', 'scope'], r
+r = ic.not_comparable('critique', b, 'critique', a); assert r == ['subject.states.waiting.since', 'scope'], r" "$T/canon.yaml"
+}
+c_last_visit() {
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+b['subject']['states']['waiting']['last_visit'] = 'at-spec-gate'
+r = ic.not_comparable('critique', a, 'critique', b); assert r == ['subject.states.waiting.last_visit'], r" "$T/canon.yaml"
+}
+c_order() {
+  py "
+a = ic.loads(open(sys.argv[1]).read()); b = ic.loads(open(sys.argv[1]).read())
+S = b['subject']['states']
+S['waiting']['how'] = 'live'; S['stalled-2h']['how'] = 'live'
+S['waiting']['since'] = '1d'; S['moved-on-gate']['since'] = '1d'
+S['waiting']['last_visit'] = 'x'
+b['subject']['fixture'] = 'other/1'; b['subject']['runs'] = ['r']
+b['subject']['fixture_source'] = '2' * 40; b['scope'] = 's'; b['impeccable'] = '5'
+r = ic.not_comparable('audit', a, 'critique', b)
+want = ['kind', 'subject.fixture', 'subject.runs', 'subject.states.stalled-2h.how', 'subject.states.waiting.how',
+        'subject.states.moved-on-gate.since', 'subject.states.waiting.since',
+        'subject.states.waiting.last_visit', 'subject.fixture_source', 'scope', 'impeccable']
+assert r == want, (r, want)
+# different state names: only subject.states, no per-state fields
+del b['subject']['states']['waiting']; b['subject']['fixture'] = a['subject']['fixture']
+r = ic.not_comparable('critique', a, 'critique', b)
+assert 'subject.states' in r and not [x for x in r if x.startswith('subject.states.')], r" "$T/canon.yaml"
+}
+c_loads_spaces() {
+  py "
+c = ic.loads('a: x\nb:  [p, q]\nc:   plain\nd:  {how: live}\n')
+assert c == {'a': 'x', 'b': ['p', 'q'], 'c': 'plain', 'd': {'how': 'live'}}, c"
+}
+c_state_name() {
+  py "
+c = ic.loads(open(sys.argv[1]).read())
+c['subject']['states']['bad name'] = {'how': 'live'}
+p = ic.problems(c, []); assert p == ['subject.states.bad name: not a valid state name'], p
+c = ic.loads(open(sys.argv[1]).read())
+c['subject']['states']['a/b'] = {'how': 'live'}
+p = ic.problems(c, []); assert p == ['subject.states.a/b: not a valid state name'], p" "$T/canon.yaml"
+}
+c_how_missing() {
+  py "
+c = ic.loads(open(sys.argv[1]).read())
+c['subject']['states']['waiting'] = {'since': '1d'}
+p = ic.problems(c, []); assert p == ['subject.states.waiting.how: missing'], p" "$T/canon.yaml"
+}
+
 check "roundtrip: the design's example comes back as the same text" c_roundtrip
 check "bad yaml: tab, anchor, multi-line scalar raise ValueError with a line number" c_bad_yaml
 check "short hash is refused" c_short_hash
@@ -154,4 +250,14 @@ check "forbidden content is refused" c_forbidden
 check "schema and unknown top-level keys" c_schema_and_extra
 check "context_path" c_context_path
 check "constants" c_constants
+check "same context apart from build and judge_saw is comparable" c_same
+check "a different kind is not comparable" c_kind
+check "the 24 and the 26 differ in subject.runs; runs compare in order; unknown runs fail" c_runs
+check "unknown on either side fails" c_unknown
+check "absent on both sides is equal; absent on one side fails" c_absent
+check "a different last_visit fails" c_last_visit
+check "fields come in the design's order; different state names give subject.states alone" c_order
+check "loads: more than one space after the colon" c_loads_spaces
+check "problems: invalid state name" c_state_name
+check "problems: state without how" c_how_missing
 exit "$fail"

@@ -23,6 +23,7 @@ SUBJECT_ORDER = ("fixture", "fixture_source", "runs", "states")
 STATE_ORDER = ("how", "since", "last_visit")
 ALWAYS_QUOTED = ("note", "scope")
 
+STATE_NAME = re.compile(r"[A-Za-z0-9_-]+")
 PLAIN = re.compile(r"[A-Za-z0-9._/:+_-]+")
 KEY = re.compile(r"([A-Za-z0-9_-]+):(?: (.*))?$")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -147,6 +148,8 @@ def loads(text):
             if not m:
                 _fail(n, "not a 'key: value' line (multi-line scalars are not supported): " + body)
             key, rest = m.group(1), m.group(2)
+            if rest is not None:
+                rest = rest.strip()
             if key in out:
                 _fail(n, "duplicate key " + key)
             pos[0] += 1
@@ -292,6 +295,9 @@ def problems(ctx, operator_names):
         states = {}
     for name, st in states.items():
         base = "subject.states." + name
+        if not STATE_NAME.fullmatch(name):
+            out.append(base + ": not a valid state name")
+            continue
         if _unknown_ok(st):
             continue
         if not isinstance(st, dict):
@@ -300,7 +306,9 @@ def problems(ctx, operator_names):
         for k in st:
             if k not in STATE_ORDER:
                 out.append("%s.%s: not a field of %s" % (base, k, SCHEMA))
-        if "how" in st and st["how"] != "unknown" and st["how"] not in HOWS:
+        if "how" not in st:
+            out.append(base + ".how: missing")
+        elif st["how"] != "unknown" and st["how"] not in HOWS:
             out.append(base + ".how: not one of " + ", ".join(HOWS))
         for k in ("since", "last_visit"):
             if k in st:
@@ -339,3 +347,45 @@ def problems(ctx, operator_names):
 
 def context_path(record_path):
     return record_path + ".context.yaml"
+
+
+def _same(x, y):
+    """Equal for the comparison: absent on both sides, or the same value and neither is unknown."""
+    if x is None and y is None:
+        return True
+    return x == y and x != "unknown" and x != ["unknown"]
+
+
+def not_comparable(kind_a, a, kind_b, b):
+    """The dotted names of the fields that differ or are unknown on either side, in the order of design section 7.
+
+    build and judge_saw are never compared. Empty means the two records can be compared.
+    """
+    out = []
+    if kind_a != kind_b or kind_a == "unknown":
+        out.append("kind")
+    sa, sb = a.get("subject") or {}, b.get("subject") or {}
+    for f in ("fixture", "runs"):
+        if not _same(sa.get(f), sb.get(f)):
+            out.append("subject." + f)
+    ta, tb = sa.get("states"), sb.get("states")
+    if ta == "unknown" or tb == "unknown":
+        out.append("subject.states")
+    else:
+        ta, tb = ta or {}, tb or {}
+        if set(ta) != set(tb):
+            out.append("subject.states")
+        else:
+            for f in STATE_ORDER:
+                for name in sorted(ta):
+                    x, y = ta[name], tb[name]
+                    if x == "unknown" or y == "unknown":
+                        out.append("subject.states.%s.%s" % (name, f))
+                    elif not _same(x.get(f), y.get(f)):
+                        out.append("subject.states.%s.%s" % (name, f))
+    if not _same(sa.get("fixture_source"), sb.get("fixture_source")):
+        out.append("subject.fixture_source")
+    for f in ("scope", "impeccable"):
+        if not _same(a.get(f), b.get(f)):
+            out.append(f)
+    return out
