@@ -2,8 +2,9 @@
 
 The names **Ouroboric**, **ouroboric.dev**, **Yggdrasil**, **Asgard**, the names of their modules
 (**Odin**, **Gleipnir**, **Jormungandr**, **Gungnir**, **Havamal**, **Ginnungagap**, **Ratatoskr**,
-**Norns**, **Mimir**, **Bragi**) as used for these projects, and the Ouroboric logos are **not**
-licensed under the code or documentation licences. The licences cover the code and the text, not the
+**Norns**, **Mimir**, **Bragi**) as used for these projects, the Ouroboric logos, and the drawings of
+the logo's serpent that the products draw (such as odin's `docs/serpent/*.svg`) are **not** licensed
+under the code or documentation licences. The licences cover the code and the text, not the
 names or the brand.
 
 **You may:**
