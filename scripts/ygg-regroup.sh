@@ -28,15 +28,22 @@
 #        (the live worktrees of its .git must point back at it, as above); the new path does not exist or is an empty folder, on the same file system,
 #        with no link on the way and no other leaf's path above or below it; every `.git` inside the old folder (found
 #        with find) is the .git file of a live worktree of that leaf, with an absolute gitdir; no worktree of another
-#        repo lives there (the refusal names `git worktree move`); and no process has its cwd in the old folder
-#        (/proc/*/cwd; unreadable entries are skipped; the PIDs are named; checked again just before the first move).
+#        repo lives there (the refusal names `git worktree move`); and no process has its cwd in the old folder, or,
+#        for a full clone, in one of its live worktrees outside it, whose git dir moves (/proc/*/cwd; unreadable
+#        entries are skipped; the PIDs and the worktree are named; checked again just before the first move).
 #        --force-cwd skips only the cwd check.
 #      * When a run or its rollback was killed half way, it refuses, names each leaf's state, and prints the commands
 #        that bring each leaf back to its old path, indented and ready to paste: for a leaf whose old folder is missing
 #        and whose new path holds it, and for a leaf at its old path whose .git file, core.worktree or nested admin
 #        entries name another path, or, for a full clone, whose admin entries or worktree .git files name the new
-#        path. Run them, then run this script again.
-#   2. The plan: one line per leaf, `NAME: OLD -> NEW`, or "nothing to move". --dry-run stops here (exit 0).
+#        path. The commands also remove the stray temp files (FILE.ygg-regroup) a stop between a write and its rename
+#        left next to a file the script rewrites. Run them, then run this script again. A stray found while every
+#        leaf is at its old path is named in the plan and removed by the run, after the checks.
+#   2. The plan: one line per leaf, `NAME: OLD -> NEW`, or "nothing to move". Then a NEEDS REPAIR line for each
+#      worktree entry of a full clone whose folder is missing (prunable, or locked and moved by hand): the entry moves
+#      with the clone, so a worktree moved by hand works before the run and not after. The lines give the command
+#      to run after the run, `git -C NEW worktree repair PATH`, or the commands that move the entry into a backup.
+#      --dry-run stops here (exit 0).
 #   3. For each leaf: mkdir -p the parent, mv the folder (everything in it moves: untracked files, the .git file,
 #      nested worktrees), write its .git file with the relative gitdir for its new depth, set core.worktree in the
 #      module dir's config to the relative path of the new folder, and write the new path into the admin `gitdir`
@@ -62,7 +69,8 @@
 #      NEW/.git/worktrees/<id>), the entry naming it, and `worktree list` not
 #      calling it prunable. Entries another session adds or removes during the run are not checked. For the umbrella:
 #      HEAD is REF; its status shows no leaf folder deleted or untracked; its unstaged diff of tracked files is
-#      unchanged (go.work.sum's local change is kept); every untracked entry it had is still there.
+#      unchanged (go.work.sum's local change is kept); every untracked entry it had is still there. The NEEDS REPAIR
+#      lines are printed again, and the last line says how many entries need repair (the exit code stays 0).
 # A second run on a regrouped umbrella prints "nothing to move", fast-forwards if REF moved on, and verifies.
 # Exit: 0 done, 1 a step or a verification failed, 2 refused (nothing was changed).
 # For tests only: YGG_REGROUP_TEST_FAIL=merge makes the fast-forward fail after the moves; after N moves, or just
@@ -70,7 +78,8 @@
 # leaf's old folder with a file in it (YGG_REGROUP_TEST_REMAKE_OLD=1, not with merge), sleep
 # (YGG_REGROUP_TEST_PAUSE=SECONDS), write a line (YGG_REGROUP_TEST_ECHO=1) and send itself a signal
 # (YGG_REGROUP_TEST_SIGNAL=NAME); YGG_REGROUP_TEST_KILL_IN_ROLLBACK=1 makes it SIGKILL itself in a rollback, just after
-# moving the first leaf back.
+# moving the first leaf back; YGG_REGROUP_TEST_KILL_IN_WRITE=FILE makes it SIGKILL itself between writing
+# FILE.ygg-regroup and renaming it over FILE.
 set -euo pipefail
 # A GIT_DIR or GIT_WORK_TREE from the caller would point every git command below somewhere else.
 # shellcheck disable=SC2046 # one variable name per word
@@ -215,21 +224,58 @@ entries() {
     else printf '%s\t%s\tmissing\n' "$a" "${g%/.git}"; fi
   done
 }
-cwd_holders() { # the processes whose cwd is in a folder that moves, one per line
-  local d c name
+cwd_holders() { # the processes whose cwd is in a folder that moves, or in a worktree of a full clone that moves
+  local d c name i a wp
+  local -a dirs=() labels=()
+  for name in "${moves[@]}"; do
+    dirs+=("$U/${head_path[$name]}") labels+=("")
+    [ -n "${full[$name]:-}" ] && [ -f "$W/$name.live" ] || continue
+    while IFS=$'\t' read -r a wp; do
+      if ! under "$wp" "$U/${head_path[$name]}"; then dirs+=("$wp") labels+=(", in $name's worktree $wp"); fi
+    done <"$W/$name.live"
+  done
   for d in /proc/[0-9]*; do
     c="$(readlink -- "$d/cwd" 2>/dev/null)" || continue
-    for name in "${moves[@]}"; do
-      if under "$c" "$U/${head_path[$name]}"; then
-        echo "${d#/proc/} ($(cat -- "$d/comm" 2>/dev/null || echo '?'), cwd $c)"
+    for i in "${!dirs[@]}"; do
+      if under "$c" "${dirs[$i]}"; then
+        echo "${d#/proc/} ($(cat -- "$d/comm" 2>/dev/null || echo '?'), cwd $c${labels[$i]})"
         break
       fi
     done
   done
 }
 is_full_at() { [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; } # DIR: the leaf at DIR is a full clone (its .git a folder)
+# stray_files NAME DIR: the temp files (FILE.ygg-regroup) a run stopped between a write and its rename may have left
+# next to the files it rewrites, for NAME's leaf at DIR: an absorbed leaf's .git file and the gitdir files of its
+# module dir's worktree entries; a full clone's admin gitdir files and the .git file of each worktree they name. Only
+# a regular file with that exact name, next to a file of that name.
+stray_files() {
+  local name="$1" x="$2" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" a g wp md f
+  local -a cand=()
+  if is_full_at "$x"; then
+    for a in "$x"/.git/worktrees/*/; do
+      a="${a%/}"
+      [ -f "$a/gitdir" ] || continue
+      cand+=("$a/gitdir.ygg-regroup")
+      g="$(cat -- "$a/gitdir")" wp="${g%/.git}"
+      if under "$wp" "$n"; then wp="$x${wp#"$n"}"; elif under "$wp" "$o"; then wp="$x${wp#"$o"}"; fi
+      if [ -f "$wp/.git" ]; then cand+=("$wp/.git.ygg-regroup"); fi
+    done
+  else
+    if [ -f "$x/.git" ]; then cand+=("$x/.git.ygg-regroup"); fi
+    if md="$(moddir_of "$name")"; then
+      for a in "$md"/worktrees/*/; do
+        if [ -f "${a%/}/gitdir" ]; then cand+=("${a%/}/gitdir.ygg-regroup"); fi
+      done
+    fi
+  fi
+  for f in "${cand[@]}"; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s\n' "$f"; fi
+  done
+  return 0
+}
 # recipe NAME [AT]: the commands that bring NAME's leaf back to its old path with links for it there. When the leaf is
-# at its new path, a mv first, and an rmdir of each folder above the new path that is then empty. With AT=new the
+# at its new path, a mv first, an rm of each stray temp file (stray_files), and an rmdir of each folder above the new path that is then empty. With AT=new the
 # leaf is taken to be at its new path even though something is at the old one (the operator moves that aside first).
 # An absorbed leaf gets its .git file, core.worktree and the admin entries of its nested worktrees; a full clone gets
 # the .git files of its worktrees that name its git dir at the new path, and the admin entries of its nested ones.
@@ -241,6 +287,10 @@ recipe() {
   if [ "${2:-}" = new ] || { [ ! -e "$o" ] && [ -d "$n" ]; }; then cur="$n"; fi
   echo "    ( set -e"
   if [ -n "$cur" ]; then printf '    mv -T -- %q %q\n' "$n" "$o"; fi
+  while IFS= read -r p; do
+    if [ -n "$cur" ] && under "$p" "$n"; then p="$o${p#"$n"}"; fi
+    printf '    rm -f -- %q\n' "$p"
+  done < <(stray_files "$name" "${cur:-$o}")
   if is_full_at "${cur:-$o}"; then
     for a in "${cur:-$o}"/.git/worktrees/*/; do
       a="${a%/}" id="${a##*/}"
@@ -312,6 +362,7 @@ done
 [ -z "$half" ] || refuse "a run or its rollback was stopped half way. These commands bring each leaf back to its old path; then run this script again:
 $half"
 
+stamp="$(date +%Y%m%d-%H%M%S)"
 declare -A moddir=() gitfile_orig=() cw_orig=() full=()
 all_paths=()
 for name in "${!head_path[@]}"; do all_paths+=("${head_path[$name]}"); done
@@ -389,7 +440,7 @@ if [ "${#moves[@]}" -gt 0 ]; then
   done
   declare -A seen=() names=()
   problems=""
-  stale_dir="${roots[0]}/regroup-stale-$(date +%Y%m%d-%H%M%S)" # the umbrella's git dir, outside every worktrees/
+  stale_dir="${roots[0]}/regroup-stale-$stamp" # the umbrella's git dir, outside every worktrees/
   stale_label() { if [ "$1" = "${roots[0]}" ]; then echo umbrella; else echo "${1##*/}"; fi; } # ROOT
   : >"$W/entries"
   for root in "${roots[@]}"; do
@@ -452,23 +503,53 @@ fi
 
 if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
   held="$(cwd_holders)"
-  [ -z "$held" ] || refuse "these processes have their cwd in a folder that moves; stop them or cd them away (--force-cwd skips this check):
+  [ -z "$held" ] || refuse "these processes have their cwd in a folder that moves, or in a worktree of a full clone that moves (its git dir moves); stop them or cd them away (--force-cwd skips this check):
 $(printf '%s\n' "$held" | indent)"
 fi
 
 # --- 2. The plan ---------------------------------------------------------------------------------------------------
 say "umbrella $U at ${head_sha:0:12}; $REF is ${ref_sha:0:12}"
 for x in "${notes[@]}"; do echo "$x"; done
+# repair_note NAME ADMIN PATH: a worktree entry of a full clone whose folder PATH is missing (prunable, or locked and
+# moved by hand). Its entry moves with the clone; a worktree moved by hand still names the old entry, so it works
+# before the run and not after. The lines say what to run after the run.
+repair_note() {
+  local name="$1" a="$2" wp="$3" n="$U/${ref_path[$1]}" id lock=""
+  id="${a##*/}"
+  if [ -e "$a/locked" ]; then lock=" (locked)"; fi
+  echo "NEEDS REPAIR after the run: $name: its worktree entry $id$lock names the missing folder $wp. After the run the entry is $n/.git/worktrees/$id, and a worktree moved by hand still names the old one. If you moved it, this command, with PATH its folder, links it again:"
+  printf '    git -C %q worktree repair PATH\n' "$n"
+  echo "If it is gone, these commands move the entry, whole, out of the worktrees folder into a backup:"
+  printf '    ( set -e\n    mkdir -p -- %q\n    mv -- %q %q\n    )\n' "$n/.git/regroup-stale-$stamp" "$n/.git/worktrees/$id" "$n/.git/regroup-stale-$stamp/$id"
+}
+strays=()
+for name in "${moves[@]}"; do
+  while IFS= read -r f; do strays+=("$f"); done < <(stray_files "$name" "$U/${head_path[$name]}")
+done
 if [ "${#moves[@]}" -eq 0 ]; then
   say "nothing to move"
 else
   for name in "${moves[@]}"; do echo "$name: ${head_path[$name]} -> ${ref_path[$name]}"; done
+  for name in "${moves[@]}"; do
+    [ -n "${full[$name]:-}" ] || continue
+    while IFS=$'\t' read -r _ a wp _; do repair_note "$name" "$a" "$wp"; done < <(awk -F'\t' -v r="${moddir[$name]}" '$1 == r && $4 == "missing"' "$W/entries")
+  done
+  for f in "${strays[@]}"; do echo "NOTE a stray temp file from a stopped run: $f; the run removes it"; done
 fi
 if [ "$dry" = 1 ]; then
   if [ "$head_sha" = "$ref_sha" ]; then say "dry run: HEAD is $REF already"; else say "dry run: then a fast-forward to $REF"; fi
   say "dry run: nothing was changed"
   exit 0
 fi
+
+if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
+  held="$(cwd_holders)"
+  [ -z "$held" ] || refuse "these processes now have their cwd in a folder that moves, or in a worktree of a full clone that moves (--force-cwd skips this check):
+$(printf '%s\n' "$held" | indent)"
+fi
+for f in "${strays[@]}"; do
+  if [ -f "$f" ] && [ ! -L "$f" ]; then rm -f -- "$f" && say "removed the stray temp file $f"; fi
+done
 
 # --- The state before, for the verification --------------------------------------------------------------------------
 leafstate() { # DIR: the branch, HEAD and porcelain status of a leaf
@@ -485,8 +566,12 @@ git diff --ignore-submodules=all >"$W/super.diff"
 
 # --- 3. The moves --------------------------------------------------------------------------------------------------
 declare -A made=() moved=() emptied=() left=()
+place() { # FILE: FILE.ygg-regroup renamed over FILE
+  if [ "${YGG_REGROUP_TEST_KILL_IN_WRITE:-}" = "$1" ]; then kill -s KILL "$$"; fi
+  mv -f -- "$1.ygg-regroup" "$1"
+}
 write_file() { # FILE CONTENT: FILE holds CONTENT and a newline, written beside it and renamed over it
-  printf '%s\n' "$2" >"$1.ygg-regroup" && mv -f -- "$1.ygg-regroup" "$1"
+  printf '%s\n' "$2" >"$1.ygg-regroup" && place "$1"
 }
 # new_admin NAME ADMIN: where the worktree entry ADMIN is once the leaf is at its new path (a full clone's moves with
 # it; an absorbed leaf's stays in the module dir).
@@ -514,7 +599,7 @@ point_old() { # NAME: the leaf is at its old path again, with its original files
   if [ -n "${full[$name]:-}" ]; then
     while IFS=$'\t' read -r a wp; do
       if under "$wp" "$o"; then write_file "$a/gitdir" "$wp/.git" || rc=1; fi
-      { cp -p -- "$W/$name.wt.${a##*/}" "$wp/.git.ygg-regroup" && mv -f -- "$wp/.git.ygg-regroup" "$wp/.git"; } || rc=1
+      { cp -p -- "$W/$name.wt.${a##*/}" "$wp/.git.ygg-regroup" && place "$wp/.git"; } || rc=1
     done <"$W/$name.live"
     return "$rc"
   fi
@@ -609,11 +694,6 @@ test_hook() { # COUNT NAME: the test hook after COUNT moves, the last of NAME, o
   if [ -n "${YGG_REGROUP_TEST_SIGNAL:-}" ]; then kill -s "$YGG_REGROUP_TEST_SIGNAL" "$$"; fi
 }
 
-if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
-  held="$(cwd_holders)"
-  [ -z "$held" ] || refuse "these processes now have their cwd in a folder that moves (--force-cwd skips this check):
-$(printf '%s\n' "$held" | indent)"
-fi
 interrupted=0
 trap 'interrupted=1' INT TERM HUP
 phase=moving
@@ -719,7 +799,17 @@ while IFS= read -r line; do
 done <"$W/super.status"
 if [ -z "$lost" ]; then ok "the umbrella's untracked entries are still there"; else no "untracked entries are gone:$lost"; fi
 
-if [ "$bad" = 0 ]; then
+repairs=0
+for name in "${moves[@]}"; do
+  [ -n "${full[$name]:-}" ] || continue
+  while IFS=$'\t' read -r _ a wp _; do
+    repair_note "$name" "$(new_admin "$name" "$a")" "$wp"
+    repairs=$((repairs + 1))
+  done < <(awk -F'\t' '$4 == "missing"' "$W/$name.entries")
+done
+if [ "$bad" = 0 ] && [ "$repairs" -gt 0 ]; then
+  say "moved ${#moves[@]} leaves; HEAD ${head_sha:0:12} -> ${ref_sha:0:12}; verification passed, but $repairs worktree entries need repair after the run (see the NEEDS REPAIR lines)"
+elif [ "$bad" = 0 ]; then
   say "moved ${#moves[@]} leaves; HEAD ${head_sha:0:12} -> ${ref_sha:0:12}; verification passed"
 else
   say "moved ${#moves[@]} leaves; HEAD ${head_sha:0:12} -> $(git rev-parse --short=12 HEAD); verification FAILED (see the FAIL lines)"
