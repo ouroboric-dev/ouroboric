@@ -1,0 +1,6 @@
+version: 1
+guarded:
+  - path: standards/**
+    why: the company's standards
+  - path: products/yggdrasil
+    why: "the release that runs: moving this pin is a release"
