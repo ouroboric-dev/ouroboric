@@ -8,10 +8,13 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=../lib/ygg-leaf.sh
 . "$HERE/../lib/ygg-leaf.sh"
+# Needs no gungnir, so CI checks it too: no repo folder is a usage error.
+"$HERE/../guardrails-map.sh" >/dev/null 2>&1; rc=$?
+if [ "$rc" = 2 ]; then echo "ok   no arguments: usage, exit 2 (needs no gungnir)"; else echo "FAIL no arguments: exit $rc, want 2"; usage_fail=1; fi
 G="${GUARDRAILS_GUNGNIR:-$(ygg_leaf "$HERE/../../../yggdrasil" gungnir)}"
 if [ ! -d "$G/cmd/guardrails" ] || ! command -v go >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
   echo "skip guardrails-map: no gungnir with cmd/guardrails (set GUARDRAILS_GUNGNIR) or no go or git"
-  exit 0
+  exit "${usage_fail:-0}"
 fi
 G="$(cd "$G" && pwd)"
 T="$(mktemp -d)"
@@ -49,6 +52,19 @@ check "  the good one is listed" has "$(printf '%s\tgate.go' "$T/good")"
 
 (cd "$T" && "$HERE/../guardrails-map.sh" --yggdrasil "$U" good >"$T/out" 2>&1); rc=$?
 check "a relative repo folder works from another folder: exit 0" [ "$rc" = 0 ]
+
+mkrepo "with space" 'version: 1\nguarded:\n  - path: gate.go\n    why: the gate\n'
+run "$HERE/../guardrails-map.sh" --yggdrasil "$U" "$T/with space"
+check "a repo path with a space: exit 0" [ "$rc" = 0 ]
+check "  its line names the whole path" has "$(printf '%s\tgate.go\t1 files' "$T/with space")"
+
+# A gungnir that does not build is a refusal (2), not the 1 of an unmatched pattern.
+mkdir -p "$T/broken/cmd/guardrails" "$T/ybroken"
+printf 'module broken\n\ngo 1.26\n' >"$T/broken/go.mod"; printf 'package main\n\nfunc main() { undefined() }\n' >"$T/broken/cmd/guardrails/main.go"
+printf '[submodule "gungnir"]\n\tpath = gungnir\n\turl = x\n' >"$T/ybroken/.gitmodules"; ln -s "$T/broken" "$T/ybroken/gungnir"
+run "$HERE/../guardrails-map.sh" --yggdrasil "$T/ybroken" "$T/good"
+check "gungnir does not build: exit 2, not 1" [ "$rc" = 2 ]
+check "  and it says so" has "does not build"
 
 run "$HERE/../guardrails-map.sh" --yggdrasil "$U"
 check "no repo folder: usage, exit 2" [ "$rc" = 2 ]
