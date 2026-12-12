@@ -2,7 +2,8 @@
 # The content smoke (content-smoke CS-T02): the same brief through the old graph pack `software` and through the
 # library graph `voluspa/software`, with SCRIPTED agents on a real container engine, and one verdict on whether the two
 # runs did the same. No model, no credentials, no money.
-#   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--no-build] [--any-ygg]
+#   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--design DIR] [--no-build]
+#                        [--any-ygg]
 # It makes two projects of a made-up Example Studio (an umbrella with no leaves), writes one factory.yaml from the kit's
 # example (odin/testdata/smoke-content/factory.example.yaml under --yggdrasil: its /home/OPERATOR/yggdrasil becomes
 # --yggdrasil, its /home/OPERATOR/ygg becomes DIR, its sandbox engine the one of DIR/factory.yaml), builds the sandbox
@@ -16,14 +17,24 @@
 # both runs are done. A run that stops at a task's contract gate (a hard approval point: the task changed its API
 # contract) is approved with `ygg approve`, as the operator would, with a NOTE line; any other stop fails. It ends
 # with `smoke-content: PASS` or `smoke-content: FAIL (<first reason>)` and the folder.
+# --graph GRAPH runs that one graph alone, in one project, and compares nothing: the smoke passes when the run ends
+# done (change binding-contract-and-scenarios, CS-T07: a draft graph proved on its own). --library DIR is the Voluspa
+# folder the runs read, the library graphs and the graph pack (libraries.voluspa and graphs.dir in the config), in
+# place of the umbrella's: a draft graph on a Voluspa branch, checked out in DIR. Either run that binds an API
+# contract (its project has docs/contract/openapi.yaml, which Odin publishes from a graph's contract step) is held to
+# it, with a PASS or FAIL for each: each leaf of the kit holds those bytes (repos/api/openapi.yaml, the API realm's
+# contract, and repos/web/contracts/api.openapi.yaml, the web realm's copy), and a check refused a change to it (a
+# check of the run whose log says "not the binding contract": the kit's API implementer edits openapi.yaml in its first
+# attempt on purpose).
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
-# repo). --design is the design input of both runs (default: midgard-react/testdata/design-input there, the identity
+# repo); --library replaces only its voluspa. --design is the design input of both runs (default: midgard-react/testdata/design-input there, the identity
 # the web realm's checks are written against). --no-build skips the image build. The ygg is the one from PATH, or
 # YGG_CMD, built from that odin (ygg-build.sh; --any-ygg skips the check).
 # Everything goes to a new folder DIR/smoke-content-<time>.*, which is kept: the config, the two projects, the output of
-# each run (pack-run.txt, libs-run.txt), the two compared line lists and report.txt. The runs' day budget is kept there
+# each run (pack-run.txt, libs-run.txt), the two compared line lists and report.txt; with --graph, project-one and
+# one-run.txt. The runs' day budget is kept there
 # too (XDG_STATE_HOME), apart from the operator's. Exit 0 PASS, 1 a check failed, 2 refused before any run.
 # Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default
 # /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
@@ -33,19 +44,23 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0
-usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph=""
+usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-content: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --folder) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --yggdrasil) [ $# -ge 2 ] || usage; umbrella="$2"; shift 2 ;;
     --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
+    --library) [ $# -ge 2 ] || usage; library="$2"; shift 2 ;;
+    --graph) [ $# -ge 2 ] || usage; graph="$2"; shift 2 ;;
     --no-build) build=0; shift ;;
     --any-ygg) any_ygg=1; shift ;;
     *) usage ;;
   esac
 done
+# A graph is a name such as software or voluspa/software-contract: it goes into a command line, so nothing else.
+[ -z "$graph" ] || [[ "$graph" =~ ^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$ ]] || fail "--graph '$graph' is not a graph's name (software, voluspa/software-contract)"
 bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -60,6 +75,8 @@ for tool in jq git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not 
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"
 odin="$(ygg_leaf "$umbrella" odin)" midgard="$(ygg_leaf "$umbrella" midgard-react)"
 realms_dir="$(dirname "$midgard")" # the folder of the realms: the umbrella, or its realms/
+voluspa="$(ygg_leaf "$umbrella" voluspa)"
+if [ -n "$library" ]; then voluspa="$(cd "$library" 2>/dev/null && pwd)" || fail "no folder $library (--library)"; fi
 kit="$odin/testdata/smoke-content"
 for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
   [ -f "$f" ] || fail "$f is missing (--yggdrasil)"
@@ -69,7 +86,7 @@ design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design 
 ygg_guard smoke-content "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
 ygg="${YGG_CMD:-ygg}"
 # A ' & | or backslash in a path would break the sed that writes the config: refuse it before anything is made.
-case "$umbrella$dir$engine" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
+case "$umbrella$dir$engine$voluspa" in *[\&\|\\\']*) fail "a folder or the engine holds one of ' & | \\" ;; esac
 
 work="$(mktemp -d "$dir/smoke-content-$(date +%Y%m%d-%H%M%S).XXXX")"
 chmod 755 "$work"
@@ -80,7 +97,7 @@ cfg="$work/factory.yaml"
 # The kit's example, with this machine's folders and engine.
 # A leaf is named flat or grouped in the example (engine/odin, libraries/voluspa); both map to the resolved folder.
 sed -e "s|/home/OPERATOR/yggdrasil/engine/odin|$odin|g" -e "s|/home/OPERATOR/yggdrasil/odin|$odin|g" \
-  -e "s|/home/OPERATOR/yggdrasil/libraries/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$(ygg_leaf "$umbrella" voluspa)|g" \
+  -e "s|/home/OPERATOR/yggdrasil/libraries/voluspa|$voluspa|g" -e "s|/home/OPERATOR/yggdrasil/voluspa|$voluspa|g" \
   -e "s|/home/OPERATOR/yggdrasil/engine/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" -e "s|/home/OPERATOR/yggdrasil/jormungandr|$(ygg_leaf "$umbrella" jormungandr)|g" \
   -e "s|/home/OPERATOR/yggdrasil/realms|$realms_dir|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
@@ -94,8 +111,12 @@ new_project() { # new_project NAME: an umbrella with no leaves
   git -C "$p" add umbrella.yaml
   git -C "$p" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 }
-new_project pack
-new_project libs
+if [ -n "$graph" ]; then
+  new_project one
+else
+  new_project pack
+  new_project libs
+fi
 
 results=() reasons=()
 note() { # note TEXT: a line for a person to read, no check
@@ -147,6 +168,37 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
   local said="ended done"
   [ "$rc" -eq 0 ] || said="did not end done"
   verdict "$rc" "the $3 run $said (exit $run_rc, run ${R##*/}; its output is $work/$1-run.txt)"
+  [ ! -f "$p/docs/contract/openapi.yaml" ] || bound "$1" "$3"
+}
+
+# The kit's leaves that hold the binding contract: the API realm's contract (leaf.contract) and the web realm's copy
+# (leaf.contract_copy.path), as the kit's spec names the leaves.
+contract_files=(repos/api/openapi.yaml repos/web/contracts/api.openapi.yaml)
+bound() { # bound NAME LABEL: the run in project-NAME bound the contract it published; R is its folder
+  local p="$work/project-$1" f refusal=""
+  for f in "${contract_files[@]}"; do
+    if cmp -s "$p/docs/contract/openapi.yaml" "$p/$f"; then
+      verdict 0 "$f holds the binding contract in the $2 run (the bytes of docs/contract/openapi.yaml)"
+    else
+      verdict 1 "$f does not hold the binding contract in the $2 run (cmp $p/docs/contract/openapi.yaml $p/$f)"
+    fi
+  done
+  # A failed check (its result is not "<check>: exit 0") whose log says why: openapi.yaml, or the web leaf's copy, is not the binding contract.
+  if [ -n "$R" ] && [ -f "$R/ledger.jsonl" ]; then
+    local node attempt check result
+    while IFS=$'\t' read -r node attempt check result; do
+      if grep -q -s -F "not the binding contract" "$R/logs/$node-$attempt-$check.log"; then
+        refusal="$node, attempt $attempt, $check: $result; $R/logs/$node-$attempt-$check.log"
+        break
+      fi
+    done < <(jq -r 'select(.event == "check_result" and ((."ygg.result" // "") | test(": exit 0$") | not))
+      | [."ygg.node.id", (."ygg.attempt" | tostring), (."ygg.result" | sub(":.*"; "")), ."ygg.result"] | @tsv' "$R/ledger.jsonl")
+  fi
+  if [ -n "$refusal" ]; then
+    verdict 0 "a check refused a change to the binding contract ($refusal)"
+  else
+    verdict 1 "no check refused a change to the binding contract in the $2 run (the kit's API implementer edits openapi.yaml in its first attempt)"
+  fi
 }
 
 events='["node_started","node_finished","node_failed","node_returned","gate_pending","gate_approved","gate_rejected","gate_auto_passed","task_started","task_done","task_blocked","task_retried","run_finished","run_failed","run_paused"]'
@@ -154,12 +206,18 @@ lines() { # lines LEDGER: the sorted "event node" lines of the events that matte
   jq -r --argjson ev "$events" 'select(.event as $e | $ev | index($e)) | "\(.event) \(."ygg.node.id" // "")"' "$1" | LC_ALL=C sort
 }
 
-ygg_run pack software software
-pack_R="$R"
-ygg_run libs voluspa/software voluspa/software
-libs_R="$R"
+if [ -n "$graph" ]; then
+  ygg_run one "$graph" "$graph"
+else
+  ygg_run pack software software
+  pack_R="$R"
+  ygg_run libs voluspa/software voluspa/software
+  libs_R="$R"
+fi
 
-if [ -f "$pack_R/ledger.jsonl" ] && [ -f "$libs_R/ledger.jsonl" ]; then
+if [ -n "$graph" ]; then
+  : # one graph alone: nothing to compare
+elif [ -f "$pack_R/ledger.jsonl" ] && [ -f "$libs_R/ledger.jsonl" ]; then
   lines "$pack_R/ledger.jsonl" >"$work/pack-lines.txt"
   lines "$libs_R/ledger.jsonl" >"$work/libs-lines.txt"
   if diff -q "$work/pack-lines.txt" "$work/libs-lines.txt" >/dev/null; then
