@@ -111,19 +111,7 @@ Give each folder that has no content yet a short `README.md` that says what belo
 
 ## 5. Conventions
 
-- **Front matter on every doc:**
-
-  ```yaml
-  ---
-  title: <title>
-  status: draft | accepted | implemented | superseded
-  date: YYYY-MM-DD
-  related: [relative links]
-  style: <style id>            # optional; see writing.md
-  ---
-  ```
-
-  Journal entries use their own front matter (see `6-journal/README.md`).
+- **Front matter on every doc:** see [OU-DO-01](#ou-do-01-must-every-doc-has-front-matter).
 - **File names:** dated for decisions and records (`YYYY-MM-DD-<slug>.md`: design docs, specs, change
   proposals, plans, journal); undated for living docs.
 - **Decisions** inside any doc: `**Decided YYYY-MM-DD:** <decision>`.
@@ -135,6 +123,25 @@ Give each folder that has no content yet a short `README.md` that says what belo
   Everywhere: short sentences, active voice, concrete examples, no undefined jargon.
 - **Diagrams:** written as code (Mermaid, D2 and others) in `docs/assets/diagrams/`, rendered through a
   local Kroki. See [diagrams](../docs/4-ways-of-working/diagrams.md).
+
+## OU-DO-01 (MUST) Every doc has front matter
+
+Tightens: none
+
+Every doc starts with this front matter:
+
+```yaml
+---
+title: <title>
+status: draft | accepted | implemented | superseded
+date: YYYY-MM-DD
+related: [relative links]
+style: <style id>            # optional; see writing.md
+---
+```
+
+Journal entries use their own front matter (see `6-journal/README.md`). A file that another tool writes in its own
+format follows that format only where an exception says so (see [Urd](urd/README.md) and its `exceptions.yaml`).
 
 ## 6. Docs are checked like code
 
