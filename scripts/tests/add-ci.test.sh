@@ -19,8 +19,8 @@ mkdir "$T/dev"
 "$S" --org ouroboric-dev "$T/dev"
 check "ouroboric-dev: the three files" \
   [ "$(files "$T/dev")" = "./.github/workflows/lint.yml ./.markdownlint.yaml ./.pre-commit-config.yaml " ]
-check "ouroboric-dev: gitleaks, reuse-tool, markdownlint-cli2, actionlint, ouroboric" \
-  [ "$(repos "$T/dev")" = "gitleaks reuse-tool markdownlint-cli2 actionlint ouroboric " ]
+check "ouroboric-dev: gitleaks, reuse-tool, markdownlint-cli2, actionlint" \
+  [ "$(repos "$T/dev")" = "gitleaks reuse-tool markdownlint-cli2 actionlint " ]
 check "the config starts with repos:" [ "$(head -n1 "$T/dev/.pre-commit-config.yaml")" = "repos:" ]
 check "lint.yml is the template" cmp -s "$HERE/../templates/ci/lint.yml" "$T/dev/.github/workflows/lint.yml"
 check ".markdownlint.yaml is the piece's file" cmp -s "$PIECES/markdown.files/.markdownlint.yaml" "$T/dev/.markdownlint.yaml"

@@ -18,6 +18,9 @@ Every hook revision is pinned to a release tag.
 
 `gitleaks` is always first, even when nobody lists it.
 
+`standards` is not in the org config's default list until `new-repo.sh` scaffolds an `AGENTS.md` with its
+`## Standards` chain (backlog B-402). Until then, add it to a repo with `add-ci.sh --add standards`.
+
 ## Choosing pieces
 
 The org config's `ci` list names the pieces. `--ci <piece>,...` replaces that list for one run. A repeated
