@@ -2,7 +2,7 @@
 # Keep Impeccable's critique and audit reports as records, in the repo where they were made, each with its context
 # (standards/urd/README.md, the place .impeccable/records/).
 #   impeccable-record.py [--check] [--from SRC] [--from-root PATH] [context flags] [--report NAME]
-#                        [--judging DIR] [--context-for RECORD] [REPO]
+#                        [--judging DIR] [--context-for RECORD] [--index] [REPO]
 # Impeccable writes each report to .impeccable/critique/ or .impeccable/audit/ and keeps those folders out of
 # git: they are its local state, and polish later marks a critique "closed: true". This copies each report that
 # has no record yet to REPO/.impeccable/records/<critique|audit>/, under the same name, as it was written, except:
@@ -13,7 +13,16 @@
 # still name the operator (their login or their home folder's name as a whole word, in any case, as check-repos.sh's
 # operator check finds them; CHECK_REPOS_OPERATOR replaces those names) is refused and not written, and the exit
 # status is 1.
-# --check writes nothing and exits 1 when a report has no record ("MISSING").
+# --check writes nothing and exits 1 when anything is wrong, one line "WORD <path>[: detail]" each, the path relative to
+# REPO: "MISSING" (a report has no record), "NO CONTEXT" (a record has no sidecar), "BAD CONTEXT" (a sidecar does not
+# parse, breaks a rule, or names a compares_with record that is not there), "REFUSED" (forbidden content in a sidecar),
+# "NOT COMPARABLE <kind>/<a> -> <kind>/<b>: <field> differ (<a's value> vs <b's value>)" (a names b in compares_with;
+# one line per field), "TREE MISMATCH" (the sidecar's commit resolves but its tree is another), "UNTAGGED" (it resolves
+# and refs/tags/judged/<tree12> is not here; the line holds the push command) and "STALE INDEX". A commit that does not
+# resolve (a fresh clone) is checked for neither. A sidecar that is not valid takes part in no comparison.
+# The index .impeccable/records/README.md (impeccable_context.render_index) is written after each run that records
+# something, and by --index alone, which prints "recorded .impeccable/records/README.md" when the file changed.
+# With no records there is no index.
 # SRC is the checkout the reports are read from (default REPO; REPO defaults to the current folder).
 #
 # The context. A record <name>.md is written with its sidecar <name>.md.context.yaml (impeccable_context.py holds the
@@ -219,10 +228,127 @@ def write_pair(files):
         raise
 
 
-def print_tag(repo, tag):
+def tag_command(repo, tag):
     t12 = tag[1][:12]
-    print("TAG judged/%s %s: scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s"
-          % (t12, tag[0], repo_name(repo), tag[0], t12))
+    return "scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s" % (repo_name(repo), tag[0], t12)
+
+
+def print_tag(repo, tag):
+    print("TAG judged/%s %s: %s" % (tag[1][:12], tag[0], tag_command(repo, tag)))
+
+
+def write_index(repo, announce):
+    """Write the index when it differs; with announce, say so. No records: nothing."""
+    text = ic.render_index(os.path.join(repo, ".impeccable", "records"))
+    path = os.path.join(repo, ic.INDEX_PATH)
+    if not text:
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    write_pair([(path, text)])
+    if announce:
+        print("recorded " + ic.INDEX_PATH)
+
+
+def show(v):
+    if v is None:
+        return "absent"
+    if isinstance(v, list):
+        return "[" + ", ".join(v) + "]"
+    if isinstance(v, dict):
+        return "[" + ", ".join(v) + "]"
+    return str(v)
+
+
+def field_value(ctx, field):
+    """The value of a dotted field name from ic.not_comparable, as the sidecar holds it."""
+    parts = field.split(".")
+    v = ctx
+    for i, p in enumerate(parts):
+        if v == "unknown":
+            return "unknown"
+        if not isinstance(v, dict) or p not in v:
+            return None
+        v = v[p]
+    return v
+
+
+def check_records(repo, names):
+    """Check every record's sidecar, the comparisons, the tags and the index. Returns 1 when anything is wrong."""
+    records_dir = os.path.join(repo, ".impeccable", "records")
+    status = 0
+    valid = {}
+    items = ic.list_records(records_dir)
+    for kind, name in items:
+        rel = os.path.join(".impeccable", "records", kind, name)
+        record = os.path.join(repo, rel)
+        sidecar = ic.context_path(record)
+        if not os.path.exists(sidecar):
+            print("NO CONTEXT " + rel)
+            status = 1
+            continue
+        try:
+            with open(sidecar, encoding="utf-8") as f:
+                ctx = ic.loads(f.read())
+        except (OSError, ValueError) as e:
+            print("BAD CONTEXT %s: %s" % (rel, e))
+            status = 1
+            continue
+        found = ic.problems(ctx, names)
+        bad = [p for p in found if ic.forbidden(p)]
+        if bad:
+            print("REFUSED %s: the context %s" % (rel, bad[0]))
+            status = 1
+            continue
+        for other in ctx.get("compares_with", []) if isinstance(ctx.get("compares_with"), list) else []:
+            if os.path.basename(other) != other or not os.path.isfile(os.path.join(records_dir, kind, other)):
+                found.append("compares_with: %s is not a record in .impeccable/records/%s/" % (other, kind))
+        if found:
+            print("BAD CONTEXT %s: %s" % (rel, "; ".join(found)))
+            status = 1
+            continue
+        valid[(kind, name)] = ctx
+    for kind, name in items:
+        ctx = valid.get((kind, name))
+        if ctx is None:
+            continue
+        rel = os.path.join(".impeccable", "records", kind, name)
+        for other in ctx.get("compares_with", []) if isinstance(ctx.get("compares_with"), list) else []:
+            if (kind, other) not in valid:
+                continue
+            octx = valid[(kind, other)]
+            for field in ic.not_comparable(kind, ctx, kind, octx):
+                if field == "kind":
+                    continue
+                print("NOT COMPARABLE %s/%s -> %s/%s: %s differ (%s vs %s)" % (
+                    kind, name, kind, other, field, show(field_value(ctx, field)), show(field_value(octx, field))))
+                status = 1
+        build = ctx["build"]
+        commit = build.get("commit")
+        if commit and commit != "unknown":
+            full, tree = resolve(repo, commit)
+            if full:
+                if tree != build["tree"]:
+                    print("TREE MISMATCH %s: build.tree is not the tree of commit %s" % (rel, commit))
+                    status = 1
+                elif git(repo, "rev-parse", "--verify", "--quiet", "refs/tags/judged/" + tree[:12]) is None:
+                    print("UNTAGGED %s: %s" % (rel, tag_command(repo, (full, tree))))
+                    status = 1
+    if items:
+        want = ic.render_index(records_dir)
+        try:
+            with open(os.path.join(repo, ic.INDEX_PATH), encoding="utf-8") as f:
+                have = f.read()
+        except OSError:
+            have = None
+        if have != want:
+            print("STALE INDEX " + ic.INDEX_PATH)
+            status = 1
+    return status
 
 
 def context_for(a, repo, names):
@@ -253,6 +379,7 @@ def context_for(a, repo, names):
     print("recorded " + ic.context_path(rel))
     if tag:
         print_tag(repo, tag)
+    write_index(repo, False)
     return 0
 
 
@@ -284,9 +411,13 @@ def main():
     ap.add_argument("--report")
     ap.add_argument("--judging")
     ap.add_argument("--context-for")
+    ap.add_argument("--index", action="store_true")
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
     names = operator_names()
+    if a.index:
+        write_index(repo, True)
+        return 0
     if a.context_for:
         return context_for(a, repo, names)
     if a.judging:
@@ -295,6 +426,7 @@ def main():
     root = a.from_root or src
     home = os.path.expanduser("~")
     status = 0
+    recorded = False
     found = list(reports(src))
     if a.report:
         if not any(n == a.report for _, n, _ in found):
@@ -349,8 +481,13 @@ def main():
             continue
         write_pair([(record, text), (ic.context_path(record), ic.dumps(ctx))])
         print("recorded " + rel_record)
+        recorded = True
         if tag:
             print_tag(repo, tag)
+    if a.check:
+        status = check_records(repo, names) or status
+    elif recorded:
+        write_index(repo, False)
     return status
 
 

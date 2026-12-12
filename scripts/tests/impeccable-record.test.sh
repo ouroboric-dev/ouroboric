@@ -224,4 +224,130 @@ check "a bad flag is BAD CONTEXT with the message, nothing written" c_bad_flags
 check "--compares-with names an existing record" c_compares_with
 check "a note that names the operator is REFUSED, nothing written" c_refuses_operator
 check "a bad report does not stop the others" c_one_bad_not_all
+# rec <repo> <kind> <name> <timestamp> <total/max or ''> [flags]: make a report with that front matter, then record it.
+rec() {
+  local r="$1" k="$2" n="$3" ts="$4" sc="$5"; shift 5
+  report "$r" "$k" "$n" no ''
+  local f="$r/.impeccable/$k/$n"
+  sed -i "s/^timestamp: .*/timestamp: $ts/" "$f"
+  [ -n "$sc" ] && sed -i "s/^total_score: .*/total_score: ${sc%/*}\nmax_score: ${sc#*/}/" "$f"
+  run --from-root /home/alice/work/app "$@" "$r"
+}
+SC() { printf '%s/.impeccable/records/%s/%s.context.yaml' "$1" "$2" "$3"; }
+
+c_check_no_context() {
+  local r="$T/chknoctx"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" --runs r1 >/dev/null || return 1
+  rm -f -- "$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  local out rc; out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "NO CONTEXT .impeccable/records/critique/a.md" ]
+}
+c_check_bad() {
+  local r="$T/chkbad"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" >/dev/null || return 1
+  sed -i 's/^  tree: .*/  tree: 74c21c9/' "$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  local out rc; out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "BAD CONTEXT .impeccable/records/critique/a.md: build.tree: not a full 40-hex hash" ] || { echo "$out"; return 1; }
+  # a sidecar that does not parse; a compares_with naming a record that is not there
+  printf 'schema: [\n' >"$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^BAD CONTEXT .impeccable/records/critique/a.md: ' || return 1
+  rec "$r" critique b.md 2026-12-12T18-14-53Z '' --tree "$TREE" >/dev/null || return 1
+  sed -i 's/^schema: .*/&\ncompares_with: [gone.md]/' "$(SC "$r" critique b.md)"
+  run --index "$r" >/dev/null
+  out="$(run --check "$r")"
+  printf '%s\n' "$out" | grep -q '^BAD CONTEXT .impeccable/records/critique/b.md: compares_with: gone.md'
+}
+c_check_refused() {
+  local r="$T/chkref"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" >/dev/null || return 1
+  printf 'note: "see claude.ai"\n' >>"$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  local out rc; out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "REFUSED .impeccable/records/critique/a.md: the context holds claude.ai" ]
+}
+c_check_compare() {
+  local r="$T/chkcmp"
+  rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" --runs r1 --state s=live --scope x >/dev/null || return 1
+  rec "$r" critique b.md 2026-12-12T18-14-53Z '' --tree "$TREE" --runs r1 --state s=live --scope x --compares-with a.md >/dev/null || return 1
+  run --check "$r" >/dev/null || return 1
+  rec "$r" critique c.md 2026-12-12T19-00-00Z '' --tree "$TREE" --runs r2,r3 --state s=faked-in-browser,since=2h --scope x \
+    --compares-with a.md >/dev/null || return 1
+  local out rc; out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "NOT COMPARABLE critique/c.md -> critique/a.md: subject.runs differ ([r2, r3] vs [r1])
+NOT COMPARABLE critique/c.md -> critique/a.md: subject.states.s.how differ (faked-in-browser vs live)
+NOT COMPARABLE critique/c.md -> critique/a.md: subject.states.s.since differ (2h vs absent)" ] || { echo "$out"; return 1; }
+}
+c_check_tree() {
+  local r="$T/chktree"; gitrepo "$r"
+  rec "$r" critique a.md 2026-12-12T17-43-55Z '' --commit HEAD >/dev/null || return 1
+  local t12="${TR:0:12}" out rc
+  out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "UNTAGGED .impeccable/records/critique/a.md: scripts/as-bot.sh chktree git push origin $C:refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
+  git -C "$r" tag "judged/$t12"
+  out="$(run --check "$r")" || { echo "$out"; return 1; }
+  [ -z "$out" ] || return 1
+  # a tree that is not the commit's
+  sed -i "s/^  tree: .*/  tree: $TREE/" "$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^TREE MISMATCH .impeccable/records/critique/a.md: ' && ! printf '%s\n' "$out" | grep -q UNTAGGED
+}
+c_check_fresh_clone() {
+  local r="$T/chkfresh"; gitrepo "$r"
+  rec "$r" critique a.md 2026-12-12T17-43-55Z '' --commit HEAD >/dev/null || return 1
+  sed -i "s/^  commit: .*/  commit: $TREE/" "$(SC "$r" critique a.md)"
+  run --index "$r" >/dev/null
+  local out; out="$(run --check "$r")" || { echo "$out"; return 1; }
+  [ -z "$out" ]
+}
+c_index() {
+  local r="$T/index"
+  rec "$r" audit c.md 2026-12-11T09-00-00Z '' --tree "$TREE" >/dev/null || return 1
+  rec "$r" critique a.md 2026-12-12T17-43-55Z 24/40 --tree "$TREE" --runs r1 --state waiting=live --state gone=faked-in-browser,last_visit=v1 \
+    --scope x --judge-saw memory,earlier-report >/dev/null || return 1
+  rec "$r" critique b.md 2026-12-12T18-14-53Z 27/40 --tree "$TREE" --runs r1 --state waiting=live --state gone=faked-in-browser,last_visit=v1 \
+    --scope x --judge-saw none --compares-with a.md >/dev/null || return 1
+  rec "$r" critique d.md 2026-12-13T08-00-00Z 30/40 --tree "$TREE" --fixture f/1 --runs r1 --state w=generated,since=1d --state z=generated,since=2h \
+    --scope x --judge-saw none --compares-with a.md >/dev/null || return 1
+  local want
+  want="<!-- Generated by scripts/impeccable-record.py from the records and their sidecars. Do not edit. -->
+# Impeccable records
+
+| Date | Kind | Score | Build (tree, commit) | Subject | States | Judge saw | Compares with |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [2026-12-11 09:00Z](audit/c.md) | audit | ? | 74c21c9 | | | | |
+| [2026-12-12 17:43Z](critique/a.md) | critique | 24/40 | 74c21c9 | run r1 | waiting (live); gone (faked) (last visit not controlled) | memory, earlier-report ⚠ | |
+| [2026-12-12 18:14Z](critique/b.md) | critique | 27/40 | 74c21c9 | run r1 | waiting (live); gone (faked) (last visit not controlled) | none | 17:43Z |
+| [2026-12-13 08:00Z](critique/d.md) | critique | 30/40 | 74c21c9 | f/1, run r1 | w 1d, z 2h (generated) (last visit not controlled) | none | 2026-12-12 17:43Z |
+"
+  [ "$(cat "$r/.impeccable/records/README.md")" = "${want%$'\n'}" ] && [ "$(tail -c1 "$r/.impeccable/records/README.md" | wc -l)" = 1 ] || { cat "$r/.impeccable/records/README.md"; return 1; }
+}
+c_stale() {
+  local r="$T/stale"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" >/dev/null || return 1
+  run --check "$r" || return 1
+  printf 'hand edit\n' >>"$r/.impeccable/records/README.md"
+  local out rc; out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "STALE INDEX .impeccable/records/README.md" ] || return 1
+  out="$(run --index "$r")" && [ "$out" = "recorded .impeccable/records/README.md" ] || return 1
+  run --check "$r" || return 1
+  out="$(run --index "$r")" && [ -z "$out" ] || return 1
+  rm -f -- "$r/.impeccable/records/README.md"
+  out="$(run --check "$r")"; rc=$?
+  [ "$rc" = 1 ] && [ "$out" = "STALE INDEX .impeccable/records/README.md" ]
+}
+c_no_records_no_index() {
+  local r="$T/noindex"; mkdir -p "$r"
+  run --check "$r" && run --index "$r" >/dev/null && [ ! -e "$r/.impeccable/records" ]
+}
+
+check "--check: a record without a sidecar is NO CONTEXT" c_check_no_context
+check "--check: a sidecar that breaks a rule or does not parse is BAD CONTEXT" c_check_bad
+check "--check: forbidden content in a sidecar is REFUSED" c_check_refused
+check "--check: compares_with a record that differs is NOT COMPARABLE, one line per field" c_check_compare
+check "--check: tree mismatch, untagged, and a tag" c_check_tree
+check "--check: a commit that does not resolve is neither untagged nor a mismatch" c_check_fresh_clone
+check "the index: rows in time order with every cell" c_index
+check "a hand-edited or missing index is STALE INDEX; --index fixes it" c_stale
+check "no records: no index, --check passes" c_no_records_no_index
 exit "$fail"
