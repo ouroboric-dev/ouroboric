@@ -29,11 +29,11 @@
 # share its context. With flags alone, more than one new report needs --report NAME (a report's file name): else
 # every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
 # --context-for RECORD (a path under .impeccable/records/, relative to REPO or absolute) writes the sidecar of a
-# record that has none and records no reports; an existing sidecar is "kept".
+# record that has none and records no reports; an existing sidecar is "kept" (with no TAG line).
 # A report whose context breaks a rule is "BAD CONTEXT <path>: <problem>"; one that holds a session id, claude.ai, a
 # scratchpad path, a Claude-Session trailer or the operator's name is "REFUSED". Neither stops the other reports.
 # It prints one line per report, with paths relative to SRC or REPO: "recorded", "kept", "REFUSED", "MISSING",
-# "NO CONTEXT" or "BAD CONTEXT". After a record whose commit resolves it prints "TAG judged/<tree12> <commit>: <command>":
+# "NO CONTEXT" or "BAD CONTEXT". After a record or a --context-for sidecar whose commit resolves it prints "TAG judged/<tree12> <commit>: <command>":
 # the as-bot.sh command that pushes that tag. The tool never pushes. Exit status 1 when any line was not recorded/kept.
 # Run it as `python3 -I`; it uses the standard library only.
 import argparse
@@ -219,6 +219,12 @@ def write_pair(files):
         raise
 
 
+def print_tag(repo, tag):
+    t12 = tag[1][:12]
+    print("TAG judged/%s %s: scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s"
+          % (t12, tag[0], repo_name(repo), tag[0], t12))
+
+
 def context_for(a, repo, names):
     target = a.context_for if os.path.isabs(a.context_for) else os.path.join(repo, a.context_for)
     target = os.path.normpath(target)
@@ -239,12 +245,14 @@ def context_for(a, repo, names):
     except ValueError as e:
         print("BAD CONTEXT %s: %s" % (rel, e))
         return 1
-    ctx, _, err = finish_context(ctx, repo, parts[2], kind, names)
+    ctx, tag, err = finish_context(ctx, repo, parts[2], kind, names)
     if err:
         print("%s %s: %s" % (err[0], rel, err[1]))
         return 1
     write_pair([(sidecar, ic.dumps(ctx))])
     print("recorded " + ic.context_path(rel))
+    if tag:
+        print_tag(repo, tag)
     return 0
 
 
@@ -342,9 +350,7 @@ def main():
         write_pair([(record, text), (ic.context_path(record), ic.dumps(ctx))])
         print("recorded " + rel_record)
         if tag:
-            t12 = tag[1][:12]
-            print("TAG judged/%s %s: scripts/as-bot.sh %s git push origin %s:refs/tags/judged/%s"
-                  % (t12, tag[0], repo_name(repo), tag[0], t12))
+            print_tag(repo, tag)
     return status
 
 

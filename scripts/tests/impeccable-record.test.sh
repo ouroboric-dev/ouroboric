@@ -166,7 +166,17 @@ c_context_for() {
   [ "$out" = "recorded .impeccable/records/critique/x.md.context.yaml" ] && [ -f "$sc" ] || return 1
   local before; before="$(cat "$sc")"
   out="$(run --context-for "$r/.impeccable/records/critique/x.md" --tree "$TREE" --scope second "$r")" || return 1
-  [ "$out" = "kept .impeccable/records/critique/x.md.context.yaml" ] && [ "$(cat "$sc")" = "$before" ]
+  [ "$out" = "kept .impeccable/records/critique/x.md.context.yaml" ] && [ "$(cat "$sc")" = "$before" ] || return 1
+  # with a commit that resolves, the TAG line follows recorded; kept prints no TAG
+  local g="$T/ctxfor-git"; gitrepo "$g"; report "$g" critique x.md no ''
+  run --tree "$TR" --from-root /home/alice/work/app "$g" >/dev/null || return 1
+  rm -f -- "$g/.impeccable/records/critique/x.md.context.yaml"
+  out="$(run --context-for .impeccable/records/critique/x.md --commit HEAD "$g")" || return 1
+  local t12="${TR:0:12}"
+  [ "$out" = "recorded .impeccable/records/critique/x.md.context.yaml
+TAG judged/$t12 $C: scripts/as-bot.sh ctxfor-git git push origin $C:refs/tags/judged/$t12" ] || { echo "$out"; return 1; }
+  out="$(run --context-for .impeccable/records/critique/x.md --commit HEAD "$g")" || return 1
+  [ "$out" = "kept .impeccable/records/critique/x.md.context.yaml" ]
 }
 c_bad_flags() {
   local r="$T/badflags"; report "$r" critique x.md no ''
