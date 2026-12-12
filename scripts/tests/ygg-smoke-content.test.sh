@@ -247,7 +247,7 @@ new_case; FAKE_BOUND=1 one
 check "a bound run: exit 0" [ "$rc" -eq 0 ]
 check "a bound run: the API leaf holds the contract" passes "repos/api/openapi.yaml holds the binding contract"
 check "a bound run: the web leaf's copy holds the contract" passes "repos/web/contracts/api.openapi.yaml holds the binding contract"
-check "a bound run: the refusal is named" passes "a check refused a change to the binding contract \(version-t001-implement, attempt 1, static"
+check "a bound run: the refusal is named" passes "a check refused a change to the binding contract \(version-t001-implement, attempt 1: static: exit status 1; "
 check "a bound run: verdict" has "smoke-content: PASS"
 new_case; FAKE_BOUND=1 FAKE_BOUND_WEB='openapi: 3.0.0' one
 check "a copy that differs: exit 1" [ "$rc" -eq 1 ]

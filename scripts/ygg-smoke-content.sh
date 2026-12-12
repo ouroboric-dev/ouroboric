@@ -188,7 +188,7 @@ bound() { # bound NAME LABEL: the run in project-NAME bound the contract it publ
     local node attempt check result
     while IFS=$'\t' read -r node attempt check result; do
       if grep -q -s -F "not the binding contract" "$R/logs/$node-$attempt-$check.log"; then
-        refusal="$node, attempt $attempt, $check: $result; $R/logs/$node-$attempt-$check.log"
+        refusal="$node, attempt $attempt: $result; $R/logs/$node-$attempt-$check.log"
         break
       fi
     done < <(jq -r 'select(.event == "check_result" and ((."ygg.result" // "") | test(": exit 0$") | not))
