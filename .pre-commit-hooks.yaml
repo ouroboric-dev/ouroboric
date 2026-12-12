@@ -1,0 +1,6 @@
+- id: check-standards
+  name: Check the tree's standards
+  entry: check-standards
+  language: python
+  pass_filenames: false
+  always_run: true

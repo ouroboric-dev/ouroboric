@@ -28,3 +28,12 @@ repos:
     rev: v1.38.0
     hooks:
       - id: yamllint
+  - repo: local
+    hooks:
+      - id: check-standards
+        name: Check the tree's standards
+        entry: python scripts/check_standards.py --root ouroboric-dev/ouroboric
+        language: python
+        additional_dependencies: [PyYAML==6.0.4]
+        pass_filenames: false
+        always_run: true

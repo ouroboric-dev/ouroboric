@@ -19,8 +19,8 @@ mkdir "$T/dev"
 "$S" --org ouroboric-dev "$T/dev"
 check "ouroboric-dev: the three files" \
   [ "$(files "$T/dev")" = "./.github/workflows/lint.yml ./.markdownlint.yaml ./.pre-commit-config.yaml " ]
-check "ouroboric-dev: gitleaks, reuse-tool, markdownlint-cli2, actionlint" \
-  [ "$(repos "$T/dev")" = "gitleaks reuse-tool markdownlint-cli2 actionlint " ]
+check "ouroboric-dev: gitleaks, reuse-tool, markdownlint-cli2, actionlint, ouroboric" \
+  [ "$(repos "$T/dev")" = "gitleaks reuse-tool markdownlint-cli2 actionlint ouroboric " ]
 check "the config starts with repos:" [ "$(head -n1 "$T/dev/.pre-commit-config.yaml")" = "repos:" ]
 check "lint.yml is the template" cmp -s "$HERE/../templates/ci/lint.yml" "$T/dev/.github/workflows/lint.yml"
 check ".markdownlint.yaml is the piece's file" cmp -s "$PIECES/markdown.files/.markdownlint.yaml" "$T/dev/.markdownlint.yaml"
@@ -167,6 +167,58 @@ check "--upgrade still refuses an existing lint.yml" caseup5
 "$S" --org ouroboric-dev --check --upgrade; cu=$?
 caseup6() { [ "$cu" = 0 ]; }
 check "--check --upgrade writes nothing and passes" caseup6
+
+# --add: append pieces to an existing config, and touch nothing else.
+cat > "$T/standards.yaml" <<'PIECE'
+  - repo: https://github.com/ouroboric-dev/ouroboric
+    rev: v0.1.0
+    hooks:
+      - id: check-standards
+        args: [--root, ouroboric-dev/ouroboric]
+PIECE
+check "the standards piece is the one the brief gives" cmp -s "$T/standards.yaml" "$PIECES/standards.yaml"
+mkdir "$T/ad1" "$T/ad2" "$T/ad3" "$T/ad4" "$T/ad5"
+"$S" --org ouroboric-dev --ci reuse "$T/ad1"
+cp "$T/ad1/.pre-commit-config.yaml" "$T/ad1.before"
+cp "$T/ad1/.pre-commit-config.yaml" "$T/ad2/.pre-commit-config.yaml"
+"$S" --org ouroboric-dev --add standards "$T/ad2"; rca1=$?
+caseadd1() {
+  [ "$rca1" = 0 ] && [ "$(files "$T/ad2")" = "./.pre-commit-config.yaml " ] &&
+    cmp -s <(cat "$T/ad1.before" "$PIECES/standards.yaml") "$T/ad2/.pre-commit-config.yaml"
+}
+check "--add standards appends exactly the piece's lines, and writes nothing else" caseadd1
+cp "$T/ad2/.pre-commit-config.yaml" "$T/ad2.before"
+"$S" --org ouroboric-dev --add standards "$T/ad2" 2>/dev/null; rca2=$?
+caseadd2() { [ "$rca2" = 2 ] && cmp -s "$T/ad2.before" "$T/ad2/.pre-commit-config.yaml"; }
+check "a second --add standards: exit 2, the file byte for byte" caseadd2
+"$S" --org ouroboric-dev --add standards "$T/ad3" 2>/dev/null; rca3=$?
+caseadd3() { [ "$rca3" = 2 ] && empty "$T/ad3"; }
+check "--add on a folder without the config: exit 2, nothing written" caseadd3
+"$S" --org ouroboric-dev --add standards --upgrade "$T/ad2" 2>/dev/null; rca4=$?
+"$S" --org ouroboric-dev --add standards --ci reuse "$T/ad2" 2>/dev/null; rca5=$?
+caseadd4() { [ "$rca4$rca5" = 22 ] && cmp -s "$T/ad2.before" "$T/ad2/.pre-commit-config.yaml"; }
+check "--add refuses --upgrade and --ci" caseadd4
+"$S" --org ouroboric-dev --add nope "$T/ad1" 2>/dev/null; rca6=$?
+"$S" --org ouroboric-dev --add standards,,reuse "$T/ad1" 2>/dev/null; rca7=$?
+caseadd5() { [ "$rca6$rca7" = 22 ] && cmp -s "$T/ad1.before" "$T/ad1/.pre-commit-config.yaml"; }
+check "--add with an unknown piece or an empty item: exit 2, nothing written" caseadd5
+# A piece's file that already exists blocks the append; a piece file is copied when free.
+mkdir "$T/addf"
+fx addf fl "$good"
+mkdir -p "$T/addf/fl.files"
+echo shipped > "$T/addf/fl.files/x.cfg"
+printf 'repos:\n  - repo: https://example.com/other\n    rev: v1.0.0\n    hooks:\n      - id: o\n' > "$T/ad4/.pre-commit-config.yaml"
+cp "$T/ad4/.pre-commit-config.yaml" "$T/ad4.before"
+echo mine > "$T/ad4/x.cfg"
+ADD_CI_PIECES="$T/addf" "$S" --org ouroboric-dev --add fl "$T/ad4" 2>/dev/null; rca8=$?
+caseadd6() { [ "$rca8" = 2 ] && cmp -s "$T/ad4.before" "$T/ad4/.pre-commit-config.yaml" && [ "$(cat "$T/ad4/x.cfg")" = mine ]; }
+check "--add with a piece file that would overwrite a file: exit 2, nothing written" caseadd6
+cp "$T/ad4.before" "$T/ad5/.pre-commit-config.yaml"
+ADD_CI_PIECES="$T/addf" "$S" --org ouroboric-dev --add fl "$T/ad5"; rca9=$?
+caseadd7() { [ "$rca9" = 0 ] && [ "$(cat "$T/ad5/x.cfg")" = shipped ] && [ "$(repos "$T/ad5")" = "other a " ]; }
+check "--add copies the piece's files" caseadd7
+"$S" --org ouroboric-dev --add standards --check; rca10=$?
+check "--check validates --add's pieces" [ "$rca10" = 0 ]
 
 # --check.
 mkdir "$T/chk"
