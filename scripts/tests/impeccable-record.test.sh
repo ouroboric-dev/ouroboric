@@ -323,6 +323,17 @@ c_index() {
 "
   [ "$(cat "$r/.impeccable/records/README.md")" = "${want%$'\n'}" ] && [ "$(tail -c1 "$r/.impeccable/records/README.md" | wc -l)" = 1 ] || { cat "$r/.impeccable/records/README.md"; return 1; }
 }
+c_index_commit() {
+  local r="$T/indexcommit"; gitrepo "$r"
+  local fl=(--commit HEAD --runs 20261211-020655-265c40 --state waiting=live --state moved-on-gate=faked-in-browser
+    --state stalled-2h=faked-in-browser --scope x --judge-saw "memory,earlier-report")
+  rec "$r" critique a.md 2026-12-12T17-43-55Z 24/40 "${fl[@]}" >/dev/null || return 1
+  rec "$r" critique b.md 2026-12-12T18-14-53Z 27/40 "${fl[@]}" --compares-with a.md >/dev/null || return 1
+  local b="${TR:0:7} (${C:0:7})" st='waiting (live); moved-on-gate, stalled-2h (faked) (last visit not controlled)'
+  local want="| [2026-12-12 17:43Z](critique/a.md) | critique | 24/40 | $b | run 20261211-020655-265c40 | $st | memory, earlier-report ⚠ | |
+| [2026-12-12 18:14Z](critique/b.md) | critique | 27/40 | $b | run 20261211-020655-265c40 | $st | memory, earlier-report ⚠ | 17:43Z |"
+  [ "$(tail -n 2 "$r/.impeccable/records/README.md")" = "$want" ] || { cat "$r/.impeccable/records/README.md"; return 1; }
+}
 c_stale() {
   local r="$T/stale"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" >/dev/null || return 1
   run --check "$r" || return 1
@@ -348,6 +359,7 @@ check "--check: compares_with a record that differs is NOT COMPARABLE, one line 
 check "--check: tree mismatch, untagged, and a tag" c_check_tree
 check "--check: a commit that does not resolve is neither untagged nor a mismatch" c_check_fresh_clone
 check "the index: rows in time order with every cell" c_index
+check "the index: a build with a commit, and the design's two-name faked group" c_index_commit
 check "a hand-edited or missing index is STALE INDEX; --index fixes it" c_stale
 check "no records: no index, --check passes" c_no_records_no_index
 exit "$fail"
