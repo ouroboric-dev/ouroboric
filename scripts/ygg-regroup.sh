@@ -16,13 +16,16 @@
 #        agrees (untracked files and other changed files, such as go.work.sum, are allowed and kept);
 #      * every linked worktree entry of the umbrella and of every leaf (`<git dir>/worktrees/<id>`) names its path in
 #        an absolute gitdir file, and each entry whose folder exists has a .git file there that points back at it.
-#        A stale entry whose path is now another entry's worktree is named, with the `rm -r` that removes it (git
-#        worktree prune keeps it, because the path exists). Entries whose folder is missing (prunable, or locked) are
-#        left alone;
+#        A stale entry whose path is now another entry's worktree is named, with the commands that move it whole into
+#        a backup folder in the umbrella's git dir (git worktree prune keeps it, because the path exists). Entries
+#        whose folder is missing (prunable, or locked) are left alone;
 #      * for each submodule name whose path in REF's .gitmodules differs from HEAD's (the name has no `/`): both paths
-#        are gitlinks; the old folder is a populated submodule whose .git file and core.worktree point at the
-#        umbrella's module dir (`git rev-parse --git-path modules/NAME`), with no nested submodules and no
-#        core.worktree in config.worktree; the new path does not exist or is an empty folder, on the same file system,
+#        are gitlinks; the old folder is a populated leaf of one of two kinds, with no nested submodules and no
+#        core.worktree in config.worktree: an absorbed submodule, whose .git file and core.worktree point at the
+#        umbrella's module dir (`git rev-parse --git-path modules/NAME`); or a full clone, whose .git is a folder
+#        (its git dir, which moves with it; `git submodule absorbgitdirs` cannot absorb a clone with linked
+#        worktrees on git 2.34), with no core.worktree in its config and no module dir for NAME in the umbrella
+#        (the live worktrees of its .git must point back at it, as above); the new path does not exist or is an empty folder, on the same file system,
 #        with no link on the way and no other leaf's path above or below it; every `.git` inside the old folder (found
 #        with find) is the .git file of a live worktree of that leaf, with an absolute gitdir; no worktree of another
 #        repo lives there (the refusal names `git worktree move`); and no process has its cwd in the old folder
@@ -31,14 +34,18 @@
 #      * When a run or its rollback was killed half way, it refuses, names each leaf's state, and prints the commands
 #        that bring each leaf back to its old path, indented and ready to paste: for a leaf whose old folder is missing
 #        and whose new path holds it, and for a leaf at its old path whose .git file, core.worktree or nested admin
-#        entries name another path. Run them, then run this script again.
+#        entries name another path, or, for a full clone, whose admin entries or worktree .git files name the new
+#        path. Run them, then run this script again.
 #   2. The plan: one line per leaf, `NAME: OLD -> NEW`, or "nothing to move". --dry-run stops here (exit 0).
 #   3. For each leaf: mkdir -p the parent, mv the folder (everything in it moves: untracked files, the .git file,
 #      nested worktrees), write its .git file with the relative gitdir for its new depth, set core.worktree in the
 #      module dir's config to the relative path of the new folder, and write the new path into the admin `gitdir`
-#      file of each worktree nested in it. The module dirs do not move, so worktrees outside need nothing.
+#      file of each worktree nested in it. The module dirs do not move, so worktrees outside need nothing. A full
+#      clone needs no .git file or core.worktree: the .git file of each of its live worktrees, outside the leaf or
+#      nested in it, is rewritten to name the moved entry (`gitdir: NEW/.git/worktrees/<id>`), and the admin
+#      `gitdir` file of each nested one names its new path. Each file is written beside itself and renamed over it.
 #      Until the fast-forward has succeeded (HEAD is REF), any stop moves every leaf moved so far back, with its
-#      original .git file, core.worktree and admin files, and removes the folders it made when empty: a failed step,
+#      original .git file, core.worktree, admin files and worktree .git files, and removes the folders it made when empty: a failed step,
 #      a failed fast-forward, an error exit, SIGINT, SIGTERM or SIGHUP, or a reader that went away (SIGPIPE is
 #      ignored, so the write fails and the script exits). Exit 1. Once HEAD is REF, no stop moves a leaf back.
 #      When the old path has reappeared meanwhile, the leaf stays, consistent, at its new path, and the script prints
@@ -48,9 +55,11 @@
 #      each leaf keeps its branch, checkout and remote URLs.
 #   5. Verification, one ok or FAIL line each. For each moved leaf: the old folder is gone; its branch and HEAD are
 #      unchanged; `git status --porcelain` lists the same entries; `rev-parse --show-toplevel` is the new path; the
-#      umbrella's index has a gitlink there and `git submodule status` sees it initialised; each worktree entry
+#      `--absolute-git-dir` is the module dir (a full clone: NEW/.git); the umbrella's index has a gitlink there and
+#      `git submodule status` sees it initialised; each worktree entry
 #      recorded before the moves is still there, and each whose folder existed is at its path (moved with the leaf,
-#      or unchanged), with `--absolute-git-dir` equal to its entry, the entry naming it, and `worktree list` not
+#      or unchanged), with `--absolute-git-dir` equal to its entry (a full clone's entries moved to
+#      NEW/.git/worktrees/<id>), the entry naming it, and `worktree list` not
 #      calling it prunable. Entries another session adds or removes during the run are not checked. For the umbrella:
 #      HEAD is REF; its status shows no leaf folder deleted or untracked; its unstaged diff of tracked files is
 #      unchanged (go.work.sum's local change is kept); every untracked entry it had is still there.
@@ -218,24 +227,44 @@ cwd_holders() { # the processes whose cwd is in a folder that moves, one per lin
     done
   done
 }
-# recipe NAME: the commands that bring NAME's leaf back to its old path with links for it there: the leaf's .git file,
-# core.worktree and the admin entries of its nested worktrees. When the leaf is at its new path, a mv first, and an
-# rmdir of each folder above the new path that is then empty. With AT=new the leaf is taken to be at its new path
-# even though something is at the old one (the operator moves that aside first). The commands are one block,
-# `( set -e` ... `)`, indented with four spaces: pasted into bash or zsh, the block stops at its first failure (a
-# failed mv -T leaves the files after it alone), and the next block still runs.
-recipe() { # NAME [AT]
-  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md a g p
-  md="$(moddir_of "$name")"
+is_full_at() { [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; } # DIR: the leaf at DIR is a full clone (its .git a folder)
+# recipe NAME [AT]: the commands that bring NAME's leaf back to its old path with links for it there. When the leaf is
+# at its new path, a mv first, and an rmdir of each folder above the new path that is then empty. With AT=new the
+# leaf is taken to be at its new path even though something is at the old one (the operator moves that aside first).
+# An absorbed leaf gets its .git file, core.worktree and the admin entries of its nested worktrees; a full clone gets
+# the .git files of its worktrees that name its git dir at the new path, and the admin entries of its nested ones.
+# The commands are one block, `( set -e` ... `)`, indented with four spaces: pasted into bash or zsh, the block stops
+# at its first failure (a failed mv -T leaves the files after it alone), and the next block still runs.
+recipe() {
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md a g p cur=""
+  local id wp rest now dest
+  if [ "${2:-}" = new ] || { [ ! -e "$o" ] && [ -d "$n" ]; }; then cur="$n"; fi
   echo "    ( set -e"
-  if [ "${2:-}" = new ] || { [ ! -e "$o" ] && [ -d "$n" ]; }; then printf '    mv -T -- %q %q\n' "$n" "$o"; fi
-  printf "    printf '%%s\\\\n' %q > %q\\n" "gitdir: $(relpath "$o" "$md")" "$o/.git"
-  printf '    git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
-  for a in "$md"/worktrees/*/; do
-    a="${a%/}"
-    g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
-    if under "$g" "$n"; then printf "    printf '%%s\\\\n' %q > %q\\n" "$o${g#"$n"}" "$a/gitdir"; fi
-  done
+  if [ -n "$cur" ]; then printf '    mv -T -- %q %q\n' "$n" "$o"; fi
+  if is_full_at "${cur:-$o}"; then
+    for a in "${cur:-$o}"/.git/worktrees/*/; do
+      a="${a%/}" id="${a##*/}"
+      g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
+      wp="${g%/.git}" rest=""
+      if under "$wp" "$n"; then rest="${wp#"$n"}"; elif under "$wp" "$o"; then rest="${wp#"$o"}"; fi
+      if [ -n "$rest" ]; then
+        now="${cur:-$o}$rest" dest="$o$rest"
+        if [ "$g" != "$dest/.git" ]; then printf "    printf '%%s\\\\n' %q > %q\\n" "$dest/.git" "$o/.git/worktrees/$id/gitdir"; fi
+      else now="$wp" dest="$wp"; fi
+      if [ -f "$now/.git" ] && [ "$(head -n 1 -- "$now/.git")" = "gitdir: $n/.git/worktrees/$id" ]; then
+        printf "    printf '%%s\\\\n' %q > %q\\n" "gitdir: $o/.git/worktrees/$id" "$dest/.git"
+      fi
+    done
+  else
+    md="$(moddir_of "$name")"
+    printf "    printf '%%s\\\\n' %q > %q\\n" "gitdir: $(relpath "$o" "$md")" "$o/.git"
+    printf '    git config -f %q core.worktree %q\n' "$md/config" "$(relpath "$md" "$o")"
+    for a in "$md"/worktrees/*/; do
+      a="${a%/}"
+      g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
+      if under "$g" "$n"; then printf "    printf '%%s\\\\n' %q > %q\\n" "$o${g#"$n"}" "$a/gitdir"; fi
+    done
+  fi
   p="$(dirname -- "$n")"
   while [ "$p" != "$U" ] && [ -d "$p" ]; do
     printf '    rmdir --ignore-fail-on-non-empty -- %q\n' "$p"
@@ -243,9 +272,22 @@ recipe() { # NAME [AT]
   done
   echo "    )"
 }
-# links_at_old NAME: the leaf at its old path has links for it there, and no nested admin entry names the new path.
+# links_at_old NAME: the leaf at its old path has no link left that names the new path. An absorbed leaf: its .git
+# file and core.worktree name the old path, and no nested admin entry names the new one. A full clone: no admin
+# entry names a path in the new folder, and no worktree's .git file names the git dir at the new path. (Other
+# mismatches are not a stopped rollback; the preflight refuses them with its own reason.)
 links_at_old() {
-  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md cw a g
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md cw a g wp
+  if is_full_at "$o"; then
+    for a in "$o"/.git/worktrees/*/; do
+      a="${a%/}"
+      g="$(cat -- "$a/gitdir" 2>/dev/null)" || continue
+      if under "$g" "$n"; then return 1; fi
+      wp="${g%/.git}"
+      if [ -f "$wp/.git" ] && [ "$(head -n 1 -- "$wp/.git")" = "gitdir: $n/.git/worktrees/${a##*/}" ]; then return 1; fi
+    done
+    return 0
+  fi
   md="$(moddir_of "$name")" || return 1
   [ "$(gitlink_of "$o" || true)" = "$md" ] || return 1
   cw="$(git config -f "$md/config" --get core.worktree)" || return 1
@@ -261,17 +303,16 @@ half=""
 for name in "${moves[@]}"; do
   o="$U/${head_path[$name]}" n="$U/${ref_path[$name]}"
   case "$name" in */*) continue ;; esac
-  moddir_of "$name" >/dev/null || continue
-  if [ ! -e "$o" ] && [ ! -L "$o" ] && [ -d "$n" ] && [ -f "$n/.git" ]; then
+  if [ ! -e "$o" ] && [ ! -L "$o" ] && [ -d "$n" ] && { is_full_at "$n" || { [ -f "$n/.git" ] && moddir_of "$name" >/dev/null; }; }; then
     half+="$name: ${head_path[$name]} is missing and ${ref_path[$name]} already holds the leaf"$'\n'"$(recipe "$name")"$'\n'
-  elif [ -d "$o" ] && [ ! -L "$o" ] && [ -f "$o/.git" ] && ! links_at_old "$name"; then
+  elif [ -d "$o" ] && [ ! -L "$o" ] && { is_full_at "$o" || { [ -f "$o/.git" ] && moddir_of "$name" >/dev/null; }; } && ! links_at_old "$name"; then
     half+="$name: ${head_path[$name]} holds the leaf, but its links name another path (a rollback that was killed?)"$'\n'"$(recipe "$name")"$'\n'
   fi
 done
 [ -z "$half" ] || refuse "a run or its rollback was stopped half way. These commands bring each leaf back to its old path; then run this script again:
 $half"
 
-declare -A moddir=() gitfile_orig=() cw_orig=()
+declare -A moddir=() gitfile_orig=() cw_orig=() full=()
 all_paths=()
 for name in "${!head_path[@]}"; do all_paths+=("${head_path[$name]}"); done
 for name in "${ref_names[@]}"; do all_paths+=("${ref_path[$name]}"); done
@@ -282,9 +323,28 @@ for name in "${moves[@]}"; do
   is_gitlink "$head_sha" "$old" || refuse "$name: $old is not a gitlink in HEAD"
   is_gitlink "$ref_sha" "$new" || refuse "$name: $new is not a gitlink in $REF"
   if [ ! -d "$o" ] || [ -L "$o" ]; then refuse "$name: the old folder $old is missing or is a link"; fi
-  [ -f "$o/.git" ] && [ ! -L "$o/.git" ] ||
-    refuse "$name: $old/.git is not a file, so $old is not a populated submodule whose git dir is in the umbrella (git submodule absorbgitdirs moves it there)"
-  content="$(cat -- "$o/.git")"
+  if is_full_at "$o"; then
+    # A full clone: its git dir is $old/.git and moves with it.
+    md="$(realdir "$o/.git")" || refuse "$name: $old/.git cannot be read"
+    [ "$(gitdir_of "$o")" = "$md" ] || refuse "$name: git does not use $old/.git as the git dir of $old"
+    [ "$(git -C "$o" rev-parse --is-bare-repository 2>/dev/null)" = false ] || refuse "$name: $old/.git is a bare repository"
+    [ "$(git -C "$o" rev-parse --show-toplevel 2>/dev/null)" = "$o" ] || refuse "$name: git does not see $old as the top of the leaf"
+    if git config -f "$md/config" --get core.worktree >/dev/null; then refuse "$name: $md/config sets core.worktree; this script does not handle that"; fi
+    if [ -f "$md/config.worktree" ] && git config -f "$md/config.worktree" --get core.worktree >/dev/null; then
+      refuse "$name: $md/config.worktree sets core.worktree; this script does not handle that"
+    fi
+    mdp="$(abspath "$(git rev-parse --git-path "modules/$name")" "$U")"
+    if [ -e "$mdp" ] || [ -L "$mdp" ]; then
+      refuse "$name: $old is a full clone (its .git is a folder), but the umbrella also has a module dir for it ($mdp); move one of the two aside first"
+    fi
+    [ ! -e "$md/modules" ] || refuse "$name: the leaf has submodules of its own ($md/modules); this script does not handle that"
+    full["$name"]=1
+  elif [ ! -f "$o/.git" ] || [ -L "$o/.git" ]; then
+    refuse "$name: $old/.git is missing or a link, so $old is not a populated leaf (a full clone has a .git folder, an absorbed submodule a .git file)"
+  fi
+  [ -z "${full[$name]:-}" ] || content=""
+  [ -n "${full[$name]:-}" ] || content="$(cat -- "$o/.git")"
+  if [ -z "${full[$name]:-}" ]; then
   case "$content" in "gitdir: "*) ;; *) refuse "$name: $old/.git does not hold one gitdir line" ;; esac
   [ "$(wc -l <"$o/.git")" -le 1 ] || refuse "$name: $old/.git does not hold one gitdir line"
   target="$(gitlink_of "$o")" || refuse "$name: the gitdir in $old/.git does not exist"
@@ -298,6 +358,7 @@ for name in "${moves[@]}"; do
   fi
   [ ! -e "$md/modules" ] || refuse "$name: the leaf has submodules of its own ($md/modules); this script does not handle that"
   [ "$(git -C "$o" rev-parse --show-toplevel 2>/dev/null)" = "$o" ] || refuse "$name: git does not see $old as the top of the leaf"
+  fi
   if [ -e "$n" ] || [ -L "$n" ]; then
     [ -d "$n" ] && [ ! -L "$n" ] && [ -z "$(find "$n" -mindepth 1 -maxdepth 1 -print -quit)" ] ||
       refuse "$name: the new path $new exists and is not an empty folder"
@@ -313,6 +374,7 @@ for name in "${moves[@]}"; do
       refuse "$name: $old -> $new overlaps the leaf path $q"
     fi
   done
+  if [ -n "${full[$name]:-}" ]; then cw=""; fi
   moddir["$name"]="$md" gitfile_orig["$name"]="$content" cw_orig["$name"]="$cw"
 done
 
@@ -323,6 +385,7 @@ if [ "${#moves[@]}" -gt 0 ]; then
   roots=("$(realdir "$(abspath "$(git rev-parse --git-common-dir)" "$U")")")
   for name in "${!head_path[@]}"; do
     if md="$(moddir_of "$name")"; then roots+=("$md"); fi
+    if is_full_at "$U/${head_path[$name]}" && md="$(realdir "$U/${head_path[$name]}/.git")"; then roots+=("$md"); fi
   done
   declare -A seen=() names=()
   problems=""
@@ -361,7 +424,12 @@ $problems"
   for name in "${moves[@]}"; do
     o="$U/${head_path[$name]}" md="${moddir[$name]}"
     : >"$W/$name.nested"
+    : >"$W/$name.live"
     while IFS=$'\t' read -r root a wp state; do
+      if [ "$root" = "$md" ] && [ "$state" = live ]; then
+        printf '%s\t%s\n' "$a" "$wp" >>"$W/$name.live"
+        cp -p -- "$wp/.git" "$W/$name.wt.${a##*/}"
+      fi
       under "$wp" "$o" || continue
       [ "$state" = live ] || continue
       [ "$root" = "$md" ] || refuse "$name: a worktree of another repo ($root) lives in its folder: $wp. Move it out of ${head_path[$name]} first, for example with this command, where DEST is a folder outside ${head_path[$name]}:
@@ -370,7 +438,7 @@ $(printf '    git --git-dir=%q worktree move %q DEST' "$root" "$wp")"
       case "${c#gitdir: }" in /*) ;; *) refuse "$name: the nested worktree $wp has a relative gitdir in its .git file; it would break when it moves" ;; esac
       printf '%s\t%s\n' "$a" "$wp" >>"$W/$name.nested"
     done <"$W/entries"
-    find "$o" -mindepth 2 -name .git -prune -print >"$W/$name.found" 2>"$W/$name.find.err" || true
+    find "$o" -mindepth 1 -path "$o/.git" -prune -o -name .git -prune -print >"$W/$name.found" 2>"$W/$name.find.err" || true
     [ ! -s "$W/$name.find.err" ] || refuse "$name: cannot read all of ${head_path[$name]}:
 $(indent <"$W/$name.find.err")"
     while IFS= read -r f; do
@@ -420,8 +488,21 @@ declare -A made=() moved=() emptied=() left=()
 write_file() { # FILE CONTENT: FILE holds CONTENT and a newline, written beside it and renamed over it
   printf '%s\n' "$2" >"$1.ygg-regroup" && mv -f -- "$1.ygg-regroup" "$1"
 }
+# new_admin NAME ADMIN: where the worktree entry ADMIN is once the leaf is at its new path (a full clone's moves with
+# it; an absorbed leaf's stays in the module dir).
+new_admin() {
+  if [ -n "${full[$1]:-}" ]; then printf '%s' "$U/${ref_path[$1]}/.git${2#"$U/${head_path[$1]}/.git"}"; else printf '%s' "$2"; fi
+}
 point_new() { # NAME: the leaf is at its new path
-  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp a2 wp2
+  if [ -n "${full[$name]:-}" ]; then
+    while IFS=$'\t' read -r a wp; do
+      a2="$(new_admin "$name" "$a")" wp2="$wp"
+      if under "$wp" "$o"; then wp2="$n${wp#"$o"}"; write_file "$a2/gitdir" "$wp2/.git" || return 1; fi
+      write_file "$wp2/.git" "gitdir: $a2" || return 1
+    done <"$W/$name.live"
+    return 0
+  fi
   write_file "$n/.git" "gitdir: $(relpath "$n" "$md")" || return 1
   git config -f "$md/config" core.worktree "$(relpath "$md" "$n")" || return 1
   while IFS=$'\t' read -r a wp; do
@@ -430,6 +511,13 @@ point_new() { # NAME: the leaf is at its new path
 }
 point_old() { # NAME: the leaf is at its old path again, with its original files
   local name="$1" o="$U/${head_path[$1]}" md="${moddir[$1]}" a wp rc=0
+  if [ -n "${full[$name]:-}" ]; then
+    while IFS=$'\t' read -r a wp; do
+      if under "$wp" "$o"; then write_file "$a/gitdir" "$wp/.git" || rc=1; fi
+      { cp -p -- "$W/$name.wt.${a##*/}" "$wp/.git.ygg-regroup" && mv -f -- "$wp/.git.ygg-regroup" "$wp/.git"; } || rc=1
+    done <"$W/$name.live"
+    return "$rc"
+  fi
   write_file "$o/.git" "${gitfile_orig[$name]}" || rc=1
   git config -f "$md/config" core.worktree "${cw_orig[$name]}" || rc=1
   while IFS=$'\t' read -r a wp; do
@@ -453,21 +541,23 @@ move_leaf() { # NAME: step 3 for one leaf; returns 1 at the first step that fail
   point_new "$name" || return 1
   [ "$(git -C "$n" rev-parse --show-toplevel 2>/dev/null)" = "$n" ] || { echo "     git does not see $n as the leaf" >&2; return 1; }
 }
-at_old() { # NAME: the leaf, and its nested worktrees, resolve at the old path, and nothing is left at the new one
+at_old() { # NAME: the leaf and its worktrees resolve at the old path, and nothing is left at the new one
   local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
   [ "$(git -C "$o" rev-parse --show-toplevel 2>/dev/null)" = "$o" ] && [ "$(gitdir_of "$o")" = "$md" ] || return 1
   if [ -n "${emptied[$name]:-}" ]; then [ -z "$(find "$n" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ] || return 1
   else [ ! -e "$n" ] || return 1; fi
   while IFS=$'\t' read -r a wp; do
     [ "$(cat -- "$a/gitdir" 2>/dev/null)" = "$wp/.git" ] && [ "$(gitdir_of "$wp")" = "$a" ] || return 1
-  done <"$W/$name.nested"
+  done <"$W/$name.live"
 }
-at_new() { # NAME: the leaf, and its nested worktrees, resolve at the new path
-  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" md="${moddir[$1]}" a wp
-  [ "$(git -C "$n" rev-parse --show-toplevel 2>/dev/null)" = "$n" ] && [ "$(gitdir_of "$n")" = "$md" ] || return 1
+at_new() { # NAME: the leaf and its worktrees resolve at the new path
+  local name="$1" o="$U/${head_path[$1]}" n="$U/${ref_path[$1]}" a wp a2
+  [ "$(git -C "$n" rev-parse --show-toplevel 2>/dev/null)" = "$n" ] && [ "$(gitdir_of "$n")" = "$(new_admin "$name" "${moddir[$name]}")" ] || return 1
   while IFS=$'\t' read -r a wp; do
-    [ "$(gitdir_of "$n${wp#"$o"}")" = "$a" ] || return 1
-  done <"$W/$name.nested"
+    a2="$(new_admin "$name" "$a")"
+    if under "$wp" "$o"; then wp="$n${wp#"$o"}"; fi
+    [ "$(gitdir_of "$wp")" = "$a2" ] || return 1
+  done <"$W/$name.live"
 }
 rollback() { # every leaf touched, in reverse order: back to its old path, or left consistent at the new one
   set +e
@@ -585,8 +675,9 @@ for name in "${moves[@]}"; do
     ok "$name: git status --porcelain lists the same $(tail -n +3 "$W/$name.state" | wc -l) entries"
   else no "$name: git status --porcelain differs"; diff <(tail -n +3 "$W/$name.state") <(tail -n +3 "$W/$name.after") | indent || true; fi
   t="$(git -C "$n" rev-parse --show-toplevel 2>&1 || true)"
-  if [ "$t" = "$n" ] && [ "$(gitdir_of "$n")" = "${moddir[$name]}" ]; then ok "$name: the top of the leaf is $new, its git dir the module dir"
-  else no "$name: the top of the leaf is '$t', not $n, or its git dir is not ${moddir[$name]}"; fi
+  gdn="$(new_admin "$name" "${moddir[$name]}")"
+  if [ "$t" = "$n" ] && [ "$(gitdir_of "$n")" = "$gdn" ]; then ok "$name: the top of the leaf is $new, its git dir $gdn"
+  else no "$name: the top of the leaf is '$t', not $n, or its git dir is not $gdn"; fi
   st="$(git submodule status -- "$new" 2>/dev/null || true)"
   if [ "$(git ls-files -s -- "$new" | cut -c1-6)" = 160000 ] && { [ "${st:0:1}" = " " ] || [ "${st:0:1}" = "+" ]; }; then
     ok "$name: the umbrella has it at $new, initialised"
@@ -594,6 +685,7 @@ for name in "${moves[@]}"; do
   wt_bad=0 live=0 total=0
   while IFS=$'\t' read -r _ a wp state; do
     total=$((total + 1))
+    a="$(new_admin "$name" "$a")"
     if [ ! -d "$a" ]; then no "$name: the worktree entry $a is gone"; wt_bad=1; continue; fi
     [ "$state" = live ] || continue
     live=$((live + 1))

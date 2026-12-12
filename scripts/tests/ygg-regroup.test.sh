@@ -137,7 +137,31 @@ fixture() {
   lived_in "$d/local/yggdrasil" "$d/outside"
   grouped "$d"
 }
-# snap U: the state a run that changes nothing must leave as it was (remote-tracking refs aside).
+# fixture_full D FULL...: as fixture, but each leaf in FULL is a full clone inside the umbrella (its .git a folder,
+# no module dir), with a worktree outside the umbrella (D/outside/NAME-out, with an untracked file) and one nested in
+# the leaf (.claude/worktrees/f).
+fixture_full() {
+  local d="$1" n l="$1/local/yggdrasil"; shift
+  local -a rest=()
+  upstream "$d"
+  git clone -q "$d/up/yggdrasil" "$l"
+  for n in "${LEAVES[@]}"; do
+    if printf '%s\n' "$@" | grep -q -x -F -- "$n"; then
+      git -C "$l" submodule --quiet init -- "$n"
+      git clone -q "$d/up/$n" "$l/$n"
+    else rest+=("$n"); fi
+  done
+  "${G[@]}" -C "$l" submodule update -q --init -- "${rest[@]}"
+  lived_in "$l" "$d/outside"
+  for n in "$@"; do
+    git -C "$l/$n" worktree add -q -b full-out "$d/outside/$n-out"
+    printf 'wip\n' >"$d/outside/$n-out/wip.txt"
+    (cd "$l/$n" && git worktree add -q -b full-in .claude/worktrees/f)
+  done
+  grouped "$d"
+}
+# snap U [OUT]: the state a run that changes nothing must leave as it was (remote-tracking refs aside); with OUT, the
+# .git files of the worktrees in OUT too.
 snap() {
   local u="$1" gd f
   gd="$(git -C "$u" rev-parse --absolute-git-dir)"
@@ -146,7 +170,8 @@ snap() {
   git -C "$u" diff
   git -C "$u" ls-files -s | grep '^160000'
   (cd "$u" && find . -path ./.git -prune -o -printf '%y %p\n' | sort)
-  for f in "$u"/*/.git "$u"/*/.claude/worktrees/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir "$gd"/modules/*/worktrees/*/gitdir; do
+  for f in "$u"/*/.git "$u"/*/.claude/worktrees/*/.git "$gd"/modules/*/config "$gd"/modules/*/gitdir \
+    "$gd"/modules/*/worktrees/*/gitdir "$u"/*/.git/config "$u"/*/.git/worktrees/*/gitdir ${2:+"$2"/*/.git}; do
     [ -f "$f" ] && { echo "== $f"; cat "$f"; }
   done
 }
@@ -554,6 +579,102 @@ check "  the umbrella's status shows no deleted or untracked leaf folder" super_
   gungnir odin gleipnir jormungandr voluspa havamal helheim-go midgard-react niflheim-local
 LEAVES=(odin voluspa midgard-react mimir)
 REL_URLS=0
+
+# --- Full-clone leaves: a leaf whose .git is a folder, beside absorbed ones ---------------------------------------------
+F="$T/full"; fixture_full "$F" voluspa midgard-react
+FL="$F/local/yggdrasil"
+check "full clones: voluspa's .git is a folder" test -d "$FL/voluspa/.git"
+check "  the umbrella has no module dir for it" gone "$FL/.git/modules/voluspa"
+for n in odin voluspa midgard-react mimir; do leafstate "$FL/$n" >"$T/fbefore.$n"; done
+run "$REGROUP" --dry-run "$FL"
+check "  the dry run passes (exit 0)" rc_is 0
+run "$REGROUP" "$FL"
+check "  the run exits 0" rc_is 0
+check "  and verifies" has "verification passed"
+for p in odin:engine/odin voluspa:libraries/voluspa midgard-react:realms/midgard-react; do
+  n="${p%%:*}" new="$FL/${p#*:}"
+  check "  $n: branch, HEAD and status as before" same "$(leafstate "$new" 2>&1)" "$(cat "$T/fbefore.$n")"
+  check "  $n: rev-parse --show-toplevel is the new path" toplevel_is "$new"
+done
+for p in voluspa:libraries/voluspa midgard-react:realms/midgard-react; do
+  n="${p%%:*}" new="$FL/${p#*:}"
+  check "  $n: --absolute-git-dir is the new path's .git" same "$(admin_of "$new")" "$new/.git"
+  check "  $n: the worktree outside resolves to the moved git dir" same "$(admin_of "$F/outside/$n-out")" "$new/.git/worktrees/$n-out"
+  check "  $n: its .git file names the moved entry" same "$(cat "$F/outside/$n-out/.git")" "gitdir: $new/.git/worktrees/$n-out"
+  check "  $n: the outside worktree keeps its untracked file" same "$(git -C "$F/outside/$n-out" status --porcelain)" "?? wip.txt"
+  check "  $n: the nested worktree resolves to the moved git dir" same "$(admin_of "$new/.claude/worktrees/f")" "$new/.git/worktrees/f"
+  check "  $n: the nested worktree's entry names its new path" same "$(cat "$new/.git/worktrees/f/gitdir")" "$new/.claude/worktrees/f/.git"
+  check "  $n: no worktree is prunable" same "$(prunables "$new")" 0
+done
+check "  midgard-react: its other nested worktree resolves too" \
+  same "$(admin_of "$FL/realms/midgard-react/.claude/worktrees/one")" "$FL/realms/midgard-react/.git/worktrees/one"
+check "  odin, absorbed, resolves to its module dir" same "$(admin_of "$FL/engine/odin")" "$FL/.git/modules/odin"
+check "  odin's outside worktree resolves" toplevel_is "$F/outside/odin-side"
+check "  no module dir was made for voluspa" gone "$FL/.git/modules/voluspa"
+run "$REGROUP" "$FL"
+check "  a second run says nothing to move" has "nothing to move"
+
+# Full clones: refusals, a SIGKILL in the moves and one in the rollback.
+F2="$T/fullkill"; fixture_full "$F2" voluspa midgard-react
+F2L="$F2/local/yggdrasil"
+fresnap() { snap "$F2L" "$F2/outside" >"$T/fk.0"; }
+fback() { snap "$F2L" "$F2/outside" >"$T/fk.x"; same "$(cat "$T/fk.0")" "$(cat "$T/fk.x")"; }
+cp "$F2/outside/voluspa-out/.git" "$F2/voluspa-out.git.orig"
+printf 'gitdir: %s\n' "$F2/nowhere" >"$F2/outside/voluspa-out/.git"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a worktree whose .git does not point back is refused (exit 2)" rc_is 2
+check "  the reason names it" has "$F2/outside/voluspa-out/.git points at"
+check "  nothing changed" fback
+cp "$F2/voluspa-out.git.orig" "$F2/outside/voluspa-out/.git"
+
+git -C "$F2L/voluspa" config core.worktree "$F2L/voluspa"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: core.worktree set in the clone is refused (exit 2)" rc_is 2
+check "  the reason names it" has "voluspa: $F2L/voluspa/.git/config sets core.worktree"
+check "  nothing changed" fback
+git -C "$F2L/voluspa" config --unset core.worktree
+
+mkdir -p "$F2L/.git/modules/voluspa"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a module dir beside the full clone is refused (exit 2)" rc_is 2
+check "  the reason names it" has "voluspa: voluspa is a full clone (its .git is a folder), but the umbrella also has a module dir for it"
+check "  nothing changed" fback
+mv "$F2L/.git/modules/voluspa" "$F2/modules-voluspa-aside"
+
+mv "$F2L/voluspa/.git" "$F2/voluspa-git-aside"
+fresnap
+run "$REGROUP" "$F2L"
+check "full clones: a leaf with no .git is refused (exit 2)" rc_is 2
+check "  the reason says what a leaf needs, not absorbgitdirs" has "voluspa: voluspa/.git is missing or a link, so voluspa is not a populated leaf (a full clone has a .git folder, an absorbed submodule a .git file)"
+check "  nothing changed" fback
+mv "$F2/voluspa-git-aside" "$F2L/voluspa/.git"
+
+fresnap
+for sh in bash zsh; do
+  YGG_REGROUP_TEST_KILL_AFTER=3 YGG_REGROUP_TEST_SIGNAL=KILL run bash -c '"$@"; exit $?' _ "$REGROUP" "$F2L"
+  check "full clones: SIGKILL after three moves leaves midgard-react at its new path" test -d "$F2L/realms/midgard-react/.git"
+  run "$REGROUP" "$F2L"
+  check "  a rerun refuses (exit 2)" rc_is 2
+  check "  and names voluspa" has "libraries/voluspa already holds the leaf"
+  check "  and midgard-react" has "realms/midgard-react already holds the leaf"
+  commands >"$T/recipe.sh"
+  check "  the printed commands, pasted into $sh, move the leaves back" paste_in "$sh" "$T/recipe.sh"
+  check "  after them, everything is as before" fback
+done
+YGG_REGROUP_TEST_FAIL=merge YGG_REGROUP_TEST_KILL_IN_ROLLBACK=1 run bash -c '"$@"; exit $?' _ "$REGROUP" "$F2L"
+check "full clones: a SIGKILL in the rollback leaves midgard-react at its old path" test -d "$F2L/midgard-react/.git"
+run "$REGROUP" "$F2L"
+check "  a rerun refuses (exit 2)" rc_is 2
+check "  and says midgard-react's links name another path" has "midgard-react: midgard-react holds the leaf, but its links name another path"
+commands >"$T/recipe.sh"
+check "  the printed commands, pasted into zsh -f, fix all three" paste_in zsh "$T/recipe.sh"
+check "  after them, everything is as before" fback
+run "$REGROUP" "$F2L"
+check "  then a run regroups the umbrella (exit 0)" rc_is 0
+check "  and verifies" has "verification passed"
 
 # --- An umbrella that is itself a submodule (its leaves' git dirs are in the outer repo's .git/modules) --------------------
 N="$T/nested"
