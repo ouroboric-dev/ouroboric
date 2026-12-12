@@ -8,12 +8,14 @@
 # check_data reads the data files (standards/**/*.yaml) and checks that they merge one way (design §9.2): a list holds
 # every entry of the list above, a mapping merges key by key, a number moves only in its known stricter direction
 # (STRICTER), and any other scalar is equal. urd/exceptions.yaml is never merged.
+# check_exceptions reads each level's urd/exceptions.yaml (OU-UR-01) and checks the records, and their expiry.
 # A folder of standards/ that holds a .git entry is a submodule, not a rule file (design §9.5).
 # The module has no side effects on import.
 from __future__ import annotations
 
 import os
 import re
+from datetime import date, datetime
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +29,8 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TIGHTENS = re.compile(r"^Tightens:\s*(?P<body>.*?)\s*$")
 TIGHTENS_BODY = re.compile(rf"^(none|{ID}(?: \([^)]*\))?(?:, {ID}(?: \([^)]*\))?)*)$")
 PAREN = re.compile(r" \([^)]*\)")
+EXCEPTION_ID = re.compile(r"^EX-\d{4}-\d{3}$")
+EXCEPTION_FIELDS = ("id", "rule", "scope", "what", "why", "approved_by", "date", "expires")
 
 # (file relative to standards/, dotted key) -> the direction in which a number is stricter. It is the only number with
 # a known direction. A new limit adds an entry here, in the same pull request as the rule.
@@ -248,4 +252,97 @@ def check_data(chain: list[Level]) -> list[Problem]:
                 merged[rel] = _merge(rel, "", data, merged[rel], level.name, owners)
             else:
                 merged[rel] = _own("", data, level.name, owners)
+    return problems
+
+
+def _day(v: object) -> date | None:
+    """A date, or a string in the form YYYY-MM-DD; anything else is None."""
+    if isinstance(v, date) and not isinstance(v, datetime):
+        return v
+    if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        try:
+            return date.fromisoformat(v)
+        except ValueError:
+            return None
+    return None
+
+
+def check_exceptions(chain: list[Level], rules: dict[str, Rule], repo: str, below: dict[str, set[str]],
+                     today: date) -> list[Problem]:
+    """Check the exceptions of each level. `repo` is the repo being checked and `below[level]` the repos under a level.
+    An expired exception is an error for the level that holds it when that is `repo`, and a warning for a repo in its
+    scope."""
+    problems: list[Problem] = []
+    seen: dict[str, str] = {}  # exception ID -> the level that holds it
+    for level in chain:
+        path = level.standards / "urd" / "exceptions.yaml"
+        if not path.is_file():
+            continue
+        where = f"{level.name}:standards/urd/exceptions.yaml"
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
+            first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+            problems.append(Problem(where, f"urd/exceptions.yaml: does not parse: {first}"))
+            continue
+        if data is None:
+            continue
+        if not isinstance(data, list):
+            problems.append(Problem(where, "urd/exceptions.yaml: is not a list of exceptions"))
+            continue
+        for n, rec in enumerate(data, 1):
+            if not isinstance(rec, dict):
+                problems.append(Problem(where, f"#{n}: is not a mapping"))
+                continue
+            raw = rec.get("id")
+            name = raw if isinstance(raw, str) and raw else f"#{n}"
+
+            def err(msg: str, warning: bool = False) -> None:
+                problems.append(Problem(where, f"{name}: {msg}", warning))
+
+            for f in EXCEPTION_FIELDS:
+                if rec.get(f) in (None, "", []):
+                    err(f"missing field {f}")
+            if isinstance(raw, str) and raw:
+                if not EXCEPTION_ID.match(raw):
+                    err("the ID is not EX-YYYY-NNN")
+                if raw in seen:
+                    err("duplicate exception ID")
+                seen.setdefault(raw, level.name)
+            elif raw not in (None, "", []):
+                err("the ID is not EX-YYYY-NNN")
+            rule = rec.get("rule")
+            if rule not in (None, ""):
+                found = rules.get(rule) if isinstance(rule, str) else None
+                if found is None or found.level != level.name:
+                    err(f"rule {rule} is not a rule of {level.name}")
+            scope = rec.get("scope")
+            names: list[str] = []
+            if scope not in (None, "", []):
+                if not isinstance(scope, list) or not all(isinstance(x, str) for x in scope):
+                    err("scope is not a list of repo names")
+                elif "*" in scope and len(scope) > 1:
+                    err("scope mixes * with names")
+                else:
+                    names = scope
+                    for x in names:
+                        if x != "*" and x not in below.get(level.name, set()):
+                            err(f"scope {x} is not a repo below {level.name}")
+            start, end = {}, {}
+            for f, store in (("date", start), ("expires", end)):
+                if rec.get(f) in (None, ""):
+                    continue
+                d = _day(rec[f])
+                if d is None:
+                    err(f"{f} is not YYYY-MM-DD")
+                else:
+                    store[f] = d
+            if start and end and end["expires"] < start["date"]:
+                err("expires before its date")
+            elif end and today > end["expires"]:
+                msg = f"expired on {end['expires'].isoformat()}"
+                if repo == level.name:
+                    err(msg)
+                elif "*" in names or repo in names:
+                    err(msg, warning=True)
     return problems

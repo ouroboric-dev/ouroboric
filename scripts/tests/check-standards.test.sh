@@ -212,6 +212,92 @@ c_data_three_list() {
   d3has l3 'g: drops b from mid'
 }
 
+# exrun <case> <today> <repo>: the problems of check_exceptions on a case's levels (top, low). Below top are
+# helheim-go, odin, gleipnir and voluspa; below low, the first three. Errors print as they are, warnings with their prefix.
+exrun() {
+  "$PY" -I -B -c '
+import sys
+from datetime import date
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import check_standards as cs
+case, today, repo = Path(sys.argv[2]), date.fromisoformat(sys.argv[3]), sys.argv[4]
+chain = [cs.Level(n, case / n / "standards") for n in ("top", "low")]
+rules, _ = cs.check_rules(chain)
+three = {"helheim-go", "odin", "gleipnir"}
+for p in cs.check_exceptions(chain, rules, repo, {"top": three | {"voluspa"}, "low": three}, today):
+    print(p)
+' "$SCRIPTS" "$T/$1" "${2:-2026-12-12}" "${3:-low}"
+}
+exhas() { exrun "$@" | grep -qF -- "$EXWANT"; }
+exclean() { local o; o="$(exrun "$@")" || return 1; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
+EXRULES='## RR-13 (MUST) x\n'
+EX1='- id: EX-2026-001\n  rule: RR-13\n  scope: [helheim-go, odin, gleipnir]\n  what: w\n  why: y\n  approved_by: founder\n  date: 2026-12-11\n  expires: 2026-12-22\n'
+exmk() { mk "$1" top a.md '## OU-AA-01 (MUST) x\n'; mk "$1" low a.md "$EXRULES"; mk "$1" low urd/exceptions.yaml "$2"; }
+c_ex_ok() { exmk exok "$EX1"; exclean exok; }
+c_ex_fields() {
+  exmk exf '- id: EX-2026-001\n  rule: RR-13\n  scope: [odin]\n  what: w\n  approved_by: f\n  date: 2026-12-11\n  expires: 2026-12-22\n'
+  EXWANT='EX-2026-001: missing field why' exhas exf || return 1
+  exmk exf2 '- id: EX-26-1\n  rule: RR-13\n  scope: [odin]\n  what: w\n  why: y\n  approved_by: f\n  date: 2026-12-11\n  expires: 2026-12-22\n'
+  EXWANT='EX-26-1: the ID is not EX-YYYY-NNN' exhas exf2
+}
+c_ex_dup() {
+  exmk exd "$EX1"
+  mk exd top urd/exceptions.yaml "$(printf '%b' "$EX1" | sed 's/RR-13/OU-AA-01/')\n"
+  EXWANT='EX-2026-001: duplicate exception ID' exhas exd
+}
+c_ex_higher_rule() {
+  exmk exh "$(printf '%b' "$EX1" | sed 's/RR-13/OU-AA-01/')\n"
+  EXWANT='rule OU-AA-01 is not a rule of low' exhas exh
+}
+c_ex_scope() {
+  exmk exs "$(printf '%b' "$EX1" | sed 's/\[helheim-go, odin,/[helheim-go, odinn,/')\n"
+  EXWANT='scope odinn is not a repo below low' exhas exs || return 1
+  exmk exs2 "$(printf '%b' "$EX1" | sed 's/\[helheim-go, odin, gleipnir\]/["*", odin]/')\n"
+  EXWANT='scope mixes * with names' exhas exs2 || return 1
+  exmk exs3 "$(printf '%b' "$EX1" | sed 's/\[helheim-go, odin, gleipnir\]/["*"]/')\n"
+  exclean exs3
+}
+c_ex_dates() {
+  exmk exda "$(printf '%b' "$EX1" | sed 's/expires: 2026-12-22/expires: 2026-12-10/')\n"
+  EXWANT='expires before its date' exhas exda || return 1
+  exmk exda2 "$(printf '%b' "$EX1" | sed 's/expires: 2026-12-22/expires: soon/')\n"
+  EXWANT='EX-2026-001: expires is not YYYY-MM-DD' exhas exda2
+}
+c_ex_expired_owner() {
+  exmk exo "$EX1"
+  EXWANT='low:standards/urd/exceptions.yaml: EX-2026-001: expired on 2026-12-22' exhas exo 2026-12-23 low || return 1
+  ! exrun exo 2026-12-23 low | grep -qF 'warning'
+}
+c_ex_expired_scope() {
+  exmk exe "$EX1"
+  EXWANT='warning: EX-2026-001: expired on 2026-12-22' exhas exe 2026-12-23 odin || return 1
+  local o; o="$(exrun exe 2026-12-23 voluspa)" || return 1
+  [ -z "$o" ] || { echo "$o" >&2; return 1; }
+  exclean exe 2026-12-22 low
+}
+c_ex_shape() {
+  exmk exsh 'not: a list\n'
+  EXWANT='is not a list' exhas exsh || return 1
+  exmk exsh2 '- just a string\n'
+  EXWANT='#1: is not a mapping' exhas exsh2 || return 1
+  exmk exsh3 '- [a\n'
+  EXWANT='does not parse' exhas exsh3
+}
+c_ex_real() {
+  "$PY" -I -B -c '
+import sys
+from datetime import date
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import check_standards as cs
+chain = [cs.Level("ouroboric", Path(sys.argv[2]))]
+rules, _ = cs.check_rules(chain)
+for p in cs.check_exceptions(chain, rules, "ouroboric", {"ouroboric": {"yggdrasil", "odin"}}, date(2026, 12, 12)):
+    print(p)
+' "$SCRIPTS" "$ROOT/standards" | { local o; o="$(cat)"; [ -z "$o" ] || { echo "$o" >&2; return 1; }; }
+}
+
 check "rules ok" c_rules_ok
 check "headings in fences are not rules" c_fence
 check "bad headings" c_bad_heading
@@ -235,4 +321,14 @@ check "data: scalars and types" c_data_scalar
 check "data: a number tightened in the middle" c_data_three_number
 check "data: a middle level omits a key" c_data_three_omit
 check "data: a list grown in the middle" c_data_three_list
+check "exceptions ok" c_ex_ok
+check "exceptions: missing field, bad ID" c_ex_fields
+check "exceptions: duplicate ID" c_ex_dup
+check "exceptions: a rule of a higher level" c_ex_higher_rule
+check "exceptions: scope typo, * mixed" c_ex_scope
+check "exceptions: dates" c_ex_dates
+check "exceptions: expired, the owner's error" c_ex_expired_owner
+check "exceptions: expired, a repo's warning" c_ex_expired_scope
+check "exceptions: file shape" c_ex_shape
+check "exceptions: the real file" c_ex_real
 exit "$fail"
