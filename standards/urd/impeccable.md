@@ -118,8 +118,9 @@ UTC and derived from durations. "Now" is the moment the generator runs.
 A state is the base run plus the events that lead to it, written by the same generator, so the browser fakes
 nothing. The state names are a shared list. The first fixture, `waiting-contract-gate/1`, has `waiting`,
 `moved-on-gate` and `stalled-2h`. Each state also fixes a last visit, because the page keeps "since your last
-visit" in the browser's localStorage under the key `ygg-graph-seen:<run id>`. The brief tells the judge to set
-that value before the first load.
+visit" in the browser's localStorage under the key `ygg-graph-seen:<run id>`, and writes that key itself when the
+page is hidden. The brief tells the judge to set the value from the state's origin (`http://127.0.0.1:<port>/`) in
+the tab that loads the URL, again before every load.
 
 ## The judging folder and the brief
 
@@ -140,10 +141,15 @@ gives the flags:
 
 The operator runs `../serve.sh` from `<dir>/build`. It generates each state's fixture into `<dir>/fixture/<state>/`,
 so "now" is when serving starts. It holds the run of `stalled-2h`, serves each state with `ygg graph` on ports 8901
-upward, and writes each URL and visit into `brief.md`. It serves until Ctrl-C, which stops every server and hold. The
-operator then starts a fresh session in `<dir>/build` and gives the judge `../brief.md`. The brief calls `<dir>` the
-judging folder. The folder is new, so the session holds no project memory. The report lands in
-`<dir>/build/.impeccable/<kind>/`.
+upward, and writes each URL, origin and visit into `brief.md`. One `serve.sh` at a time serves a folder. Leave it
+running. In a second terminal, the operator goes to `<dir>/build`, starts a fresh session, tells it to read
+`../brief.md` and follow it. Press Ctrl-C in the first terminal only after the report is written: it stops every
+server and hold. The brief calls `<dir>` the judging folder. The folder is new, so the session holds no project
+memory. The report lands in `<dir>/build/.impeccable/<kind>/`.
+
+The script asks the Impeccable skill for its version. When no skill answers, it refuses unless the operator gives
+`--impeccable-unknown`: a record made from that folder says `impeccable: unknown` and is not comparable with any
+other.
 
 The brief is [`impeccable-brief.md`](impeccable-brief.md), a template with a version. The script fills in the
 kind, the scope, the build, the states and the fixture. The scope is a file in odin,
