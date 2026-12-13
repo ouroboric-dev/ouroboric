@@ -14,7 +14,7 @@
 #   compose-config   after `make .env`, `<engine> compose config` reads compose.yaml;
 #   up               `make up` builds and starts the product (a compose older than the runtime pack's
 #                    compose_version is a FAIL with the Makefile's message; the version found is printed first);
-#   healthy          `make ps` shows the services healthy, within YGG_SMOKE_WAIT seconds (default 300) of make up;
+#   healthy          the health of the services is read from `compose ps --format json` (the `make ps` table text differs between Docker and Podman), within YGG_SMOKE_WAIT seconds (default 300) of make up;
 #   healthz          GET /api/healthz through the web port answers 200 and the contract's body {"status":"ok"}
 #                    (the web server forwards /api to the API: the B-193 seam), within the same wait;
 #   down-keeps-data  `make down` exits 0 and the project's named volumes are still there.
@@ -123,9 +123,25 @@ verdict $? "env-ignored: git ignores .env in the umbrella, and not .env.example"
 
 free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 mk() { make --no-print-directory -C "$U" ENGINE="$e" "$@"; }
-healthy() { # healthy: make ps shows a healthy service, and none starting, unhealthy, exited or restarting
+healthy() { # healthy: compose ps --format json shows a healthy service, and none starting, unhealthy, exited, restarting or dead
   ps="$(mk ps 2>&1)"
-  printf '%s\n' "$ps" | grep -q '(healthy)' && ! printf '%s\n' "$ps" | grep -qE 'health: starting|unhealthy|Exit|Restarting'
+  (cd "$U" && "$e" compose ps --format json 2>/dev/null) | python3 -I -c '
+import json, sys
+text = sys.stdin.read().strip()
+try:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = [json.loads(line) for line in text.splitlines() if line.strip()]
+    if isinstance(data, dict):
+        data = [data]
+    health = [str(c.get("Health") or "") for c in data]
+    state = [str(c.get("State") or "").lower() for c in data]
+except Exception:
+    sys.exit(1)
+bad = any(h in ("starting", "unhealthy") for h in health) or any(s in ("exited", "restarting", "dead") for s in state)
+sys.exit(0 if "healthy" in health and not bad else 1)
+'
 }
 take_down() { # take_down: the project of engine e, with its volumes and the images it built; nothing of another project
   (cd "$U" && "$e" compose down -v --rmi local --remove-orphans) >/dev/null 2>&1
@@ -173,7 +189,7 @@ leg() {
     [ $((SECONDS - t0)) -lt "$wait" ] || break
     sleep 2
   done
-  one "$rc" "healthy: make ps shows the services healthy ($((SECONDS - t0)) s after make up; the wait is $wait s)"
+  one "$rc" "healthy: compose ps --format json shows the services healthy ($((SECONDS - t0)) s after make up; the wait is $wait s)"
   [ "$rc" -eq 0 ] || printf '%s\n' "$ps" | sed 's/^/  | /'
   code="" body=""
   if [ -z "$var" ]; then
