@@ -216,4 +216,34 @@ out="$(CHECK_REPOS_MAKE_TIMEOUT=2 wcheck make mk-hang mk-ok)"
 check "make, a Makefile that hangs: FAIL did not answer, in under 10 s, and the next repo is checked" \
   bash -c "grep -q '^FAIL mk-hang make: .*did not answer' <<<\"\$1\" && grep -q '^PASS mk-ok make' <<<\"\$1\" && [ \$((\$2)) -lt 10 ]" _ "$out" "$((SECONDS - start))"
 check "make, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw make"
+# compose (OU-WI-02): software that runs has compose.yaml at the root and the targets up, down, logs and ps.
+MK_RUN="$MK_OK"'.PHONY: up down logs ps\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\nps:\n\t@echo ps\n'
+MK_NOPS="$MK_OK"'.PHONY: up down logs\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\n'
+mkrepo cp-lib Makefile "$MK_OK"
+mkrepo cp-ok Makefile "$MK_RUN" compose.yaml 'services: {}\n'
+mkrepo cp-nops Makefile "$MK_NOPS" compose.yaml 'services: {}\n'
+mkrepo cp-umb Makefile "$MK_RUN" umbrella.yaml 'runtime: niflheim-local\n'
+mkrepo cp-umbnone Makefile "$MK_OK" umbrella.yaml 'name: x\n'
+mkrepo cp-runs Makefile "$MK_RUN"
+mkrepo cp-yml Makefile "$MK_RUN" compose.yml 'services: {}\n'
+mkrepo cp-docker Makefile "$MK_RUN" docker-compose.yml 'services: {}\n'
+out="$(wcheck compose cp-lib)"
+check "compose, nothing to run: PASS, nothing to run" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'nothing to run' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-ok)"
+check "compose, compose.yaml and the four run targets: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck compose cp-nops)"
+check "compose, ps missing: FAIL naming OU-WI-02 and ps" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-02' <<<\"\$1\" && grep -q 'ps' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-umb)"
+check "compose, umbrella with runtime: and no compose.yaml: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-umbnone)"
+check "compose, umbrella without runtime: PASS" [ "${out%% *}" = PASS ]
+out="$(CHECK_REPOS_RUNS=' cp-runs ' wcheck compose cp-runs)"
+check "compose, a repo in RUNS with no compose.yaml: FAIL" [ "${out%% *}" = FAIL ]
+out="$(CHECK_REPOS_RUNS=' cp-yml ' wcheck compose cp-yml)"
+check "compose, only compose.yml in a runnable repo: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(CHECK_REPOS_RUNS=' cp-docker ' wcheck compose cp-docker)"
+check "compose, only docker-compose.yml in a runnable repo: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-absent)"
+check "compose, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "compose, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw compose"
 exit $fail
