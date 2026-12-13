@@ -162,13 +162,54 @@ c_relative_record() {
   # --judging DIR: a path under DIR/build becomes relative to DIR/build, another path under DIR relative to DIR,
   # so the record holds no absolute path of the folder (which may sit under a scratchpad TMPDIR).
   local r="$T/judgrel" j="$T/judgrel-dir"; mkdir -p "$r"
-  report "$j/build" critique a.md no "Served from \`$j/fixture/waiting/proj/run.json\`, built in $j/build and judged in $j (blind)."
+  report "$j/build" critique a.md no \
+    "Served from \`$j/fixture/waiting/proj/run.json\`, built in $j/build and judged in $j (blind).
+It was built in $j/build. It was judged in $j."
   sed -i "s#/home/alice/work/app#$j/build#g" "$j/build/.impeccable/critique/a.md"
   printf 'kind: critique\nbuild:\n  tree: %s\n' "$TREE" >"$j/judging.yaml"
   run --judging "$j" "$r" >/dev/null || return 1
   local f="$r/.impeccable/records/critique/a.md"
-  grep -q '^target_path: page/page.html$' "$f" && grep -qF '`page/page.js:12`' "$f" \
-    && grep -qF 'Served from `fixture/waiting/proj/run.json`, built in . and judged in . (blind).' "$f" && ! grep -qF "$T" "$f"
+  if ! { grep -q '^target_path: page/page.html$' "$f" && grep -qF '`page/page.js:12`' "$f" \
+    && grep -qF 'Served from `fixture/waiting/proj/run.json`, built in . and judged in . (blind).' "$f" \
+    && grep -qxF 'It was built in ./. It was judged in ./.' "$f" && ! grep -qF "$T" "$f"; }; then
+    cat "$f"
+    return 1
+  fi
+}
+c_relative_realpath() {
+  # --judging DIR given through a symlink (as /tmp is on some systems): a path by the folder's real path is
+  # relative too, and the root is replaced only where a path starts, never inside a longer one
+  local b="$T/realp" r="$T/realp-repo"; mkdir -p "$r" "$b/private$b/tmp/j"
+  ln -s "private$b/tmp" "$b/tmp"
+  local j="$b/tmp/j" real="$b/private$b/tmp/j"
+  report "$j/build" critique a.md no "Seen at $real/build/page/page.js and at file://$real/build/page/x.html."
+  sed -i "s#/home/alice/work/app#$real/build#g" "$j/build/.impeccable/critique/a.md"
+  printf 'kind: critique\nbuild:\n  tree: %s\n' "$TREE" >"$j/judging.yaml"
+  run --judging "$j" "$r" >/dev/null || return 1
+  local f="$r/.impeccable/records/critique/a.md"
+  if ! { grep -q '^target_path: page/page.html$' "$f" \
+    && grep -qxF 'Seen at page/page.js and at file:page/x.html.' "$f" && ! grep -qF "$T" "$f"; }; then
+    cat "$f"
+    return 1
+  fi
+  # --from-root: a root inside a longer path stays as it is; a file:// URL of it becomes file:<relative>
+  local o="$T/anchored"
+  report "$o" critique a.md no 'Not ours: /mnt/srv/app/y; ours: /srv/app/z and file:///srv/app/w.html.'
+  run --tree "$TREE" --from-root /srv/app "$o" >/dev/null || return 1
+  f="$o/.impeccable/records/critique/a.md"
+  grep -qxF 'Not ours: /mnt/srv/app/y; ours: z and file:w.html.' "$f" || { cat "$f"; return 1; }
+}
+c_judging_refuses_folder() {
+  # a path of the folder that cleaning leaves (no boundary after it), or a scratchpad path: REFUSED, nothing written
+  local r="$T/judgref" j="$T/judgref-dir" x out rc
+  for x in "copied to $j-old/x" "kept in /tmp/claude-1000/scratchpad/x"; do
+    mkdir -p "$r" "$j"
+    printf 'kind: critique\nbuild:\n  tree: %s\n' "$TREE" >"$j/judging.yaml"
+    report "$j/build" critique a.md no "$x"
+    out="$(run --judging "$j" "$r")"; rc=$?
+    [ "$rc" = 1 ] && [ "$out" = "REFUSED .impeccable/critique/a.md: the record would name the judging folder" ] \
+      && [ ! -e "$r/.impeccable/records/critique/a.md" ] || { echo "$x: $rc $out"; return 1; }
+  done
 }
 c_context_for() {
   local r="$T/ctxfor"; report "$r" critique x.md no ''
@@ -425,6 +466,8 @@ check "no records: no index, --check passes" c_no_records_no_index
 check "the printed tag command pushes the tag to origin and --check then passes" c_tag_command_clears_check
 check "--judging with a missing folder or judging.yaml: MISSING or BAD CONTEXT, exit 1" c_judging_missing
 check "--judging: paths under the folder become relative to build/ or to the folder" c_relative_record
+check "--judging: the folder's real path is a root too; a root is replaced only where a path starts" c_relative_realpath
+check "--judging: a record that would still name the folder or a scratchpad path is REFUSED" c_judging_refuses_folder
 check "--context-for names a record: a sidecar, ignore.md or a non-.md file is BAD CONTEXT" c_context_for_not_record
 check "an orphan sidecar is kept, and the report is BAD CONTEXT" c_orphan_sidecar
 check "--check with --index is a usage error" c_check_index_together
