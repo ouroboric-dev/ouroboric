@@ -20,6 +20,7 @@ The names come from Norse myth; the [naming and mythology record](7-branding/sto
 | Folder | What's there |
 | --- | --- |
 | [`1-company/`](1-company/charter.md) | charter, roadmap, budget, legal, readiness, [repositories](1-company/repos.md) |
+| [`2-engineering/`](2-engineering/plans/) | implementation plans |
 | [`4-ways-of-working/`](4-ways-of-working/spec-driven-development.md) | the processes: [spec-driven development](4-ways-of-working/spec-driven-development.md), [diagrams](4-ways-of-working/diagrams.md) |
 | [`5-research/`](5-research/README.md) | company-level research |
 | [`6-journal/`](6-journal/README.md) | the journey: challenges, solutions, results |

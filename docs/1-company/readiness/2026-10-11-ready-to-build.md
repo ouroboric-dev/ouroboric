@@ -1,6 +1,6 @@
 ---
 title: Ready to build — assessment 2026-10-11
-status: draft
+status: accepted
 date: 2026-10-11
 related: [../charter.md, "https://github.com/ouroboric-dev/asgard/blob/main/templates/readiness/checklist.md"]
 style: direction
