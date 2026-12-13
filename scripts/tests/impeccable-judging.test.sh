@@ -10,8 +10,8 @@ S="$HERE/../impeccable-judging.sh"
 REC="$HERE/../impeccable-record.py"
 TEMPLATE="$HERE/../../standards/urd/impeccable-brief.md"
 T="$(mktemp -d)"
-# finish: stop every serve.sh this test started, and every fake server and hold it started (each fake writes its
-# pid to $T/pids), then remove the test's folder.
+# finish: stop every serve.sh this test started, and every fake server and hold still in $T/pids (each fake writes
+# its pid there; a case empties it once its processes are gone), then remove the test's folder.
 SERVE_PID=""
 finish() {
   local p
@@ -148,16 +148,31 @@ c_folder() {
     && ! grep -qF 'this folder' "$b" \
     && grep -qx 'The test page, in run mode (the returning operator).' "$b" && grep -qx 'Look at the gate.' "$b" \
     && grep -qF "$C1" "$b" && grep -qF "$TR1" "$b" && grep -qF 'x/1' "$b" && grep -qF "$C2" "$b" \
-    && grep -qF '{{url:waiting}}' "$b" && grep -qF '{{url:stalled-2h}}' "$b" \
+    && grep -qF '{{url:waiting}}' "$b" && grep -qF '{{url:stalled-2h}}' "$b" && grep -qF '{{origin:waiting}}' "$b" \
     && grep -qF "ygg-graph-seen:$RUN" "$b" && grep -qF '{{visit:stalled-2h}}' "$b" || return 1
-  [ "$(grep -o '{{[^}]*}}' "$b" | grep -cv '^{{\(url\|visit\):')" = 0 ] || return 1
+  [ "$(grep -o '{{[^}]*}}' "$b" | grep -cv '^{{\(url\|origin\|visit\):')" = 0 ] || return 1
+  # how to set the value: from the state's origin, in the tab that loads the URL, before every load; Impeccable's
+  # own skill files are the one thing outside the folder the judge may read
+  if ! { tr '\n' ' ' <"$b" | grep -qF 'which answers 404), set the value there, then load the URL in that tab.' \
+      && tr '\n' ' ' <"$b" | grep -qF 'Set it again before every load, in every tab: the page rewrites it when' \
+      && grep -qF "Impeccable's own skill files" "$b"; }; then
+    cat "$b"
+    return 1
+  fi
   [ "$(grep -n 'waiting' "$b" | head -1 | cut -d: -f1)" -lt "$(grep -n 'stalled-2h' "$b" | head -1 | cut -d: -f1)" ] \
     || return 1
   # the kept template is the same brief, for serve.sh to fill the URLs and visits
   cmp -s "$d/brief.template.md" "$b" || return 1
   # the next steps
-  printf '%s\n' "$out" | grep -qxF "  cd $d/build" && printf '%s\n' "$out" | grep -qF '../serve.sh' \
-    && printf '%s\n' "$out" | grep -qF '../brief.md' || return 1
+  if ! { printf '%s\n' "$out" | grep -qxF "  cd $d/build" && printf '%s\n' "$out" | grep -qF '../serve.sh' \
+      && [ "$(printf '%s\n' "$out" | grep -cxF "  cd $d/build")" = 2 ] \
+      && printf '%s\n' "$out" | grep -qF 'Leave it running. In a second terminal:' \
+      && printf '%s\n' "$out" | grep -qF 'start a fresh session, tell it to read ../brief.md and follow it.' \
+      && printf '%s\n' "$out" | grep -qF 'Press Ctrl-C in the first terminal only after the report is written.' \
+      && ! printf '%s\n' "$out" | grep -qF 'until Ctrl-C'; }; then
+    echo "$out"
+    return 1
+  fi
   # serve.sh holds the fixture and the states, in order, with judging.yaml's since
   grep -qxF 'FIXTURE=x/1' "$d/serve.sh" && grep -qxF 'STATES=(waiting stalled-2h)' "$d/serve.sh" \
     && grep -qxF 'SINCES=(1d15h 2h)' "$d/serve.sh"
@@ -175,19 +190,29 @@ c_judging_yaml() {
     && [ "$(field "$y" 'd["subject"]["states"]')" = "{'waiting': {'how': 'generated', 'since': '1d15h', 'last_visit': 'at-plan-gate'}, 'stalled-2h': {'how': 'generated', 'since': '3h', 'last_visit': 'at-plan-gate'}}" ] \
     && [ "$(field "$y" 'd["scope"], d["impeccable"], d["judge_saw"]')" = "('s/1', '4.13.8', ['none'])" ] \
     || { cat "$y"; return 1; }
-  # a tree gives no commit; --fixture-from names the generator's commit; no skill answers: impeccable unknown
+  # a tree gives no commit; --fixture-from names the generator's commit; no skill answers: impeccable unknown, which
+  # is refused unless --impeccable-unknown says to go on
   local d2="$T/jy2"
+  SKILL="$T/no-skill" refused "$d2" run --odin "$O" --tree "$TR1" --kind audit --fixture x/1 --state waiting \
+    --scope s/1 --fixture-from "$C2" --out "$d2" || return 1
+  if ! { grep -qF -- '--impeccable-unknown' "$T/refused.out" && grep -qF 'not comparable' "$T/refused.out"; }; then
+    cat "$T/refused.out"
+    return 1
+  fi
   SKILL="$T/no-skill" run --odin "$O" --tree "$TR1" --kind audit --fixture x/1 --state waiting --scope s/1 \
-    --fixture-from "$C2" --out "$d2" >/dev/null || return 1
+    --fixture-from "$C2" --out "$d2" --impeccable-unknown >"$T/jy2.out" || return 1
+  grep -qF 'not comparable' "$T/jy2.out" || { cat "$T/jy2.out"; return 1; }
   [ "$(field "$d2/judging.yaml" 'd["build"], d["kind"], d["impeccable"], d["subject"]["fixture_source"]')" \
     = "({'tree': '$TR1'}, 'audit', 'unknown', '$C2')" ] || { cat "$d2/judging.yaml"; return 1; }
   # the record tool reads the folder
   local r="$T/jy-repo"; mkdir -p "$r" "$d/build/.impeccable/critique"
-  printf -- '---\ntotal_score: 30\ntarget_path: %s/build/page/page.html\n---\n# Critique\n' "$d" \
+  printf -- '---\ntotal_score: 30\ntarget_path: %s/build/page/page.html\n---\n# Critique\n\nJudged in %s.\n' "$d" "$d" \
     >"$d/build/.impeccable/critique/new.md"
   local rec; rec="$(CHECK_REPOS_OPERATOR=alice python3 -I "$REC" --judging "$d" "$r")" || { echo "$rec"; return 1; }
   [ "$rec" = "recorded .impeccable/records/critique/new.md" ] \
-    && grep -q '^target_path: page/page.html$' "$r/.impeccable/records/critique/new.md"
+    && grep -q '^target_path: page/page.html$' "$r/.impeccable/records/critique/new.md" \
+    && grep -qx 'Judged in ./.' "$r/.impeccable/records/critique/new.md" \
+    && ! grep -qF "$d" "$r/.impeccable/records/critique/new.md"
 }
 # refused <dir> <command...>: the command fails and leaves no <dir>; its output goes to $T/refused.out.
 refused() {
@@ -226,7 +251,7 @@ c_default_out() {
   # without --out, a new folder under TMPDIR
   local out; out="$(run --odin "$O" --tree "$C1" --kind critique --fixture x/1 --state waiting --scope s/1)" \
     || { echo "$out"; return 1; }
-  local d; d="$(printf '%s\n' "$out" | sed -n 's#^  cd \(.*\)/build$#\1#p')"
+  local d; d="$(printf '%s\n' "$out" | sed -n 's#^  cd \(.*\)/build$#\1#p' | head -n 1)"
   [ -n "$d" ] && [ "${d#"$T"/}" != "$d" ] && [ -f "$d/judging.yaml" ]
 }
 c_clean() {
@@ -237,6 +262,19 @@ c_clean() {
   ! grep -rIqi 'alice' "$d" && ! grep -rIqF '/tmp/claude-' "$d" && ! grep -rIqF "$T" "$d" \
     && ! grep -rIqE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' "$d" \
     && ! grep -rIqF 'claude.ai' "$d" && ! grep -rqF 'built in' "$d/bin"
+}
+c_probe_timeout() {
+  # a skill whose version probe hangs counts as no answer, within the timeout
+  local d="$T/slow" start
+  mkdir -p "$T/slow-skill/scripts"
+  printf '#!/bin/sh\nexec sleep 30\n' >"$T/slow-skill/scripts/impeccable"
+  chmod +x "$T/slow-skill/scripts/impeccable"
+  start=$SECONDS
+  IMPECCABLE_VERSION_TIMEOUT=1 SKILL="$T/slow-skill" refused "$d" judge "$d" || return 1
+  if ! { [ $((SECONDS - start)) -lt 8 ] && grep -qF -- '--impeccable-unknown' "$T/refused.out"; }; then
+    echo "$((SECONDS - start)) s: $(cat "$T/refused.out")"
+    return 1
+  fi
 }
 c_symlink() {
   # a build tree that holds a symlink is refused, and no folder is made: a link could lead the judge out of it
@@ -346,7 +384,7 @@ serve() {
   SERVE_PID=$!
   set +m
   for _ in $(seq 100); do
-    grep -q 'Stop with Ctrl-C' "$d/serve.out" && return 0
+    grep -q 'Press Ctrl-C only after the report is written' "$d/serve.out" && return 0
     running "$SERVE_PID" || { cat "$d/serve.out"; stopped TERM; return 1; }
     sleep 0.1
   done
@@ -374,29 +412,68 @@ gone() {
     if kill -0 "$p" 2>/dev/null; then echo "process $p still runs"; return 1; fi
   done
 }
-free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# free_port: a port N such that N and N + 1 are both free now (two states are served on N upward).
+free_port() {
+  python3 -I -c 'import socket
+for _ in range(50):
+    a, b = socket.socket(), socket.socket()
+    a.bind(("127.0.0.1", 0))
+    p = a.getsockname()[1]
+    try:
+        b.bind(("127.0.0.1", p + 1))
+    except OSError:
+        continue
+    finally:
+        a.close()
+        b.close()
+    print(p)
+    break'
+}
+# reaped: every fake server and hold in $T/pids has ended (within 5 s each); then $T/pids is emptied, so that no
+# later signal reaches a pid the system gave to another process.
+reaped() {
+  # shellcheck disable=SC2046  # one pid a word
+  gone $(cat "$T/pids" 2>/dev/null) && : >"$T/pids"
+}
 # visit <visit.json>: its value, as the brief writes it.
 visit() {
   python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["value"], separators=(",", ":")))' "$1"
 }
 
 c_serve_brief() {
-  local d="$T/serve-brief"; served "$d" --since stalled-2h=3h || return 1
+  local d="$T/serve-brief" p q; served "$d" --since stalled-2h=3h || return 1
   cp "$d/brief.template.md" "$T/template.before"
-  serve "$d" || return 1
+  # the first port is 8901 unless --port says another; here a free one, so a real serve.sh may run meanwhile
+  grep -qx 'port=8901' "$d/serve.sh" || return 1
+  p="$(free_port)" q=$((p + 1))
+  serve "$d" --port "$p" || return 1
+  local o w1 w2 v1 v2; o="$(cat "$d/serve.out")"
   stopped TERM || { echo "serve.sh did not exit 0"; return 1; }
-  # each state generated in order, with judging.yaml's since, and served on 8901 upward
-  [ "$(grep '^generate' "$T/calls")" = "generate x/1 waiting since=1d15h port=8901
-generate x/1 stalled-2h since=3h port=8902" ] || { cat "$T/calls"; return 1; }
+  reaped || return 1
+  # each state generated in order, with judging.yaml's since, and served on --port upward
+  [ "$(grep '^generate' "$T/calls")" = "generate x/1 waiting since=1d15h port=$p
+generate x/1 stalled-2h since=3h port=$q" ] || { cat "$T/calls"; return 1; }
   local u1 u2
   u1="$(grep '^ygg' "$T/calls" | sed -n '1s/^ygg [0-9]* //p')" && u2="$(grep '^ygg' "$T/calls" | sed -n '2s/^ygg [0-9]* //p')"
-  [ "${u1#http://127.0.0.1:8901/g/}" != "$u1" ] && [ "${u2#http://127.0.0.1:8902/g/}" != "$u2" ] || return 1
-  # the brief: each state's URL, key and visit, nothing left to fill; the kept template unchanged
-  local b="$d/brief.md"
-  if ! { grep -qxF -e "- \`waiting\` at $u1: set \`ygg-graph-seen:$RUN\` to \`$(visit "$d/fixture/waiting/visit.json")\`" "$b" \
-    && grep -qxF -e "- \`stalled-2h\` at $u2: set \`ygg-graph-seen:$RUN\` to \`$(visit "$d/fixture/stalled-2h/visit.json")\`" "$b" \
+  [ "${u1#"http://127.0.0.1:$p/g/"}" != "$u1" ] && [ "${u2#"http://127.0.0.1:$q/g/"}" != "$u2" ] || return 1
+  # the brief: each state's URL, origin, key and visit, nothing left to fill; the kept template unchanged
+  local b="$d/brief.md" k="ygg-graph-seen:$RUN"
+  v1="$(visit "$d/fixture/waiting/visit.json")" v2="$(visit "$d/fixture/stalled-2h/visit.json")"
+  w1="- \`waiting\` at $u1: from the origin http://127.0.0.1:$p/ set \`$k\` to \`$v1\`"
+  w2="- \`stalled-2h\` at $u2: from the origin http://127.0.0.1:$q/ set \`$k\` to \`$v2\`"
+  if ! { grep -qxF -e "$w1" "$b" && grep -qxF -e "$w2" "$b" \
     && ! grep -qF '{{' "$b" && cmp -s "$d/brief.template.md" "$T/template.before"; }; then
     cat "$b"
+    return 1
+  fi
+  # what it prints: per state, the URL, the origin to set the value from, and the key and value
+  local where="(set the value there, in the tab that loads the URL)"
+  if ! { printf '%s\n' "$o" | grep -qxF "  waiting" && printf '%s\n' "$o" | grep -qxF "    URL:    $u1" \
+    && printf '%s\n' "$o" | grep -qxF "    origin: http://127.0.0.1:$p/ $where" \
+    && printf '%s\n' "$o" | grep -qxF "    set:    $k = $v1" \
+    && printf '%s\n' "$o" | grep -qxF "    URL:    $u2" \
+    && printf '%s\n' "$o" | grep -qxF "    set:    $k = $v2"; }; then
+    echo "$o"
     return 1
   fi
   # the written serve.sh is clean shell
@@ -407,11 +484,11 @@ c_serve_twice() {
   local d="$T/serve-twice" p first second u; served "$d" || return 1
   p="$(free_port)"
   serve "$d" --port "$p" || return 1
-  stopped TERM || return 1
+  stopped TERM && reaped || return 1
   first="$(grep '^ygg' "$T/calls" | cut -d' ' -f3)"
   mkdir -p "$d/fixture/other"; printf 'mine\n' >"$d/fixture/other/keep"
   serve "$d" --port "$p" || return 1
-  stopped TERM || return 1
+  stopped TERM && reaped || return 1
   second="$(grep '^ygg' "$T/calls" | cut -d' ' -f3)"
   [ "$(printf '%s\n' "$first" | wc -l)" = 2 ] && [ "$(printf '%s\n' "$second" | wc -l)" = 2 ] || return 1
   for u in $first; do ! grep -qF "$u" "$d/brief.md" || return 1; done
@@ -432,7 +509,7 @@ c_serve_hold() {
   stopped INT || { echo "serve.sh did not exit 0 on SIGINT"; return 1; }
   [ "$ok" = yes ] || return 1
   # shellcheck disable=SC2086  # one pid a word
-  gone $pids
+  gone $pids && reaped
 }
 c_serve_port() {
   # a port in use is refused before anything is generated
@@ -452,6 +529,45 @@ print(s.getsockname()[1], flush=True); time.sleep(60)' >"$T/listener" &
   [ "$rc" = 1 ] && grep -qF "port $p is in use" "$d/serve.out" && [ ! -s "$T/calls" ] && [ ! -e "$d/fixture" ] \
     || { echo "exit $rc"; cat "$d/serve.out"; return 1; }
 }
+c_serve_lock() {
+  # a second serve.sh of the folder, on other ports, is refused and touches nothing; a lock whose serve.sh is gone
+  # is taken over; the lock goes when serve.sh stops
+  local d="$T/serve-lock" p q rc=0 before brief; served "$d" || return 1
+  p="$(free_port)"
+  serve "$d" --port "$p" || return 1
+  before="$(cat "$d/fixture/waiting/visit.json")" brief="$(cat "$d/brief.md")"
+  q="$(free_port)"
+  (cd "$d/build" && FAKE_CALLS="$T/calls2" FAKE_PIDS="$T/pids" timeout 10 ../serve.sh --port "$q") \
+    >"$d/serve2.out" 2>&1 || rc=$?
+  local ok=yes
+  if ! { [ "$rc" = 1 ] && grep -qF 'served already' "$d/serve2.out" && [ ! -e "$T/calls2" ] \
+    && [ "$(cat "$d/fixture/waiting/visit.json")" = "$before" ] && [ "$(cat "$d/brief.md")" = "$brief" ] \
+    && running "$SERVE_PID"; }; then
+    echo "exit $rc"
+    cat "$d/serve2.out"
+    ok=no
+  fi
+  stopped TERM && reaped || return 1
+  [ "$ok" = yes ] && [ ! -e "$d/.serving" ] || return 1
+  # a stale lock: the pid it names has ended
+  local dead; sh -c 'exit 0' & dead=$!; wait "$dead"
+  mkdir "$d/.serving" && echo "$dead" >"$d/.serving/pid"
+  serve "$d" --port "$p" || return 1
+  stopped TERM && reaped && [ ! -e "$d/.serving" ]
+}
+c_serve_reset() {
+  # serve.sh writes brief.md again from the template when it starts, so a start that fails leaves no dead URL
+  local d="$T/serve-reset" p rc=0; served "$d" || return 1
+  p="$(free_port)"
+  serve "$d" --port "$p" || return 1
+  stopped TERM && reaped || return 1
+  grep -qF "http://127.0.0.1:$p/g/" "$d/brief.md" || return 1
+  printf '#!/bin/sh\necho "generator broken" >&2\nexit 1\n' >"$d/bin/impeccable-fixture"
+  (cd "$d/build" && FAKE_CALLS="$T/calls" FAKE_PIDS="$T/pids" timeout 10 ../serve.sh --port "$p") >"$d/serve.out" 2>&1 \
+    || rc=$?
+  [ "$rc" = 1 ] && cmp -s "$d/brief.md" "$d/brief.template.md" && [ ! -e "$d/.serving" ] \
+    || { echo "exit $rc"; cat "$d/serve.out"; return 1; }
+}
 
 check "the folder holds the build, the binaries, the fixtures, the brief and judging.yaml" c_folder
 check "judging.yaml passes the sidecar's rules and names the tree, commit and fixture source" c_judging_yaml
@@ -459,10 +575,13 @@ check "a tree-ish that is not a commit or a tree is refused" c_no_dirty
 check "an unknown state, fixture or scope, a bad duration or kind, or a used --out is refused" c_refuses
 check "without --out, the folder is new under TMPDIR" c_default_out
 check "nothing in the folder names the operator, a session id or a scratchpad path" c_clean
+check "a version probe that hangs is no answer, within the timeout" c_probe_timeout
 check "a build tree that holds a symlink is refused" c_symlink
 check "the printed paths are shell-quoted" c_quoted
 check "serve.sh generates each state, serves it, and writes each URL and visit into the brief" c_serve_brief
 check "serve.sh run twice: the brief holds only the second run's URLs" c_serve_twice
 check "serve.sh holds stalled-2h's run; SIGINT stops the holds and the servers" c_serve_hold
 check "serve.sh refuses a port in use" c_serve_port
+check "a second serve.sh of the folder is refused; a stale lock is taken over" c_serve_lock
+check "serve.sh writes brief.md again from the template when it starts" c_serve_reset
 exit "$fail"
