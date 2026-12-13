@@ -7,7 +7,7 @@ group_umbrella() {
   local src="$1" dst="$2" g n
   cp -a "$src" "$dst"
   : >"$dst/.gitmodules"
-  for g in engine:odin,gleipnir,jormungandr,gungnir libraries:voluspa,havamal realms:helheim-go,midgard-react,niflheim-local; do
+  for g in engine:odin,gleipnir,jormungandr,gungnir libraries:voluspa,havamal realms:helheim-go,midgard-react,niflheim-local,nidavellir-go; do
     for n in $(printf '%s' "${g#*:}" | tr ',' ' '); do
       [ -d "$dst/$n" ] || continue
       mkdir -p "$dst/${g%%:*}"; mv "$dst/$n" "$dst/${g%%:*}/$n"
