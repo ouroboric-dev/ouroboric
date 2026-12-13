@@ -1,6 +1,6 @@
 ---
 title: Legal
-status: draft
+status: accepted
 date: 2026-10-11
 related: [../charter.md, ../../../TRADEMARKS.md]
 style: legal

@@ -105,7 +105,7 @@ distro's YAML alone would not work, because the hook binary is missing in the ma
 `init`, or a reset) loses the toolkit and the spec, and a driver update changes the driver store's path
 (`nvrfi.inf_amd64_<hash>`), so the spec must then be generated again.
 
-**Founder step (pending), from the Ubuntu distro (or with `podman machine ssh` from Windows):**
+**Founder step (done; the local models are live), from the Ubuntu distro (or with `podman machine ssh` from Windows):**
 
 ```sh
 wsl.exe -d podman-machine-default -u root -- sh -c '

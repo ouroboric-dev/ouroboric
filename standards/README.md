@@ -68,8 +68,9 @@ Mímir's page will move to `standards/mimir/` when the `mimir` repo becomes a su
 
 ## What this level adds
 
-- The rules of [`urd/`](urd/README.md): `OU-UR-01`, and the exceptions to this level's rules in
+- The rules of [`urd/`](urd/README.md): `OU-UR-01`, `OU-UR-02`, `OU-UR-03`, `OU-UR-04`, and the exceptions to this level's rules in
   [`urd/exceptions.yaml`](urd/exceptions.yaml).
 - The rules of [`hvergelmir/`](hvergelmir/README.md): `OU-HV-01` and `OU-HV-02`, and the baseline of guarded paths.
 - The [docs standard](docs.md): how every node lays out and checks its docs, and `OU-DO-01`.
 - The [writing styles](writing.md): which style each document uses.
+- The [one-way-in standard](one-way-in.md): how people, agents and the factory use software, `OU-WI-01` to `OU-WI-09`.

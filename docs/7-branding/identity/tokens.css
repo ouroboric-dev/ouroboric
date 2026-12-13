@@ -42,6 +42,16 @@
   --size-ui: 0.875rem;         --leading-ui: 1.45;
   --size-caption: 0.75rem;     --leading-caption: 1.4;
   --size-mono: 0.875em;        --leading-mono: 1.5;
+
+  /* Foundations, decided 2026-12-13 (README.md, Foundations). The same in both modes. */
+  --space-1: 8px; --space-2: 12px; --space-3: 16px; --space-4: 24px; --space-5: 32px; --space-6: 48px; --space-7: 64px;
+  --radius-sm: 0px; --radius-md: 2px; --radius-lg: 4px; --radius-button: 2px;
+  --shadow-card: none;
+  --shadow-overlay: 0 1px 2px rgba(0, 0, 0, .24), 0 4px 12px rgba(0, 0, 0, .2);
+  --motion-duration: 150ms; --motion-easing: cubic-bezier(.2, 0, 0, 1); --motion-distance: 4px;
+  --focus-color: var(--text); --focus-color-on-accent: var(--on-accent); --focus-width: 3px; --focus-offset: 2px;
+  --target: 24px; --target-touch: 44px;
+  --bp-1: 640px; --bp-2: 960px; --bp-3: 1280px;
 }
 /* Never let browsers invent bold or italic: Fjalla One has a single style. */
 :root { font-synthesis: none; }
@@ -60,4 +70,8 @@
     --crit: #CF222E;
     color-scheme: light;
   }
+}
+/* Reduced motion: nothing moves, and nothing waits for a movement. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-duration: 0ms; --motion-distance: 0px; }
 }

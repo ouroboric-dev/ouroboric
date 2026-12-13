@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Check that ouroboric-dev repos have the required setup. See standards/docs.md.
-#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services]... [repo...]
+#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.
+# make (OU-WI-01) is not a default check: it reports until the repos pass. It reads the local clone only and fails a
+# repo without a Makefile at its root (not makefile or GNUmakefile), without the targets help, check, test and lint, or
+# whose default goal is not help. Each make probe runs under timeout CHECK_REPOS_MAKE_TIMEOUT (default 20 s).
+# compose (OU-WI-02) is not a default check either. A repo that runs software (a compose.yaml at its root, an
+# umbrella.yaml with a top-level runtime: key, or a name in RUNS or CHECK_REPOS_RUNS) needs a root compose.yaml
+# (not compose.yml or docker-compose.yml) and the targets up, down, logs and ps.
+# ci (OU-WI-03) is not a default check. Every run: step of the repo's .github/workflows/*.yml and *.yaml must be
+# `make` with targets and nothing else (scripts/ci_make.py reads them; it needs uv for PyYAML); a file that is not
+# YAML fails, a repo without workflows passes with a note.
 # operator fails when a tracked file in a repo's local clone names the operator who runs the check (invariant 9):
 # their login, their home folder's name, or a user account in scripts/orgs/local/, matched as whole words in any
 # case. CHECK_REPOS_OPERATOR (names, space-separated) replaces those names. It prints the files, never the names.
@@ -20,6 +29,7 @@ FACTORIES=" yggdrasil asgard "   # the only repos with issues on
 LEAVES=" gungnir odin gleipnir jormungandr midgard-react helheim-go havamal voluspa niflheim-local "
 LATER=" mimir "     # standard repos checked once they exist; side-by-side clones like the umbrellas
 REALMS=" midgard-react helheim-go "   # build realms; they share scripts, and helheim-go's copy is the source
+RUNS=" "   # the Ouroboric repos that run software; empty until piece 6 of the one-way-in work lists them
 SHARED=(devcontainer/checks/docs.sh devcontainer/checks/protected-common)
 HIDDEN=" huldra "   # private repos that agents must never see
 # Records of past work that name the founder's paths as they were; a new record names no operator.
@@ -149,6 +159,83 @@ check_services() { # once per call: the three copies of the services' versions; 
   pkgminor="${pkg#*=}"; pkgminor="${pkgminor%%-*}"
   if [ "$pkgminor" = "$imgminor" ]; then ok niflheim-local services "postgres minor $imgminor (image) and $pkgminor (package)"
   else ok niflheim-local services "postgres minors differ, allowed: $imgminor (image) and $pkgminor (package)"; fi
+}
+
+SHARED_TARGETS=(help check test lint)
+make_timeout() { echo "${CHECK_REPOS_MAKE_TIMEOUT:-20}"; }
+# make_db <dir>: print make's database for <dir>/Makefile. The goal named does not exist, so make stops before any
+# recipe runs (a $(MAKE) line or a + line would run even under -n); only the reading of the makefile has effects.
+# Exit 124 when make did not answer in time. -k kills what ignores the first signal.
+make_db() { timeout -k 2 "$(make_timeout)" make -C "$1" -f Makefile -pn -r -R __ouroboric_probe__ </dev/null 2>/dev/null; [ $? = 124 ] && return 124; return 0; }
+make_has() { # <dir> <target>: 0 when Makefile defines the target as a rule (a file or folder of that name is no rule); 124 on a timeout
+  local db rc=0
+  db="$(make_db "$1")" || rc=$?
+  [ "$rc" != 124 ] || return 124
+  awk -v t="$2" 'prev != "# Not a target:" && $0 ~ ("^" t ":( |$)") { found = 1 } { prev = $0 } END { exit !found }' <<<"$db"
+}
+check_make() { # OU-WI-01
+  local d t goal rc=0 db
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" make "OU-WI-01 no local clone at $d"; return; }
+  if [ ! -f "$d/Makefile" ]; then
+    local near=""
+    for t in makefile GNUmakefile; do [ -f "$d/$t" ] && near=" (found $t)"; done
+    bad "$1" make "OU-WI-01 no Makefile at the root$near; the file is named exactly Makefile"; return
+  fi
+  for t in GNUmakefile makefile; do   # GNU make reads these before Makefile
+    [ ! -f "$d/$t" ] || { bad "$1" make "OU-WI-01 $t shadows Makefile; keep only Makefile"; return; }
+  done
+  db="$(make_db "$d")" || rc=$?
+  [ "$rc" != 124 ] || { bad "$1" make "OU-WI-01 make did not answer in $(make_timeout) s"; return; }
+  goal="$(sed -n 's/^\.DEFAULT_GOAL :\{0,1\}= //p' <<<"$db" | head -1)"
+  [ "$goal" = help ] || { bad "$1" make "OU-WI-01 the default goal is '${goal:-none}', want help"; return; }
+  for t in "${SHARED_TARGETS[@]}"; do
+    rc=0; make_has "$d" "$t" || rc=$?
+    [ "$rc" != 124 ] || { bad "$1" make "OU-WI-01 make did not answer in $(make_timeout) s"; return; }
+    [ "$rc" = 0 ] || { bad "$1" make "OU-WI-01 no target $t"; return; }
+  done
+  ok "$1" make
+}
+
+RUN_TARGETS=(up down logs ps)
+check_compose() { # OU-WI-02
+  local d t rc runnable=0
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" compose "OU-WI-02 no local clone at $d"; return; }
+  [ -f "$d/compose.yaml" ] && runnable=1
+  grep -q '^runtime:' "$d/umbrella.yaml" 2>/dev/null && runnable=1
+  [[ " ${CHECK_REPOS_RUNS:-$RUNS} " == *" $1 "* ]] && runnable=1
+  [ "$runnable" = 1 ] || { ok "$1" compose "nothing to run"; return; }
+  if [ ! -f "$d/compose.yaml" ]; then
+    local near=""
+    for t in compose.yml docker-compose.yml docker-compose.yaml; do [ -f "$d/$t" ] && near=" (found $t)"; done
+    bad "$1" compose "OU-WI-02 no compose.yaml at the root$near; the file is named exactly compose.yaml"; return
+  fi
+  [ -f "$d/Makefile" ] || { bad "$1" compose "OU-WI-02 no Makefile for the targets up, down, logs and ps"; return; }
+  for t in GNUmakefile makefile; do
+    [ ! -f "$d/$t" ] || { bad "$1" compose "OU-WI-02 $t shadows Makefile; keep only Makefile"; return; }
+  done
+  for t in "${RUN_TARGETS[@]}"; do
+    rc=0; make_has "$d" "$t" || rc=$?
+    [ "$rc" != 124 ] || { bad "$1" compose "OU-WI-02 make did not answer in $(make_timeout) s"; return; }
+    [ "$rc" = 0 ] || { bad "$1" compose "OU-WI-02 no target $t"; return; }
+  done
+  ok "$1" compose
+}
+
+check_ci() { # OU-WI-03
+  local d w out rc=0
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" ci "OU-WI-03 no local clone at $d"; return; }
+  w="$d/.github/workflows"
+  [ -d "$w" ] || { ok "$1" ci "no CI"; return; }
+  out="$(uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$(dirname "${BASH_SOURCE[0]}")/ci_make.py" "$w" 2>&1)" || rc=$?
+  case "$rc" in
+    0) ok "$1" ci ;;
+    1) bad "$1" ci "OU-WI-03 a step runs more than make: $(paste -sd';' - <<<"$out")" ;;
+    2) bad "$1" ci "OU-WI-03 a workflow could not be read: $(paste -sd';' - <<<"$out")" ;;
+    *) bad "$1" ci "OU-WI-03 ci_make.py failed (exit $rc): $(head -c 300 <<<"$out" | paste -sd' ' -)" ;;
+  esac
 }
 
 operator_names() { # the names of the operator who runs the check, one per line

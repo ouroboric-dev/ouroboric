@@ -32,6 +32,10 @@ accent.
 The tokens are machine-readable in [`tokens.css`](tokens.css) and [`tokens.json`](tokens.json).
 Docs themes, diagrams and realm templates take their colours from these files.
 
+**Names (decided 2026-12-12).** In words and in design documents the colours have names: Midnight (`bg` in dark
+mode, `text` in light mode), Panel Slate (`surface`), Frost (`text` in dark mode), Steel (`muted`) and International
+Orange (`accent`). Odin's graph editor named them first; the brand adopts its names.
+
 ## Rules
 
 1. **Text on orange is Midnight, never white.** Midnight on International Orange is 5.9:1 and passes
@@ -66,15 +70,17 @@ single job. The rarer the job, the more character the face can carry.
 | --- | --- | --- | --- |
 | Wordmark | **Cinzel** | 800 | the name as a logo: `OUROBORIC.DEV`, with `.DEV` in `accent` |
 | Display | **Fjalla One** | 400 | page titles, slide covers, social cards, posters |
-| Initial | **Cinzel** | 800 | the drop cap that opens an article |
+| Initial | **Cinzel** | 800 | the drop cap that opens a journal entry, post or story |
 | Heading | **Literata** | 700, 600 | section headings in docs, specs and the journal |
 | Body | **Literata** | 400, 400 italic, 700, 700 italic | running text |
 | Interface | **Inter** | 400, 600 | buttons, labels, navigation, tables, numbers |
 | Mono | **JetBrains Mono** | 400, 600 | code, CLI, logs, hashes, run IDs |
 | Ornament | **Noto Sans Runic** | 400 | Elder Futhark runes: `ᛟᚢᚱᛟᛒᛟᚱᛁᚲ` spells OUROBORIC |
 
-The system works like a newspaper. The Cinzel wordmark is the masthead, the condensed Fjalla One
-titles are the headlines, and Literata carries the reading. A Cinzel initial opens each article.
+Each face has one job. The Cinzel wordmark is the name's own lettering, the condensed Fjalla One
+carries titles, and Literata carries the reading. A Cinzel initial opens each journal entry, post or story.
+Ouroboric builds in public, and its ledgers and journals are the content; the type system borrows
+nothing from a newspaper.
 
 The font stacks and the type scale are in [`tokens.css`](tokens.css) and [`tokens.json`](tokens.json).
 
@@ -99,7 +105,7 @@ The body is 17 px. Serif text reads better slightly larger than a sans at the sa
 
 1. **Cinzel appears only in the wordmark and in initials.** Never use it for headings or running
    text. Limiting Cinzel to rare moments keeps it memorable and keeps readers from tiring of it.
-2. **One initial per article at most, in the plain style:** a Cinzel 800 letter in `accent-text`, three
+2. **One initial per entry at most, in the plain style:** a Cinzel 800 letter in `accent-text`, three
    lines of body text tall, with no box or ring. Use it in journal entries, blog posts, the brand story
    and the charter. Reference docs and specs don't get one.
 3. **Never fake a style.** Fjalla One has one weight and no italic. Set `font-synthesis: none` so
@@ -120,6 +126,45 @@ The body is 17 px. Serif text reads better slightly larger than a sans at the sa
 8. **Where our fonts don't reach, the brand is the name, the colour and the tone.** GitHub README
    text, chat link previews and terminals all use their own fonts. Banners and social cards therefore
    are images exported from the wordmark.
+
+## Foundations
+
+**Decided 2026-12-13 (founder),** on Asgard's foundations page, with candidates added for a sober, precise brand:
+crisper corners, smaller targets, a short motion. They are the same in both modes, and machine-readable in
+[`tokens.css`](tokens.css) and [`tokens.json`](tokens.json) with the keys Asgard's token contract uses.
+
+| Foundation | Value | Tokens | Kind |
+| --- | --- | --- | --- |
+| Spacing | 8, 12, 16, 24, 32, 48, 64 px | `--space-1` … `--space-7` | scale |
+| Corners | 0, 2, 4 px; buttons 2 px | `--radius-sm`, `-md`, `-lg`, `-button` | scale |
+| Depth | flat cards; one close shadow for what floats | `--shadow-card` (none), `--shadow-overlay` | scale |
+| Motion | 150 ms, ease-out, a 4 px move, no overshoot | `--motion-duration`, `-easing`, `-distance` | scale |
+| Breakpoints | 640, 960, 1280 px | `--bp-1` … `--bp-3` | scale |
+| Focus | a 3 px ring in `text`, 2 px off; `on-accent` on orange | `--focus-color`, `--focus-color-on-accent`, `--focus-width`, `--focus-offset` | floor |
+| Targets | 24 px at least; 44 px for touch | `--target`, `--target-touch` | floor |
+| Type | body 17 px, line height 1.6, headings about 1.333 apart | the type scale below | scale |
+
+### Foundation rules
+
+1. **The brand owns every value; a product chooses among them.** A product picks the steps of a scale it uses, and
+   how dense it is: a reading page stays roomy, a tool sits tight. A value that is not on a scale is a request to
+   change the brand, decided once for every product. A floor holds in every product, which may go above it and never
+   below.
+2. **Depth comes from tone, not shadow.** On Midnight a black shadow barely shows, so a card rises one tone, to
+   `surface`. Only what floats above the page (a menu, a dialog, a popover) takes `--shadow-overlay`, and a `border`
+   as well: the shadow shows in light mode, and the tone and the border carry it in dark mode.
+3. **Focus is a 3 px ring in `text`, 2 px off the control, and on an orange fill it is `on-accent`.** The `text` ring
+   reaches 16.9:1 on `bg` and 15.6:1 on `surface` in dark mode (19.4:1 and 17.8:1 in light mode). On International
+   Orange, dark mode's `text` is only 2.86:1, under the 3:1 a focus ring needs (WCAG 1.4.11), so a ring on an orange
+   fill uses `on-accent`: 5.9:1 in both modes.
+4. **Targets are 24 px at least** (WCAG 2.5.8), with 44 px for touch and reading pages. A dense desktop tool may use
+   32 px controls and 24 px value buttons.
+5. **Motion is short and exact:** 150 ms, ease-out, no overshoot. Where the device asks for reduced motion, nothing
+   moves: the duration and the distance are zero.
+6. **The type scale above stays as decided.** The chosen base (17 px), line height (1.6) and ratio (about 1.333)
+   describe it; they don't replace its sizes.
+7. **Spacing has no 4 px step.** A tool that needs a gap under 8 px asks for a change to the scale; it does not add
+   one of its own.
 
 ## Logo
 

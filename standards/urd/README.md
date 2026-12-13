@@ -30,9 +30,8 @@ Impeccable writes each critique and audit to `.impeccable/critique/` or `.impecc
 local state, which it keeps out of git, and `polish` later changes a report there (it marks a critique `closed`).
 The record is a copy in `.impeccable/records/<critique|audit>/`, under the same name:
 
-- `scripts/impeccable-record.py` makes it. It writes the repo's paths relative to the repo and leaves out the
-  `closed` line, it never rewrites a record, and it refuses a record that would name the operator. `--check` fails
-  while a report has no record.
+- `scripts/impeccable-record.py` makes it, with its context sidecar. The rules, the sidecar's fields, the
+  comparison rule, the index and how to record are in [Impeccable records and their context](impeccable.md).
 - Record a review in the same pull request as the work it measured.
 - In git, `.impeccable/` keeps `design.json` (DESIGN.md's sidecar), `records/` and `critique/ignore.md` (the
   findings a critique drops), and ignores everything else:
