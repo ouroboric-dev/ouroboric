@@ -127,8 +127,16 @@ case "$1" in
         cat .env ;;
       up) : >"$st.vol"; echo "${HOST_PORT_3000:-3000}" >"$st.up" ;;
       ps)
-        if [ "${FAKE_UNHEALTHY:-}" = 1 ]; then echo "x-postgres-1  postgres  Up 2 seconds (health: starting)"
-        else echo "x-postgres-1  postgres  Up 9 seconds (healthy)"; echo "x-api-1  api  Up 8 seconds"; fi ;;
+        case " $* " in
+          *" --format json "*)
+            if [ "${FAKE_UNHEALTHY:-}" = 1 ]; then echo '{"Name":"x-postgres-1","Service":"postgres","State":"running","Health":"starting"}'
+            elif [ "${FAKE_JSON_ARRAY:-}" = 1 ]; then echo '[{"Name":"x-postgres-1","State":"running","Health":"healthy"},{"Name":"x-api-1","State":"running","Health":""}]'
+            else echo '{"Name":"x-postgres-1","Service":"postgres","State":"running","Health":"healthy"}'; echo '{"Name":"x-api-1","Service":"api","State":"running","Health":""}'; fi ;;
+          *)
+            if [ "${FAKE_UNHEALTHY:-}" = 1 ]; then echo "x-postgres-1  postgres  Up 2 seconds (health: starting)"
+            elif [ "${FAKE_PODMAN_TABLE:-}" = 1 ]; then echo "x-postgres-1  postgres  Up 4 minutes"; echo "x-api-1  api  Up 4 minutes"
+            else echo "x-postgres-1  postgres  Up 9 seconds (healthy)"; echo "x-api-1  api  Up 8 seconds"; fi ;;
+        esac ;;
       down)
         rm -f -- "$st.up"
         case " $* " in *" -v "*) rm -f -- "$st.vol" ;; esac
@@ -251,6 +259,10 @@ new_case; FAKE_COMPOSE_VERSION="" smoke --engine docker
 check "no compose at all: make up fails with the version message" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  docker up: .*needs Docker Compose" "$2" && grep -q "docker compose: none found" "$2"' _ "$rc" "$T/out"
 new_case; FAKE_CONFIG_BAD=1 smoke --engine docker
 check "a compose.yaml that compose refuses fails compose-config, with its message" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  docker compose-config: .*services.web.ports: invalid" "$2"' _ "$rc" "$T/out"
+new_case; FAKE_PODMAN_TABLE=1 smoke --engine docker
+check "the Podman shape (table without '(healthy)', JSON healthy) passes healthy" has "PASS  docker healthy:"
+new_case; FAKE_JSON_ARRAY=1 FAKE_PODMAN_TABLE=1 smoke --engine docker
+check "compose ps --format json as one JSON array passes healthy" has "PASS  docker healthy:"
 SECONDS=0; new_case; FAKE_UNHEALTHY=1 YGG_SMOKE_WAIT=2 smoke --engine docker; took=$SECONDS
 check "a service that never gets healthy fails healthy (exit 1)" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  docker healthy:" "$2"' _ "$rc" "$T/out"
 check "... within the wait, not a hang" test "$took" -lt 30
