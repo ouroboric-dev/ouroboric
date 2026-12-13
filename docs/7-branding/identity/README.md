@@ -66,15 +66,17 @@ single job. The rarer the job, the more character the face can carry.
 | --- | --- | --- | --- |
 | Wordmark | **Cinzel** | 800 | the name as a logo: `OUROBORIC.DEV`, with `.DEV` in `accent` |
 | Display | **Fjalla One** | 400 | page titles, slide covers, social cards, posters |
-| Initial | **Cinzel** | 800 | the drop cap that opens an article |
+| Initial | **Cinzel** | 800 | the drop cap that opens a journal entry, post or story |
 | Heading | **Literata** | 700, 600 | section headings in docs, specs and the journal |
 | Body | **Literata** | 400, 400 italic, 700, 700 italic | running text |
 | Interface | **Inter** | 400, 600 | buttons, labels, navigation, tables, numbers |
 | Mono | **JetBrains Mono** | 400, 600 | code, CLI, logs, hashes, run IDs |
 | Ornament | **Noto Sans Runic** | 400 | Elder Futhark runes: `ᛟᚢᚱᛟᛒᛟᚱᛁᚲ` spells OUROBORIC |
 
-The system works like a newspaper. The Cinzel wordmark is the masthead, the condensed Fjalla One
-titles are the headlines, and Literata carries the reading. A Cinzel initial opens each article.
+Each face has one job. The Cinzel wordmark is the name's own lettering, the condensed Fjalla One
+carries titles, and Literata carries the reading. A Cinzel initial opens each journal entry, post or story.
+Ouroboric builds in public, and its ledgers and journals are the content; the type system borrows
+nothing from a newspaper.
 
 The font stacks and the type scale are in [`tokens.css`](tokens.css) and [`tokens.json`](tokens.json).
 
@@ -99,7 +101,7 @@ The body is 17 px. Serif text reads better slightly larger than a sans at the sa
 
 1. **Cinzel appears only in the wordmark and in initials.** Never use it for headings or running
    text. Limiting Cinzel to rare moments keeps it memorable and keeps readers from tiring of it.
-2. **One initial per article at most, in the plain style:** a Cinzel 800 letter in `accent-text`, three
+2. **One initial per entry at most, in the plain style:** a Cinzel 800 letter in `accent-text`, three
    lines of body text tall, with no box or ring. Use it in journal entries, blog posts, the brand story
    and the charter. Reference docs and specs don't get one.
 3. **Never fake a style.** Fjalla One has one weight and no italic. Set `font-synthesis: none` so

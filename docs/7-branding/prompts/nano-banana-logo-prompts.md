@@ -1,6 +1,6 @@
 ---
 title: Nano Banana logo prompts
-status: draft
+status: accepted
 date: 2026-10-11
 related: [../story/naming-and-mythology.md]
 style: prompt

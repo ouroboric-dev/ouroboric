@@ -46,9 +46,10 @@ the favicon.
 ## Lessons
 
 - Thinking in roles made the decision easier. The face you read all day must be quiet. The face people
-  see rarely (the wordmark, a title, one initial per article) can be bold without wearing out.
-- The chosen system turned out to be a newspaper: masthead, condensed headlines, a reading serif and
-  drop caps. That matched the founder's memory of what makes a page memorable.
+  see rarely (the wordmark, a title, one initial per entry) can be bold without wearing out.
+- The chosen system first read like a newspaper: masthead, condensed headlines, a reading serif and
+  drop caps. We dropped that framing (2026-12-13): Ouroboric is not a newspaper. It builds in public and its
+  journals are the content. The roles stand on their own.
 - Check that a font has bold and italic before choosing it for body text. Fjord One was picked first
   and has a single style; browsers would have faked bold and italic all over the docs.
 - Check where a style comes from. Uncial lettering, first offered as "Viking-age", is Irish and
