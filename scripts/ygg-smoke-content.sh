@@ -31,18 +31,24 @@
 # holds those bytes (repos/api/openapi.yaml, the API realm's contract, and repos/web/contracts/api.openapi.yaml, the web
 # realm's copy), and a check refused a change to it (a check of the run whose log says "not the binding contract": the
 # kit's API implementer edits openapi.yaml in its first attempt on purpose).
-# A run of a graph with scenarios (change binding-contract-and-scenarios, CS-T19: its record.json has the field
-# scenarios_not_run, which Odin writes only for a graph that has a node that writes ygg.scenarios/v1) is held to them:
-# it PASSes when that list is empty (every scenario ran) and FAILs with the ids that never ran and why. For every run,
+# A run of a graph with scenarios (change binding-contract-and-scenarios, CS-T19: it publishes docs/scenarios, and its
+# record.json has the field scenarios_not_run, which Odin writes only for a graph that has a node that writes
+# ygg.scenarios/v1) is held to them, from the ledger, not from that list alone (Odin counts a scenario as run when its
+# naming task is done). It PASSes when every scenario id of docs/scenarios is in the note ("ran S01, S02 in ...") of a
+# task loop's scenarios rung that ended "scenarios: exit 0" and the list is empty; it FAILs with the ids no passing rung
+# ran, with the ids the list names and why, or when record.json lacks the list. It PASSes when each scenario first ran
+# (in the first loop rung whose note names it) in the loop of its last naming task, the last task of the plan
+# (.factory/features.json, in plan order) whose scenarios list names it, and FAILs with each one that did not. For every run,
 # the smoke prints a NOTE for each task's loop that ran the scenarios rung (its ledger's check_result lines named
 # scenarios, with no realm: the move's acceptance names its realm), with each attempt's result, what it ran and its
 # minutes, and the loop's minutes in all; a NOTE for the scenarios at each move; and the rung's minutes over the run.
 # --variant NAME gives the runs the kit's script-NAME.yaml in place of its script.yaml, for every role: a variant of
 # the kit's answers. The variant no-api-prefix (its web task first reads the API's version without the /api prefix)
-# must fail a @browser scenario in a task's loop: a scenarios rung of the loop that did not pass, whose log marks a
-# scenario tagged @browser in the project's docs/scenarios as failed (Playwright's ✘ line), and whose next attempt's
-# implementer was told of it (an open finding of the source scenarios whose claim starts with the scenario's id, in
-# the prompt of that session's transcript). The smoke FAILs otherwise.
+# must fail a @browser scenario in a web task's loop: a scenarios rung of the loop of a task whose layer is the web leaf
+# (repos/web, in .factory/features.json) that did not pass, whose log marks a scenario tagged @browser in the project's
+# docs/scenarios as failed (Playwright's ✘ line), and whose next attempt's implementer was told of it (an open finding
+# of the source scenarios whose claim starts with the scenario's id, in the prompt of that session's transcript). The
+# smoke FAILs otherwise. A variant is the run of one graph: --variant needs --graph.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
@@ -81,6 +87,8 @@ done
 [ -z "$graph" ] || [[ "$graph" =~ ^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$ ]] || fail "--graph '$graph' is not a graph's name (software, voluspa/software-contract)"
 # A variant names a file of the kit, script-NAME.yaml, and goes into the config: lower case letters, digits and dashes.
 [ -z "$variant" ] || [[ "$variant" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || fail "--variant '$variant' is not a variant's name (no-api-prefix)"
+# A variant is one graph's run: with the two graphs of the comparison, both would run it, and fail after a full run.
+[ -z "$variant" ] || [ -n "$graph" ] || fail "--variant needs --graph: a variant is the run of one graph (--graph voluspa/software-scenarios)"
 bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -275,20 +283,48 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
   elif [[ "$contract_graphs" == *" $2 "* ]]; then
     verdict 1 "the $3 run bound no contract: its graph has a node that writes ygg.contract/v1 (${contract_how[$2]}), and $p/docs/contract/openapi.yaml is missing (Odin publishes it from that node)"
   fi
-  scenarios "$3"
+  scenarios "$1" "$3"
   [ "$variant" != no-api-prefix ] || browser_failed "$1" "$3"
 }
 
-# browser_failed NAME LABEL: a @browser scenario of the run in project-NAME failed in a task's loop, and the loop's
+web_leaf=repos/web # the kit's web leaf: the layer of its web tasks, as the kit's spec names the leaves
+
+# scenario_ids NAME [TAG]: the scenario ids (@S01) of project-NAME's docs/scenarios, sorted, on one line; with TAG
+# (@browser), only those of the scenarios tagged TAG. Nothing when there is no docs/scenarios.
+scenario_ids() {
+  local d="$work/project-$1/docs/scenarios"
+  [ -d "$d" ] || return 0
+  find "$d" -name '*.feature' -type f -exec grep -h -E '^[[:space:]]*@' {} + |
+    { if [ -n "${2:-}" ]; then grep -E "(^|[[:space:]])$2([[:space:]]|\$)"; else cat; fi; } |
+    tr -s '[:blank:]' '\n' | grep -x -E '@S[0-9]+' | tr -d @ | sort -u | paste -s -d ' ' || true
+}
+
+# plan_tasks NAME: the tasks of project-NAME's plan (.factory/features.json), in plan order, one a line, tab-separated:
+# the task's loop node (its slug, as Gungnir's Feature.Slug makes it, and -implement), its id, its layer (- for none)
+# and the ids of its scenarios list. Nothing when the file is missing.
+plan_tasks() {
+  jq -r '.tasks[]? | [((.id | ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-+"; "") | sub("-+$"; ""))
+    | if test("^[a-z]") then . else "t" + . end) + "-implement", .id, (.layer // "-"), ((.scenarios // []) | join(" "))]
+    | @tsv' "$work/project-$1/.factory/features.json" 2>/dev/null || true
+}
+
+# loop_rungs: the scenarios rungs of the task loops of the run R (a move's names its realm), in ledger order, one a
+# line, tab-separated: the node, the result, and the ids its note says it ran ("ran S01, S02 in the snapshot of ...").
+loop_rungs() {
+  jq -r 'select(.event == "check_result" and ((."ygg.result" // "") | startswith("scenarios:")) and ((."ygg.realm.name" // "") == ""))
+    | [."ygg.node.id", ."ygg.result", ((."ygg.note" // "") | if startswith("ran ") then ltrimstr("ran ") | split(" in ")[0] | split(", ") | join(" ") else "" end)]
+    | @tsv' "$R/ledger.jsonl"
+}
+
+# browser_failed NAME LABEL: a @browser scenario of the run in project-NAME failed in a web task's loop, and the loop's
 # next attempt was told of it (see --variant no-api-prefix above). R is the run's folder.
 browser_failed() {
-  local p="$work/project-$1" ids="" id node attempt result log next prompt found=""
-  if [ -d "$p/docs/scenarios" ]; then
-    ids="$(find "$p/docs/scenarios" -name '*.feature' -type f -exec grep -h -E '(^|[[:space:]])@browser([[:space:]]|$)' {} + |
-      grep -o -E '@S[0-9]+' | tr -d @ | sort -u | paste -s -d ' ')" || ids=""
-  fi
+  local ids webs id node attempt result log next prompt found=""
+  ids="$(scenario_ids "$1" @browser)"
+  webs="$(plan_tasks "$1" | awk -F '\t' -v leaf="$web_leaf" '$3 == leaf { print $1 }' | paste -s -d ' ')"
   if [ -n "$R" ] && [ -f "$R/ledger.jsonl" ]; then
     while IFS=$'\t' read -r node attempt result; do
+      case " $webs " in *" $node "*) ;; *) continue ;; esac # a web task's loop only
       log="$R/logs/$node-$attempt-scenarios.log" next="$R/transcripts/$node-$((attempt + 1)).json"
       for id in $ids; do
         grep -q -E "^[[:space:]]*✘ .*@$id( |$)" "$log" 2>/dev/null || continue
@@ -304,7 +340,7 @@ browser_failed() {
   if [ -n "$found" ]; then
     verdict 0 "a @browser scenario failed in a task's loop in the $2 run: $found"
   else
-    verdict 1 "no @browser scenario failed in a task's loop in the $2 run (the @browser scenarios: ${ids:-none}), or no next attempt was told of it: the variant $variant must fail one"
+    verdict 1 "no @browser scenario failed in a task's loop in the $2 run (the @browser scenarios: ${ids:-none}; the loops of the web tasks ($web_leaf): ${webs:-none}), or no next attempt was told of it: the variant $variant must fail one in a web task's loop"
   fi
 }
 
@@ -312,13 +348,13 @@ minutes() { # minutes MS: MS milliseconds as minutes, with one decimal
   awk -v ms="$1" 'BEGIN { printf "%.1f", ms / 60000 }'
 }
 
-# scenarios LABEL: the scenarios of the run R. A NOTE for each task's loop that ran the scenarios rung, in the order
-# the ledger first names it, with each attempt's result, what it ran (the line's note) and its minutes, and the loop's
-# minutes in all; a NOTE for the scenarios at each move; a NOTE with the rung's minutes over the run. A run whose
-# record.json has scenarios_not_run (its graph has scenarios) PASSes when the list is empty, and FAILs with it.
+# scenarios NAME LABEL: the scenarios of the run R, in project-NAME. A NOTE for each task's loop that ran the scenarios
+# rung, in the order the ledger first names it, with each attempt's result, what it ran (the line's note) and its
+# minutes, and the loop's minutes in all; a NOTE for the scenarios at each move; a NOTE with the rung's minutes over the
+# run. A run with scenarios (docs/scenarios, or scenarios_not_run in record.json) is held to them: see the top.
 scenarios() {
   [ -n "$R" ] && [ -f "$R/ledger.jsonl" ] || return 0
-  local node attempt result ms note realm all=0 tasks=0 not_run
+  local p="$work/project-$1" node attempt result ms note realm all=0 tasks=0 not_run="-" ids id ran missing=""
   local -a order=() moves=()
   local -A said=() total=() moved=()
   while IFS=$'\t' read -r node attempt realm ms result note; do
@@ -334,20 +370,71 @@ scenarios() {
     | [."ygg.node.id", (."ygg.attempt" // 0 | tostring), (."ygg.realm.name" // "-"), (."ygg.duration_ms" // 0 | tostring),
        ."ygg.result", (."ygg.note" // "")] | @tsv' "$R/ledger.jsonl")
   for node in "${order[@]}"; do
-    note "the scenarios rung of $node in the $1 run: ${said[$node]}; $(minutes "${total[$node]}") min in all"
+    note "the scenarios rung of $node in the $2 run: ${said[$node]}; $(minutes "${total[$node]}") min in all"
     all=$((all + total[$node])) tasks=$((tasks + 1))
   done
   for node in "${moves[@]}"; do
-    note "the scenarios at $node in the $1 run: ${moved[$node]}"
+    note "the scenarios at $node in the $2 run: ${moved[$node]}"
   done
-  [ "$tasks" -eq 0 ] || note "the scenarios rung took $(minutes "$all") min in all in the $1 run, over $tasks task loop(s)"
-  [ -f "$R/record.json" ] || return 0
-  not_run="$(jq -r 'if has("scenarios_not_run") then [.scenarios_not_run[] | "\(.id) (\(.reason), \(.task))"] | join(", ") else "-" end' "$R/record.json" 2>/dev/null)" || not_run="-"
+  [ "$tasks" -eq 0 ] || note "the scenarios rung took $(minutes "$all") min in all in the $2 run, over $tasks task loop(s)"
+  if [ -f "$R/record.json" ]; then
+    not_run="$(jq -r 'if has("scenarios_not_run") then [.scenarios_not_run[] | "\(.id) (\(.reason), \(.task))"] | join(", ") else "-" end' "$R/record.json" 2>/dev/null)" || not_run="-"
+  fi
+  if [ ! -d "$p/docs/scenarios" ]; then
+    [ "$not_run" = - ] || verdict 1 "the $2 run has scenarios_not_run in its record.json, and it published no docs/scenarios"
+    return 0
+  fi
   case "$not_run" in
-    -) ;;
-    "") verdict 0 "every scenario ran in the $1 run (record.json's scenarios_not_run is empty)" ;;
-    *) verdict 1 "scenarios never ran in the $1 run: $not_run (record.json's scenarios_not_run)" ;;
+    -) verdict 1 "the $2 run published docs/scenarios, and its record.json has no scenarios_not_run (missing, unreadable, or without the field)" ;;
+    "") ;;
+    *) verdict 1 "scenarios never ran in the $2 run: $not_run (record.json's scenarios_not_run)" ;;
   esac
+  ids="$(scenario_ids "$1")"
+  if [ -z "$ids" ]; then
+    verdict 1 "the $2 run published docs/scenarios, and it holds no scenario id (@S01)"
+    return 0
+  fi
+  # Every scenario passed where it ran: in the note of a loop's rung that ended exit 0.
+  ran=" $(loop_rungs | awk -F '\t' '$2 == "scenarios: exit 0" { print $3 }' | paste -s -d ' ') "
+  for id in $ids; do
+    [[ "$ran" == *" $id "* ]] || missing+="${missing:+, }$id"
+  done
+  if [ -n "$missing" ]; then
+    verdict 1 "scenarios did not pass in a task's loop in the $2 run: $missing (no task loop's scenarios rung that ended exit 0 ran them)"
+  elif [ -z "$not_run" ]; then
+    verdict 0 "every scenario passed in a task's loop in the $2 run: ${ids// /, } (docs/scenarios; record.json's scenarios_not_run is empty)"
+  fi
+  first_runs "$1" "$2" "$ids"
+}
+
+# first_runs NAME LABEL IDS: each scenario of IDS first ran in the loop of its last naming task, the last task of the
+# plan whose scenarios list names it (Odin runs a scenario from that task's loop on). The first run is the first loop
+# rung, in ledger order, whose note names the id, whatever its result.
+first_runs() {
+  local node tid names result ids id where="" bad=""
+  local -A last=() last_id=() first=()
+  while IFS=$'\t' read -r node tid _ names; do
+    for id in $names; do last[$id]="$node" last_id[$id]="$tid"; done
+  done < <(plan_tasks "$1")
+  while IFS=$'\t' read -r node result ids; do
+    for id in $ids; do [ -n "${first[$id]+x}" ] || first[$id]="$node"; done
+  done < <(loop_rungs)
+  for id in $3; do
+    if [ -z "${last[$id]+x}" ]; then
+      bad+="${bad:+; }$id is named by no task of the plan ($work/project-$1/.factory/features.json)"
+    elif [ -z "${first[$id]+x}" ]; then
+      bad+="${bad:+; }$id ran in no task's loop, not even in ${last[$id]}'s (its last naming task, ${last_id[$id]})"
+    elif [ "${first[$id]}" != "${last[$id]}" ]; then
+      bad+="${bad:+; }$id first ran in ${first[$id]}'s loop, not in ${last[$id]}'s (its last naming task, ${last_id[$id]})"
+    else
+      where+="${where:+, }$id in ${first[$id]}'s"
+    fi
+  done
+  if [ -n "$bad" ]; then
+    verdict 1 "a scenario did not first run in its last naming task's loop in the $2 run: $bad"
+  else
+    verdict 0 "each scenario first ran in its last naming task's loop in the $2 run: $where"
+  fi
 }
 
 # The kit's leaves that hold the binding contract: the API realm's contract (leaf.contract) and the web realm's copy
