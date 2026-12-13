@@ -1,0 +1,22 @@
+# Example Studio, in the client gallery's shape: a Go API leaf and a web leaf that consumes it, on the runtime realm.
+# ygg-smoke-starter.sh replaces each "@VERSION:<realm>@" with the version in that realm's pack.yaml.
+root: true
+owner: example-studio
+visibility: private
+runtime: niflheim-local
+runtime_version: "@VERSION:niflheim-local@"
+children:
+  repos/api:
+    kind: leaf
+    owner: example-studio
+    visibility: private
+    realm: helheim-go
+    realm_version: "@VERSION:helheim-go@"
+  repos/web:
+    kind: leaf
+    owner: example-studio
+    visibility: private
+    realm: midgard-react
+    realm_version: "@VERSION:midgard-react@"
+    consumes:
+      - repos/api

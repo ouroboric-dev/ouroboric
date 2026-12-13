@@ -40,7 +40,10 @@ Docker engine and against a Podman machine's engine.
 
 Check: `scripts/check-repos.sh --check compose` fails a repo that runs software and lacks `compose.yaml` or one of
 the four targets. A repo runs software when it has a `compose.yaml`, when its `umbrella.yaml` has a `runtime:`
-key, or when the script lists it as a repo that runs software. No check yet starts the files on both engines.
+key, or when the script lists it as a repo that runs software. `scripts/ygg-smoke-starter.sh` renders the runtime
+realm's files into a made-up product and starts them with `make up` on Docker and on Podman, when each engine is
+there. It fails an engine where `make up` fails, the services do not get healthy, `/api/healthz` does not answer
+through the web port, or `make down` does not keep the data.
 
 ## OU-WI-03 (MUST) CI calls the shared targets, and nothing else that checks
 
@@ -125,7 +128,8 @@ Tightens: none
 `make up` MUST generate each key that the local run needs, such as the key pair of the store. It writes the key
 to a file that git ignores. The repo commits an example file with placeholder values.
 
-Check: the secret scan. A check that `.env` is ignored is not built yet.
+Check: the secret scan. `scripts/ygg-smoke-starter.sh` checks that git ignores `.env` and does not ignore
+`.env.example` in a product made from the runtime realm's files.
 
 ## OU-WI-09 (SHOULD) A dev container at the root uses the same compose.yaml
 
