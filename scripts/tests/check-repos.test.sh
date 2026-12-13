@@ -186,4 +186,126 @@ check "operator, a listed past record: PASS" [ "$(CHECK_REPOS_OPERATOR=zed opera
 clone yggdrasil docs/2-engineering/plans/2026-11-01-next/tasks.md 'cd /home/zed/ouroboric'
 check "operator, a new plan beside the records: FAIL" grep -q 'tasks.md' <<<"$(CHECK_REPOS_OPERATOR=zed operator yggdrasil)"
 check "operator, in the default checks" grep -q 'operator' <(sed -n 's/.*checks=(\(settings.*\))$/\1/p' "$HERE/../check-repos.sh")
+# make (OU-WI-01): a Makefile at the root with the shared targets, and `make` alone runs help. Local clones only.
+W="$T/wroot"
+# mkrepo <repo> [file text]...: a repo folder with files; text may hold \n and \t
+mkrepo() { local r="$1"; shift; mkdir -p "$W/$r"; while [ $# -ge 2 ]; do mkdir -p "$W/$r/$(dirname "$1")"; printf '%b' "$2" > "$W/$r/$1"; shift 2; done; }
+wcheck() { local c="$1"; shift; CHECK_REPOS_ROOT="$W" "$HERE/../check-repos.sh" --check "$c" "$@"; }
+MK_OK='.PHONY: help check test lint\nhelp:\n\t@echo help\ncheck: lint test\n\t@echo check\ntest:\n\t@echo test\nlint:\n\t@echo lint\n'
+mkrepo mk-ok Makefile "$MK_OK"
+mkrepo mk-nolint Makefile '.PHONY: help check test\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\n'
+mkrepo mk-goal Makefile 'all: help\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\nlint:\n\t@echo l\n'
+mkrepo mk-lower makefile "$MK_OK"
+mkrepo mk-gnu GNUmakefile "$MK_OK"
+# shellcheck disable=SC2016  # the Makefile text is data: $(shell ...) must not expand
+mkrepo mk-hang Makefile 'X := $(shell sleep 30)\n.PHONY: help check test lint\nhelp:\n\t@echo h\ncheck test lint:\n\t@echo x\n'
+out="$(wcheck make mk-ok)"
+check "make, all four targets and help first: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck make mk-nolint)"
+check "make, lint missing: FAIL naming OU-WI-01 and lint" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-01 no target lint' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-goal)"
+check "make, default goal is not help: FAIL naming the default goal" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'default goal' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-lower)"
+check "make, only makefile: FAIL naming Makefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'Makefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-gnu)"
+check "make, only GNUmakefile: FAIL naming Makefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'Makefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-absent)"
+check "make, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+start=$SECONDS
+out="$(CHECK_REPOS_MAKE_TIMEOUT=2 wcheck make mk-hang mk-ok)"
+check "make, a Makefile that hangs: FAIL did not answer, in under 10 s, and the next repo is checked" \
+  bash -c "grep -q '^FAIL mk-hang make: .*did not answer' <<<\"\$1\" && grep -q '^PASS mk-ok make' <<<\"\$1\" && [ \$((\$2)) -lt 10 ]" _ "$out" "$((SECONDS - start))"
+check "make, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw make"
+# compose (OU-WI-02): software that runs has compose.yaml at the root and the targets up, down, logs and ps.
+MK_RUN="$MK_OK"'.PHONY: up down logs ps\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\nps:\n\t@echo ps\n'
+MK_NOPS="$MK_OK"'.PHONY: up down logs\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\n'
+mkrepo cp-lib Makefile "$MK_OK"
+mkrepo cp-ok Makefile "$MK_RUN" compose.yaml 'services: {}\n'
+mkrepo cp-nops Makefile "$MK_NOPS" compose.yaml 'services: {}\n'
+mkrepo cp-umb Makefile "$MK_RUN" umbrella.yaml 'runtime: niflheim-local\n'
+mkrepo cp-umbnone Makefile "$MK_OK" umbrella.yaml 'name: x\n'
+mkrepo cp-runs Makefile "$MK_RUN"
+mkrepo cp-yml Makefile "$MK_RUN" compose.yml 'services: {}\n'
+mkrepo cp-docker Makefile "$MK_RUN" docker-compose.yml 'services: {}\n'
+out="$(wcheck compose cp-lib)"
+check "compose, nothing to run: PASS, nothing to run" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'nothing to run' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-ok)"
+check "compose, compose.yaml and the four run targets: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck compose cp-nops)"
+check "compose, ps missing: FAIL naming OU-WI-02 and ps" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-02 no target ps' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-umb)"
+check "compose, umbrella with runtime: and no compose.yaml: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-umbnone)"
+check "compose, umbrella without runtime: PASS" [ "${out%% *}" = PASS ]
+out="$(CHECK_REPOS_RUNS=' cp-runs ' wcheck compose cp-runs)"
+check "compose, a repo in RUNS with no compose.yaml: FAIL" [ "${out%% *}" = FAIL ]
+out="$(CHECK_REPOS_RUNS=' cp-yml ' wcheck compose cp-yml)"
+check "compose, only compose.yml in a runnable repo: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(CHECK_REPOS_RUNS=' cp-docker ' wcheck compose cp-docker)"
+check "compose, only docker-compose.yml in a runnable repo: FAIL naming compose.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'compose.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-absent)"
+check "compose, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "compose, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw compose"
+# ci (OU-WI-03): every run step of a workflow is `make` with targets and nothing else.
+WF=.github/workflows
+wf() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n%s' "$1"; }
+mkrepo ci-ok "$WF/ci.yml" "$(wf '      - run: make lint\n')"
+mkrepo ci-two "$WF/ci.yml" "$(wf '      - run: make lint test\n')"
+mkrepo ci-pc "$WF/lint.yml" "$(wf '      - run: pre-commit run --all-files\n')"
+mkrepo ci-and "$WF/ci.yml" "$(wf '      - run: make lint && npm test\n')"
+mkrepo ci-block "$WF/ci.yml" "$(wf '      - run: |\n          make lint\n          npm test\n')"
+mkrepo ci-pipe "$WF/ci.yml" "$(wf '      - run: make lint | tee out.txt\n')"
+mkrepo ci-yaml "$WF/extra.yaml" "$(wf '      - run: npm test\n')"
+mkrepo ci-bad "$WF/broken.yml" 'jobs: [unclosed\n  - : :\n'
+mkrepo ci-none Makefile "$MK_OK"
+out="$(wcheck ci ci-ok)"
+check "ci, uses steps and run: make lint: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck ci ci-two)"
+check "ci, run: make lint test: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck ci ci-pc)"
+check "ci, pre-commit as a step: FAIL naming OU-WI-03 and the file" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-03' <<<\"\$1\" && grep -q 'lint.yml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-and)"
+check "ci, make && npm test: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-pipe)"
+check "ci, make piped: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-block)"
+check "ci, a run block of make then npm test: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-yaml)"
+check "ci, a .yaml workflow with a non-make step: FAIL" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'extra.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-bad)"
+check "ci, a file that is not YAML: FAIL naming the file" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'broken.yml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-none)"
+check "ci, no .github/workflows: PASS, no CI" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'no CI' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-absent)"
+check "ci, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "ci, the failure names the job and the step" bash -c "grep -q 'job build, step 2' <<<\"\$1\"" _ "$(wcheck ci ci-and)"
+check "ci, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw ci"
+# Review fixes: the probes read make's database, they never run recipes, and a file named like a target is no target.
+mkdir -p "$W/mk-dir/test" "$W/mk-sub/sub" "$W/cp-dir/logs"
+mkrepo mk-dir Makefile '.PHONY: help check lint\nhelp:\n\t@echo h\ncheck:\n\t@echo c\nlint:\n\t@echo l\n'
+mkrepo mk-any Makefile '.PHONY: help\nhelp:\n\t@echo h\n%: ; @echo $@\n'
+# shellcheck disable=SC2016  # Makefile text is data
+mkrepo mk-sub Makefile '.DEFAULT_GOAL := all\nall:\n\t$(MAKE) -C sub\nhelp:\n\t@echo h\ncheck test lint:\n\t@echo x\n' sub/Makefile 'help:\n\t@echo sub\n'
+mkrepo mk-rec Makefile '.DEFAULT_GOAL = help\n.PHONY: help check test lint\nhelp:\n\t@echo h\ncheck test lint:\n\t@echo x\n'
+mkrepo mk-shadow Makefile "$MK_OK" GNUmakefile 'all:\n\t@echo gnu\n'
+mkrepo mk-lc Makefile "$MK_OK" makefile 'all:\n\t@echo lc\n'
+mkrepo cp-dir Makefile "$MK_OK"'.PHONY: up down ps\nup:\n\t@echo up\ndown:\n\t@echo down\nps:\n\t@echo ps\n' compose.yaml 'services: {}\n'
+out="$(wcheck make mk-dir)"
+check "make, a test/ folder is not a test target: FAIL no target test" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no target test' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-any)"
+check "make, a match-anything rule is not the shared targets: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck make mk-sub)"
+check "make, the default goal is read without running recipes (all, not the sub-make's help): FAIL" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q \"default goal is 'all'\" <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-rec)"
+check "make, .DEFAULT_GOAL = help (recursive assignment): PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck make mk-shadow)"
+check "make, a GNUmakefile beside Makefile shadows it: FAIL naming GNUmakefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'GNUmakefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-lc)"
+check "make, a makefile beside Makefile shadows it: FAIL naming makefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'makefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck compose cp-dir)"
+check "compose, a logs/ folder is not a logs target: FAIL no target logs" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no target logs' <<<\"\$1\"" _ "$out"
+mkrepo ci-dry Makefile "$MK_OK" "$WF/ci.yml" "$(wf '      - run: make -n lint\n')"
+mkrepo ci-flag "$WF/ci.yml" "$(wf '      - run: make -f /dev/null lint\n')"
+check "ci, make -n lint (a flag that stops the check running): FAIL" [ "$(wcheck ci ci-dry | cut -d' ' -f1)" = FAIL ]
+check "ci, make -f /dev/null lint: FAIL" [ "$(wcheck ci ci-flag | cut -d' ' -f1)" = FAIL ]
 exit $fail
