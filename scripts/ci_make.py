@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # List the steps of a repo's workflows that run anything but `make` (OU-WI-03).   ci_make.py <workflows dir>
-# A `run:` step passes when, after the comments and blank lines go, it is one line: `make` and targets or
-# VAR=value words, and nothing else (no `&&`, `;`, `|`, second command or second line). `uses:` steps are free.
+# A `run:` step passes when, after the comments and blank lines go, it is one line: `make` and target or
+# VAR=value words (no flags), and nothing else (no `&&`, `;`, `|`, second command or second line). `uses:` steps are free.
 # Reads *.yml and *.yaml with yaml.safe_load. Prints one line per offending step,
 #   <file>: job <job id>, step <n>: <first line of run>
 # and for a file that is not a YAML mapping, `<file>: not valid YAML: <reason>`.
@@ -12,7 +12,8 @@ from pathlib import Path
 
 import yaml
 
-MAKE_LINE = re.compile(r"^make( [A-Za-z0-9_.=/-]+)+$")
+# a word never starts with "-": a flag such as -n or -f would stop the target from running
+MAKE_LINE = re.compile(r"^make( [A-Za-z0-9_./][A-Za-z0-9_.=/-]*)+$")
 
 
 def run_lines(run):

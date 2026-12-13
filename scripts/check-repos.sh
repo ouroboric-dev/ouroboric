@@ -163,11 +163,18 @@ check_services() { # once per call: the three copies of the services' versions; 
 
 SHARED_TARGETS=(help check test lint)
 make_timeout() { echo "${CHECK_REPOS_MAKE_TIMEOUT:-20}"; }
-make_has() { # <dir> <target>: 0 when `make -n <target>` works there; 124 when make did not answer in time
-  timeout "$(make_timeout)" make -C "$1" -f Makefile -n "$2" </dev/null >/dev/null 2>&1
+# make_db <dir>: print make's database for <dir>/Makefile. The goal named does not exist, so make stops before any
+# recipe runs (a $(MAKE) line or a + line would run even under -n); only the reading of the makefile has effects.
+# Exit 124 when make did not answer in time. -k kills what ignores the first signal.
+make_db() { timeout -k 2 "$(make_timeout)" make -C "$1" -f Makefile -pn -r -R __ouroboric_probe__ </dev/null 2>/dev/null; [ $? = 124 ] && return 124; return 0; }
+make_has() { # <dir> <target>: 0 when Makefile defines the target as a rule (a file or folder of that name is no rule); 124 on a timeout
+  local db rc=0
+  db="$(make_db "$1")" || rc=$?
+  [ "$rc" != 124 ] || return 124
+  awk -v t="$2" 'prev != "# Not a target:" && $0 ~ ("^" t ":( |$)") { found = 1 } { prev = $0 } END { exit !found }' <<<"$db"
 }
 check_make() { # OU-WI-01
-  local d t goal rc=0 out
+  local d t goal rc=0 db
   d="$(local_path "$1")"
   [ -d "$d" ] || { bad "$1" make "OU-WI-01 no local clone at $d"; return; }
   if [ ! -f "$d/Makefile" ]; then
@@ -175,9 +182,12 @@ check_make() { # OU-WI-01
     for t in makefile GNUmakefile; do [ -f "$d/$t" ] && near=" (found $t)"; done
     bad "$1" make "OU-WI-01 no Makefile at the root$near; the file is named exactly Makefile"; return
   fi
-  out="$(timeout "$(make_timeout)" make -C "$d" -f Makefile -pn </dev/null 2>/dev/null)" || rc=$?
+  for t in GNUmakefile makefile; do   # GNU make reads these before Makefile
+    [ ! -f "$d/$t" ] || { bad "$1" make "OU-WI-01 $t shadows Makefile; keep only Makefile"; return; }
+  done
+  db="$(make_db "$d")" || rc=$?
   [ "$rc" != 124 ] || { bad "$1" make "OU-WI-01 make did not answer in $(make_timeout) s"; return; }
-  goal="$(sed -n 's/^\.DEFAULT_GOAL := //p' <<<"$out" | head -1)"
+  goal="$(sed -n 's/^\.DEFAULT_GOAL :\{0,1\}= //p' <<<"$db" | head -1)"
   [ "$goal" = help ] || { bad "$1" make "OU-WI-01 the default goal is '${goal:-none}', want help"; return; }
   for t in "${SHARED_TARGETS[@]}"; do
     rc=0; make_has "$d" "$t" || rc=$?
@@ -202,6 +212,9 @@ check_compose() { # OU-WI-02
     bad "$1" compose "OU-WI-02 no compose.yaml at the root$near; the file is named exactly compose.yaml"; return
   fi
   [ -f "$d/Makefile" ] || { bad "$1" compose "OU-WI-02 no Makefile for the targets up, down, logs and ps"; return; }
+  for t in GNUmakefile makefile; do
+    [ ! -f "$d/$t" ] || { bad "$1" compose "OU-WI-02 $t shadows Makefile; keep only Makefile"; return; }
+  done
   for t in "${RUN_TARGETS[@]}"; do
     rc=0; make_has "$d" "$t" || rc=$?
     [ "$rc" != 124 ] || { bad "$1" compose "OU-WI-02 make did not answer in $(make_timeout) s"; return; }
