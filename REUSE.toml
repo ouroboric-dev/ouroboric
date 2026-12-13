@@ -18,3 +18,11 @@ path = ["docs/7-branding/identity/logo/*.svg", "docs/7-branding/identity/logo/*.
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Bruno Guilhermo de Barros Valério"
 SPDX-License-Identifier = "LicenseRef-Ouroboric-Trademark"
+
+# The brand's icon set: Lucide 1.89.0, outline, as Asgard's icons-fetch copies it, with its licence file. Lucide is ISC;
+# the icons it derived from Feather are MIT (both in docs/7-branding/identity/icons/LICENSE).
+[[annotations]]
+path = ["docs/7-branding/identity/icons/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Lucide Icons and Contributors", "2013-present Cole Bemis"]
+SPDX-License-Identifier = "ISC AND MIT"

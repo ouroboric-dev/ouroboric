@@ -166,6 +166,40 @@ crisper corners, smaller targets, a short motion. They are the same in both mode
 7. **Spacing has no 4 px step.** A tool that needs a gap under 8 px asks for a change to the scale; it does not add
    one of its own.
 
+## Icons
+
+**Decided 2026-12-13 (founder),** on Asgard's icons page, after every set of Asgard's catalogue was drawn on the graph
+viewer's bar in the dark palette: Lucide, outline, because "it looks precise, easy on the eyes and not over the top".
+The files are in [`icons/`](icons/), one SVG per name, each drawn in the colour of the text around it
+(`currentColor`), with the set's licence in [`icons/LICENSE`](icons/LICENSE).
+
+| Decision | Value | Tokens | Kind |
+| --- | --- | --- | --- |
+| Family | Lucide 1.89.0, outline, and no other set | `icons` in `tokens.json` | brand |
+| Stroke | 2 px on a 24 px canvas, round ends and joins | — | brand |
+| Sizes | 16, 20, 24 px | `--icon-1` … `--icon-3`; `icon-sizes` | scale |
+| Names | Asgard's minimum list of 27, and for tools `monitor`, `minus`, `maximize`, `file-text`, `pause` | the files in `icons/` | list |
+| Name | an icon-only control has an accessible name and a tooltip | — | floor |
+| Contrast | an icon that carries meaning alone: 3:1 against the colours next to it | — | floor |
+
+Lucide is under the ISC licence; the icons Lucide derived from Feather are under MIT. Both texts are in
+[`icons/LICENSE`](icons/LICENSE).
+
+### Icon rules
+
+1. **One family.** A product never mixes in another set and never draws its own icon. An icon the brand lacks is
+   added here from the same Lucide release (Asgard's `icons-add` reads it), once for every product.
+2. **Never a character in place of an icon.** No "−", "+", "×", "✓" or emoji standing in for one.
+3. **A product picks a size from the scale:** 16 px in a control and beside UI text, 20 or 24 px beside larger text.
+   The icon takes the colour of its text.
+4. **An icon-only button has a name** (`aria-label`, WCAG 4.1.2) and a tooltip with the same words. An icon beside a
+   visible label is hidden from screen readers (`aria-hidden="true"`).
+5. **An icon that carries meaning alone reaches 3:1** against the colours next to it (WCAG 1.4.11). Every text and
+   status colour does on `bg` and `surface`, and `on-accent` does on orange: 4.46:1 at the least (light `warn` on
+   `surface`).
+6. **The names are the brand's.** `monitor` stays `monitor` if the set ever changes: the new set's own name for it is
+   mapped to this one, so no product's names break.
+
 ## Logo
 
 **Decided 2026-10-12.** An ouroboros of carved, interlocking scales biting its orange tail, which
