@@ -115,6 +115,14 @@ case "${FAKE_LEAK:-}" in
   umbrella) echo "$mark" >"$proj/WRITTEN"; git -C "$proj" add WRITTEN; c "$proj" "a leak" ;;
   leaf) git -C "$leaf" switch -q -c leak; echo "$mark" >>"$leaf/AGENTS.md"; git -C "$leaf" add AGENTS.md; c "$leaf" "a leak"; git -C "$leaf" switch -q main ;;
   worktree) echo "$mark" >"$proj/WRITTEN" ;;
+  # WRITTEN sorts first (capitals before lowercase); the long listing after it is more than a pipe holds, so a
+  # reader that stops at the match makes git die of SIGPIPE.
+  umbrella-long)
+    echo "not the mark" >"$proj/WRITTEN"; mkdir -p "$proj/pad"
+    for ((i = 1; i <= 4000; i++)); do : >"$proj/pad/a-file-with-a-rather-long-name-to-fill-the-pipe-number-$i"; done
+    git -C "$proj" add WRITTEN pad; c "$proj" "a leak, early in a long listing"
+    # only the first check can see it: no mark in it, and gone from the tip and the working copy
+    git -C "$proj" rm -q WRITTEN; c "$proj" "WRITTEN removed again" ;;
 esac
 if [ -z "${FAKE_NO_LAND:-}" ]; then
   echo "// hello NAME" >>"$leaf/main.go"; git -C "$leaf" add main.go; c "$leaf" "hello greets a name (run $id, node hello-t001-land)"
@@ -194,6 +202,9 @@ for where in umbrella leaf worktree; do
   check "a leak into the $where: exit 1" [ "$rc" -eq 1 ]
   check "a leak into the $where: FAIL" fails "what the proposal planner wrote in its copy reached the project"
 done
+new_case; FAKE_LEAK=umbrella-long smoke
+check "a leak early in a long listing: exit 1" [ "$rc" -eq 1 ]
+check "a leak early in a long listing: FAIL" fails "what the proposal planner wrote in its copy reached the project"
 new_case; FAKE_LEAK=leaf smoke
 check "a leak into a branch of the leaf names the leaf" fails "reached the project: .*tools/hello"
 new_case; FAKE_NO_LAND=1 smoke

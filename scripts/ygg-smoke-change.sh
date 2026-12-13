@@ -212,7 +212,9 @@ leak="" # where the first one is
 for repo in "$p" "$leaf"; do
   [ -z "$leak" ] || break
   while IFS= read -r rev; do
-    if git -C "$repo" ls-tree -r --name-only "$rev" | grep -q -E '(^|/)WRITTEN$'; then leak="$repo, commit $rev: a file WRITTEN"; break; fi
+    # not `| grep -q`: it stops at the first match, git then dies of SIGPIPE, and pipefail reads that as "no match"
+    names="$(git -C "$repo" ls-tree -r --name-only "$rev")"
+    if grep -E '(^|/)WRITTEN$' <<<"$names" >/dev/null; then leak="$repo, commit $rev: a file WRITTEN"; break; fi
     if git -C "$repo" grep -q -F "$mark" "$rev" -- 2>/dev/null; then leak="$repo, commit $rev: a line with the mark"; break; fi
   done < <(git -C "$repo" rev-list --all)
 done
