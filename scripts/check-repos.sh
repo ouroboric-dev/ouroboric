@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Check that ouroboric-dev repos have the required setup. See standards/docs.md.
-#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services]... [repo...]
+#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.
+# make (OU-WI-01) is not a default check: it reports until the repos pass. It reads the local clone only and fails a
+# repo without a Makefile at its root (not makefile or GNUmakefile), without the targets help, check, test and lint, or
+# whose default goal is not help. Each make probe runs under timeout CHECK_REPOS_MAKE_TIMEOUT (default 20 s).
 # operator fails when a tracked file in a repo's local clone names the operator who runs the check (invariant 9):
 # their login, their home folder's name, or a user account in scripts/orgs/local/, matched as whole words in any
 # case. CHECK_REPOS_OPERATOR (names, space-separated) replaces those names. It prints the files, never the names.
@@ -149,6 +152,32 @@ check_services() { # once per call: the three copies of the services' versions; 
   pkgminor="${pkg#*=}"; pkgminor="${pkgminor%%-*}"
   if [ "$pkgminor" = "$imgminor" ]; then ok niflheim-local services "postgres minor $imgminor (image) and $pkgminor (package)"
   else ok niflheim-local services "postgres minors differ, allowed: $imgminor (image) and $pkgminor (package)"; fi
+}
+
+SHARED_TARGETS=(help check test lint)
+make_timeout() { echo "${CHECK_REPOS_MAKE_TIMEOUT:-20}"; }
+make_has() { # <dir> <target>: 0 when `make -n <target>` works there; 124 when make did not answer in time
+  timeout "$(make_timeout)" make -C "$1" -f Makefile -n "$2" </dev/null >/dev/null 2>&1
+}
+check_make() { # OU-WI-01
+  local d t goal rc=0 out
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" make "OU-WI-01 no local clone at $d"; return; }
+  if [ ! -f "$d/Makefile" ]; then
+    local near=""
+    for t in makefile GNUmakefile; do [ -f "$d/$t" ] && near=" (found $t)"; done
+    bad "$1" make "OU-WI-01 no Makefile at the root$near; the file is named exactly Makefile"; return
+  fi
+  out="$(timeout "$(make_timeout)" make -C "$d" -f Makefile -pn </dev/null 2>/dev/null)" || rc=$?
+  [ "$rc" != 124 ] || { bad "$1" make "OU-WI-01 make did not answer in $(make_timeout) s"; return; }
+  goal="$(sed -n 's/^\.DEFAULT_GOAL := //p' <<<"$out" | head -1)"
+  [ "$goal" = help ] || { bad "$1" make "OU-WI-01 the default goal is '${goal:-none}', want help"; return; }
+  for t in "${SHARED_TARGETS[@]}"; do
+    rc=0; make_has "$d" "$t" || rc=$?
+    [ "$rc" != 124 ] || { bad "$1" make "OU-WI-01 make did not answer in $(make_timeout) s"; return; }
+    [ "$rc" = 0 ] || { bad "$1" make "OU-WI-01 no target $t"; return; }
+  done
+  ok "$1" make
 }
 
 operator_names() { # the names of the operator who runs the check, one per line

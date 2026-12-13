@@ -186,4 +186,34 @@ check "operator, a listed past record: PASS" [ "$(CHECK_REPOS_OPERATOR=zed opera
 clone yggdrasil docs/2-engineering/plans/2026-11-01-next/tasks.md 'cd /home/zed/ouroboric'
 check "operator, a new plan beside the records: FAIL" grep -q 'tasks.md' <<<"$(CHECK_REPOS_OPERATOR=zed operator yggdrasil)"
 check "operator, in the default checks" grep -q 'operator' <(sed -n 's/.*checks=(\(settings.*\))$/\1/p' "$HERE/../check-repos.sh")
+# make (OU-WI-01): a Makefile at the root with the shared targets, and `make` alone runs help. Local clones only.
+W="$T/wroot"
+# mkrepo <repo> [file text]...: a repo folder with files; text may hold \n and \t
+mkrepo() { local r="$1"; shift; mkdir -p "$W/$r"; while [ $# -ge 2 ]; do mkdir -p "$W/$r/$(dirname "$1")"; printf '%b' "$2" > "$W/$r/$1"; shift 2; done; }
+wcheck() { local c="$1"; shift; CHECK_REPOS_ROOT="$W" "$HERE/../check-repos.sh" --check "$c" "$@"; }
+MK_OK='.PHONY: help check test lint\nhelp:\n\t@echo help\ncheck: lint test\n\t@echo check\ntest:\n\t@echo test\nlint:\n\t@echo lint\n'
+mkrepo mk-ok Makefile "$MK_OK"
+mkrepo mk-nolint Makefile '.PHONY: help check test\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\n'
+mkrepo mk-goal Makefile 'all: help\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\nlint:\n\t@echo l\n'
+mkrepo mk-lower makefile "$MK_OK"
+mkrepo mk-gnu GNUmakefile "$MK_OK"
+# shellcheck disable=SC2016  # the Makefile text is data: $(shell ...) must not expand
+mkrepo mk-hang Makefile 'X := $(shell sleep 30)\n.PHONY: help check test lint\nhelp:\n\t@echo h\ncheck test lint:\n\t@echo x\n'
+out="$(wcheck make mk-ok)"
+check "make, all four targets and help first: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck make mk-nolint)"
+check "make, lint missing: FAIL naming OU-WI-01 and lint" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-01' <<<\"\$1\" && grep -q 'lint' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-goal)"
+check "make, default goal is not help: FAIL naming the default goal" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'default goal' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-lower)"
+check "make, only makefile: FAIL naming Makefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'Makefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-gnu)"
+check "make, only GNUmakefile: FAIL naming Makefile" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'Makefile' <<<\"\$1\"" _ "$out"
+out="$(wcheck make mk-absent)"
+check "make, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+start=$SECONDS
+out="$(CHECK_REPOS_MAKE_TIMEOUT=2 wcheck make mk-hang mk-ok)"
+check "make, a Makefile that hangs: FAIL did not answer, in under 10 s, and the next repo is checked" \
+  bash -c "grep -q '^FAIL mk-hang make: .*did not answer' <<<\"\$1\" && grep -q '^PASS mk-ok make' <<<\"\$1\" && [ \$((\$2)) -lt 10 ]" _ "$out" "$((SECONDS - start))"
+check "make, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw make"
 exit $fail
