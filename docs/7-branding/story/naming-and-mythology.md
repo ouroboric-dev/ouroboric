@@ -1,6 +1,6 @@
 ---
 title: Naming and mythology
-status: draft
+status: accepted
 date: 2026-10-11
 related: [../prompts/nano-banana-logo-prompts.md]
 style: brand-story
