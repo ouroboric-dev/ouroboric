@@ -34,9 +34,10 @@
 # --commit X that resolves in REPO is stored as its full hash and gives build.tree (X^{tree}); with --tree too, the
 # two must agree. A commit that does not resolve must be a full 40-hex hash and needs --tree.
 # --judging DIR reads DIR/judging.yaml (the sidecar's fields, plus kind and brief, which is not kept; kind must be
-# the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; several new reports
-# share its context. With flags alone, more than one new report needs --report NAME (a report's file name): else
-# every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
+# the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; a path elsewhere under
+# DIR (such as DIR/fixture/<state>/) becomes relative to DIR, so the record holds no absolute path of the folder
+# (the longest root wins). Several new reports share its context. With flags alone, more than one new report needs
+# --report NAME (a report's file name): else every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
 # --judging DIR whose judging.yaml is missing or does not parse prints "MISSING <DIR>/judging.yaml" or
 # "BAD CONTEXT <DIR>/judging.yaml: <why>" and exits 1, writing nothing.
 # --check and --index together are a usage error (exit 2, nothing written).
@@ -78,10 +79,11 @@ def names_operator(text, names):
     return any(re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", text, re.I) for n in names)
 
 
-def clean(text, root, home):
-    root = root.rstrip("/")
-    text = text.replace(root + "/", "")
-    text = re.sub(re.escape(root) + r"(?![\w.-])", ".", text)
+def clean(text, roots, home):
+    # The longest root first, so a path under DIR/build is relative to DIR/build, not to DIR.
+    for root in sorted((r.rstrip("/") for r in roots), key=len, reverse=True):
+        text = text.replace(root + "/", "")
+        text = re.sub(re.escape(root) + r"(?![\w.-])", ".", text)
     home = home.rstrip("/")
     if home and home != "/":
         text = text.replace(home + "/", "~/")
@@ -456,7 +458,7 @@ def main():
             print(bad)
             return 1
     src = os.path.abspath(a.src) if a.src else (os.path.join(a.judging, "build") if a.judging else repo)
-    root = a.from_root or src
+    roots = [a.from_root or src] + ([a.judging] if a.judging else [])
     home = os.path.expanduser("~")
     status = 0
     recorded = False
@@ -512,7 +514,7 @@ def main():
             status = 1
             continue
         with open(path, encoding="utf-8") as f:
-            text = clean(f.read(), root, home)
+            text = clean(f.read(), roots, home)
         if names and names_operator(text, names):
             print("REFUSED " + rel_report + ": the record would name the operator")
             status = 1

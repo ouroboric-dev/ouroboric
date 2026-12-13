@@ -158,6 +158,18 @@ EOT
   out="$(run --judging "$j" --judge-saw memory --report c.md "$r")"
   printf '%s\n' "$out" | grep -q '^BAD CONTEXT .impeccable/audit/c.md: .*kind' && [ ! -e "$r/.impeccable/records/audit/c.md" ]
 }
+c_relative_record() {
+  # --judging DIR: a path under DIR/build becomes relative to DIR/build, another path under DIR relative to DIR,
+  # so the record holds no absolute path of the folder (which may sit under a scratchpad TMPDIR).
+  local r="$T/judgrel" j="$T/judgrel-dir"; mkdir -p "$r"
+  report "$j/build" critique a.md no "Served from \`$j/fixture/waiting/proj/run.json\`, built in $j/build and judged in $j (blind)."
+  sed -i "s#/home/alice/work/app#$j/build#g" "$j/build/.impeccable/critique/a.md"
+  printf 'kind: critique\nbuild:\n  tree: %s\n' "$TREE" >"$j/judging.yaml"
+  run --judging "$j" "$r" >/dev/null || return 1
+  local f="$r/.impeccable/records/critique/a.md"
+  grep -q '^target_path: page/page.html$' "$f" && grep -qF '`page/page.js:12`' "$f" \
+    && grep -qF 'Served from `fixture/waiting/proj/run.json`, built in . and judged in . (blind).' "$f" && ! grep -qF "$T" "$f"
+}
 c_context_for() {
   local r="$T/ctxfor"; report "$r" critique x.md no ''
   run --tree "$TREE" --from-root /home/alice/work/app "$r" >/dev/null || return 1
@@ -412,6 +424,7 @@ check "a hand-edited or missing index is STALE INDEX; --index fixes it" c_stale
 check "no records: no index, --check passes" c_no_records_no_index
 check "the printed tag command pushes the tag to origin and --check then passes" c_tag_command_clears_check
 check "--judging with a missing folder or judging.yaml: MISSING or BAD CONTEXT, exit 1" c_judging_missing
+check "--judging: paths under the folder become relative to build/ or to the folder" c_relative_record
 check "--context-for names a record: a sidecar, ignore.md or a non-.md file is BAD CONTEXT" c_context_for_not_record
 check "an orphan sidecar is kept, and the report is BAD CONTEXT" c_orphan_sidecar
 check "--check with --index is a usage error" c_check_index_together
