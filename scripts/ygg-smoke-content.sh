@@ -282,7 +282,7 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
 # browser_failed NAME LABEL: a @browser scenario of the run in project-NAME failed in a task's loop, and the loop's
 # next attempt was told of it (see --variant no-api-prefix above). R is the run's folder.
 browser_failed() {
-  local p="$work/project-$1" ids="" id node attempt result log next found=""
+  local p="$work/project-$1" ids="" id node attempt result log next prompt found=""
   if [ -d "$p/docs/scenarios" ]; then
     ids="$(find "$p/docs/scenarios" -name '*.feature' -type f -exec grep -h -E '(^|[[:space:]])@browser([[:space:]]|$)' {} + |
       grep -o -E '@S[0-9]+' | tr -d @ | sort -u | paste -s -d ' ')" || ids=""
@@ -292,7 +292,9 @@ browser_failed() {
       log="$R/logs/$node-$attempt-scenarios.log" next="$R/transcripts/$node-$((attempt + 1)).json"
       for id in $ids; do
         grep -q -E "^[[:space:]]*✘ .*@$id( |$)" "$log" 2>/dev/null || continue
-        jq -r '.prompt // ""' "$next" 2>/dev/null | grep -q -E "\"claim\": *\"$id: " || continue
+        # Read whole, then searched: grep -q on a pipe would stop jq early, and pipefail would count that as no match.
+        prompt="$(jq -r '.prompt // ""' "$next" 2>/dev/null)" || prompt=""
+        grep -q -E "\"claim\": *\"$id: " <<<"$prompt" || continue
         found="$id in $node, attempt $attempt ($result; $log), and attempt $((attempt + 1))'s implementer was told ($next)"
         break 2
       done

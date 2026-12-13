@@ -157,8 +157,10 @@ mkdir -p "$R"
         >"$R/logs/version-t002-implement-1-scenarios.log"
       claim="$FAKE_BROWSER: $FAKE_BROWSER failed at the step"
       [ -z "${FAKE_UNTOLD:-}" ] || claim="other: nothing"
-      jq -n --arg c "$claim" '{prompt: ("## Input: open_findings\n```json\n" + ([{source: "scenarios", claim: $c}] | tostring) + "\n```\n")}' \
-        >"$R/transcripts/version-t002-implement-2.json"
+      # The prompt is long after the finding, as a real one is (the schema, the rules): a reader that stops early
+      # must not fail the pipe that reads it.
+      jq -n --arg c "$claim" '{prompt: ("## Input: open_findings\n```json\n" + ([{source: "scenarios", claim: $c}] | tostring) + "\n```\n"
+        + ([range(0; 20000)] | map("the rest of the prompt") | join("\n")))}' >"$R/transcripts/version-t002-implement-2.json"
     fi
   fi
   if [ -n "${FAKE_STOP_GATE:-}" ]; then ev gate_pending "$FAKE_STOP_GATE"
