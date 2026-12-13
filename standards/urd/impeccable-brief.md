@@ -2,18 +2,19 @@
 title: Impeccable judging brief
 status: accepted
 date: 2026-12-13
-version: 2
+version: 3
 related: [impeccable.md]
 style: agent-facing
 ---
 
 # Brief for an Impeccable {{kind}}
 
-You are judging a build. You work in this folder only.
+You are judging a build. Your session starts in `build/`, the build's folder. The judging folder is its parent,
+and you work in the judging folder only.
 
 ## What to do
 
-Run Impeccable's `{{kind}}` on the build in `build/`. Judge this scope:
+Run Impeccable's `{{kind}}` on the build, the folder your session starts in. Judge this scope:
 
 {{scope}}
 
@@ -30,7 +31,8 @@ The script fills in this template and writes it as `brief.md` in the judging fol
 {{name}}. The fixed text is the same for every judge. The script writes {{states}} as one line per state: the name,
 the URL (the brief carries {{url:<state>}} until serve.sh writes the real one), the key `ygg-graph-seen:<run id>`,
 and its JSON value (the brief carries {{visit:<state>}} until serve.sh writes it). The template's version goes into
-judging.yaml as `brief`. Version 2 moved this explanation, once a paragraph the judge saw, into this comment. -->
+judging.yaml as `brief`. Version 2 moved this explanation, once a paragraph the judge saw, into this comment.
+Version 3 says where the session starts (`build/`) and that the judging folder is its parent. -->
 
 {{states}}
 
@@ -38,7 +40,7 @@ For each state, open the browser, set the localStorage value, then load the URL.
 
 ## Rules
 
-- Read nothing outside this folder. That means no memory, no `.impeccable/` history, and no other checkout.
+- Read nothing outside the judging folder. That means no memory, no `.impeccable/` history, and no other checkout.
 - The assessors set the scores. Do not choose a score to match a number you expect.
 - Write the report in Impeccable's own format.
 - Do not open a Since Last Run comparison.

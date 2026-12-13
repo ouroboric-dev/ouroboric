@@ -10,7 +10,20 @@ S="$HERE/../impeccable-judging.sh"
 REC="$HERE/../impeccable-record.py"
 TEMPLATE="$HERE/../../standards/urd/impeccable-brief.md"
 T="$(mktemp -d)"
-trap 'rm -rf -- "$T"' EXIT
+# finish: stop every serve.sh this test started, and every fake server and hold it started (each fake writes its
+# pid to $T/pids), then remove the test's folder.
+SERVE_PID=""
+finish() {
+  local p
+  [ -z "$SERVE_PID" ] || kill -TERM "$SERVE_PID" 2>/dev/null
+  if [ -f "$T/pids" ]; then
+    while read -r p; do kill -TERM "$p" 2>/dev/null; done <"$T/pids"
+  fi
+  [ -z "$LISTENER_PID" ] || kill -TERM "$LISTENER_PID" 2>/dev/null
+  rm -rf -- "$T"
+}
+LISTENER_PID=""
+trap finish EXIT
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 RUN=20261211-020655-265c40
@@ -33,6 +46,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$out" ] && [ -d "$pkg" ] || { echo "fake go: no $pkg here" >&2; exit 1; }
+# no folder a build is made in may hold an .impeccable history (records, reports)
+if [ -n "$(find . -path '*/.impeccable/records*' -print -quit)" ]; then echo "fake go: .impeccable history here" >&2; exit 1; fi
 { printf '#!/bin/sh\necho %s\n' "${pkg##*/}"; [ "$trim" = yes ] || printf '# built in %s\n' "$PWD"; } >"$out"
 chmod +x "$out"
 EOF
@@ -44,7 +59,7 @@ chmod +x "$T/skill/scripts/impeccable"
 # tree is dirty: a changed page and an untracked file, which no build may hold.
 odin() {
   local o="$1"
-  mkdir -p "$o/cmd/ygg" "$o/.impeccable/critique" "$o/.impeccable/records/critique" "$o/page"
+  mkdir -p "$o/cmd/ygg" "$o/.impeccable/critique" "$o/.impeccable/records/critique" "$o/page/.impeccable/records"
   git -C "$o" init -q && git -C "$o" config user.name test && git -C "$o" config user.email test@example.invalid
   printf 'package main\n' >"$o/cmd/ygg/main.go"
   printf 'committed page\n' >"$o/page/page.html"
@@ -52,6 +67,7 @@ odin() {
   printf '# Ignored findings\n' >"$o/.impeccable/critique/ignore.md"
   printf -- '---\ntotal_score: 24\n---\n# An earlier critique\n' >"$o/.impeccable/records/critique/old.md"
   printf '# index\n' >"$o/.impeccable/records/README.md"
+  printf -- '---\ntotal_score: 20\n---\n# A nested critique\n' >"$o/page/.impeccable/records/nested.md"
   git -C "$o" add -A && git -C "$o" -c commit.gpgsign=false commit -q -m before
   C1="$(git -C "$o" rev-parse HEAD)" && TR1="$(git -C "$o" rev-parse 'HEAD^{tree}')"
   local f="$o/testdata/impeccable"
@@ -112,18 +128,24 @@ c_folder() {
   [ -d "$d/build" ] && [ -x "$d/bin/ygg" ] && [ -x "$d/bin/impeccable-fixture" ] \
     && [ -f "$d/fixtures/fixtures/x/1/fixture.yaml" ] && [ -f "$d/fixtures/scopes/s/1.md" ] \
     && [ -f "$d/fixtures/states.yaml" ] && [ -f "$d/brief.md" ] && [ -f "$d/judging.yaml" ] || return 1
-  # the build is the stated commit: no records, no dirty page, no untracked file, no fixture from main
+  # the build is the stated commit: no records, no nested .impeccable, no dirty page, no untracked file, no fixture
+  # from main
   [ ! -e "$d/build/.impeccable/records" ] && [ -f "$d/build/.impeccable/design.json" ] \
     && [ -f "$d/build/.impeccable/critique/ignore.md" ] && [ "$(cat "$d/build/page/page.html")" = "committed page" ] \
+    && [ ! -e "$d/build/page/.impeccable" ] \
     && [ ! -e "$d/build/untracked.txt" ] && [ ! -e "$d/build/testdata" ] || return 1
   [ "$(cat "$d/bin/ygg")" = "$(printf '#!/bin/sh\necho ygg')" ] || return 1
-  # nothing else in the folder but the five parts and the kept template
+  # nothing else in the folder but the six parts and the kept template; serve.sh is executable
   [ "$(cd "$d" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" \
-    = "./bin ./brief.md ./brief.template.md ./build ./fixtures ./judging.yaml " ] || return 1
-  # the brief: filled, without the template's front matter or meta comment, the URLs and visits left for serve.sh
+    = "./bin ./brief.md ./brief.template.md ./build ./fixtures ./judging.yaml ./serve.sh " ] && [ -x "$d/serve.sh" ] \
+    || return 1
+  # the brief: filled, without the template's front matter or meta comment, the URLs and visits left for serve.sh;
+  # the session starts in build/, and the folder the judge keeps to is its parent
   local b="$d/brief.md"
   [ "$(head -n 1 "$b")" = '# Brief for an Impeccable critique' ] && ! grep -q '^---$' "$b" && ! grep -q '^version:' "$b" \
     && ! grep -q '<!--' "$b" && ! grep -q 'this template' "$b" \
+    && grep -qF 'Your session starts in `build/`' "$b" && grep -qF 'Read nothing outside the judging folder' "$b" \
+    && ! grep -qF 'this folder' "$b" \
     && grep -qx 'The test page, in run mode (the returning operator).' "$b" && grep -qx 'Look at the gate.' "$b" \
     && grep -qF "$C1" "$b" && grep -qF "$TR1" "$b" && grep -qF 'x/1' "$b" && grep -qF "$C2" "$b" \
     && grep -qF '{{url:waiting}}' "$b" && grep -qF '{{url:stalled-2h}}' "$b" \
@@ -135,7 +157,10 @@ c_folder() {
   cmp -s "$d/brief.template.md" "$b" || return 1
   # the next steps
   printf '%s\n' "$out" | grep -qxF "  cd $d/build" && printf '%s\n' "$out" | grep -qF '../serve.sh' \
-    && printf '%s\n' "$out" | grep -qF '../brief.md'
+    && printf '%s\n' "$out" | grep -qF '../brief.md' || return 1
+  # serve.sh holds the fixture and the states, in order, with judging.yaml's since
+  grep -qxF 'FIXTURE=x/1' "$d/serve.sh" && grep -qxF 'STATES=(waiting stalled-2h)' "$d/serve.sh" \
+    && grep -qxF 'SINCES=(1d15h 2h)' "$d/serve.sh"
 }
 c_judging_yaml() {
   local d="$T/jy"; judge "$d" --since stalled-2h=3h >/dev/null || return 1
@@ -213,6 +238,220 @@ c_clean() {
     && ! grep -rIqE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' "$d" \
     && ! grep -rIqF 'claude.ai' "$d" && ! grep -rqF 'built in' "$d/bin"
 }
+c_symlink() {
+  # a build tree that holds a symlink is refused, and no folder is made: a link could lead the judge out of it
+  local d="$T/linked" blob tree
+  blob="$(printf '../..' | git -C "$O" hash-object -w --stdin)" || return 1
+  GIT_INDEX_FILE="$T/link.index" git -C "$O" read-tree "$C1" || return 1
+  GIT_INDEX_FILE="$T/link.index" git -C "$O" update-index --add --cacheinfo "120000,$blob,page/up" || return 1
+  tree="$(GIT_INDEX_FILE="$T/link.index" git -C "$O" write-tree)" || return 1
+  refused "$d" run --odin "$O" --tree "$tree" --kind critique --fixture x/1 --state waiting --scope s/1 --out "$d" \
+    || return 1
+  if ! { grep -q 'symlink' "$T/refused.out" && grep -qF 'page/up' "$T/refused.out"; }; then
+    cat "$T/refused.out"
+    return 1
+  fi
+}
+c_quoted() {
+  # the paths it prints are shell-quoted, so a folder with a space can be pasted
+  local d="$T/with space/out" out; mkdir -p "$T/with space"
+  out="$(judge "$d")" || { echo "$out"; return 1; }
+  printf '%s\n' "$out" | grep -qxF "$(printf '  cd %q' "$d/build")" \
+    && printf '%s\n' "$out" | grep -qF "ready: $(printf '%q' "$d")"
+}
+
+# ---------------------------------------------------------------- serve.sh
+# The fake generator: `generate DIR ID/V --state S [--since D] --port N --out OUT` refuses an OUT that holds anything,
+# as the real one does, writes OUT/proj/.factory/runs/<run>, OUT/factory.yaml and OUT/visit.json (its ms differs at
+# each call), adds the call to $FAKE_CALLS and prints the ygg graph command. `hold RUNDIR` adds its pid to $FAKE_PIDS
+# and the call to $FAKE_CALLS, prints "holding RUNDIR" and sleeps until it is signalled.
+cat >"$T/fake-fixture" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  generate)
+    dir="$2" name="$3"
+    shift 3
+    state="" since="" port="" out=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --state) state="$2" ;;
+        --since) since="$2" ;;
+        --port) port="$2" ;;
+        --out) out="$2" ;;
+        *) echo "fake generate: $1?" >&2; exit 2 ;;
+      esac
+      shift 2
+    done
+    [ -f "$dir/$name/fixture.yaml" ] || { echo "fake generate: no fixture $name in $dir" >&2; exit 1; }
+    if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then echo "fake generate: $out is not empty" >&2; exit 1; fi
+    echo "generate $name $state since=$since port=$port" >>"$FAKE_CALLS"
+    mkdir -p "$out/proj/.factory/runs/@RUN@"
+    : >"$out/factory.yaml"
+    printf '{\n  "key": "ygg-graph-seen:@RUN@",\n  "value": {\n    "ms": %s,\n    "state": "%s"\n  }\n}\n' \
+      "$((RANDOM * 32768 + RANDOM))" "$state" >"$out/visit.json"
+    abs="$(cd "$out" && pwd)"
+    echo "ygg graph --port $port --project $abs/proj --run @RUN@ --config $abs/factory.yaml"
+    ;;
+  hold)
+    [ -d "$2" ] || { echo "fake hold: no $2" >&2; exit 1; }
+    echo $$ >>"$FAKE_PIDS"
+    echo "hold $$ $2" >>"$FAKE_CALLS"
+    echo "holding $2"
+    exec sleep 300
+    ;;
+  *) exit 2 ;;
+esac
+EOF
+# The fake ygg: `graph --port N --project P --run R --config C` prints the address with a new random key, as the real
+# one does at each start, adds its pid and the call to $FAKE_PIDS and $FAKE_CALLS, and sleeps until it is signalled.
+# It serves nothing.
+cat >"$T/fake-ygg" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = graph ] || exit 2
+shift
+port="" run=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port="$2" ;;
+    --run) run="$2" ;;
+    --project | --config) [ -e "$2" ] || { echo "ygg: no $2" >&2; exit 1; } ;;
+    *) exit 2 ;;
+  esac
+  shift 2
+done
+url="http://127.0.0.1:$port/g/$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')/#run=$run"
+echo $$ >>"$FAKE_PIDS"
+echo "ygg $$ $url" >>"$FAKE_CALLS"
+printf 'The graph editor at:\n\n  %s\n\nThe address holds a key: give it to nobody.\nStop this with Ctrl-C.\n' "$url"
+exec sleep 300
+EOF
+# served <dir> [args]: the usual judging folder at <dir>, with the fakes in its bin/.
+served() {
+  local d="$1"; shift
+  judge "$d" "$@" >/dev/null || return 1
+  sed "s/@RUN@/$RUN/g" "$T/fake-fixture" >"$d/bin/impeccable-fixture"
+  cp "$T/fake-ygg" "$d/bin/ygg"
+  chmod +x "$d/bin/impeccable-fixture" "$d/bin/ygg"
+}
+# serve <dir> [args]: starts ../serve.sh from <dir>/build, as the operator does, in the background with job control
+# on, so that SIGINT reaches it as it does from a terminal. Waits up to 10 s until it says it serves; fails when it
+# stops first.
+serve() {
+  local d="$1"; shift
+  : >"$T/calls"
+  set -m
+  (cd "$d/build" && FAKE_CALLS="$T/calls" FAKE_PIDS="$T/pids" exec ../serve.sh "$@") >"$d/serve.out" 2>&1 &
+  SERVE_PID=$!
+  set +m
+  for _ in $(seq 100); do
+    grep -q 'Stop with Ctrl-C' "$d/serve.out" && return 0
+    running "$SERVE_PID" || { cat "$d/serve.out"; stopped TERM; return 1; }
+    sleep 0.1
+  done
+  cat "$d/serve.out"
+  stopped TERM
+  return 1
+}
+running() { jobs -rp | grep -qx "$1"; }
+# stopped <signal>: sends it to serve.sh, waits up to 5 s until serve.sh exits, and returns its exit status.
+stopped() {
+  local rc
+  kill "-$1" "$SERVE_PID" 2>/dev/null
+  for _ in $(seq 50); do running "$SERVE_PID" || break; sleep 0.1; done
+  if running "$SERVE_PID"; then echo "serve.sh still runs 5 s after SIG$1"; return 1; fi
+  wait "$SERVE_PID"
+  rc=$?
+  SERVE_PID=""
+  return "$rc"
+}
+# gone <pid>...: each process ends within 5 s.
+gone() {
+  local p
+  for p in "$@"; do
+    for _ in $(seq 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$p" 2>/dev/null; then echo "process $p still runs"; return 1; fi
+  done
+}
+free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# visit <visit.json>: its value, as the brief writes it.
+visit() {
+  python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["value"], separators=(",", ":")))' "$1"
+}
+
+c_serve_brief() {
+  local d="$T/serve-brief"; served "$d" --since stalled-2h=3h || return 1
+  cp "$d/brief.template.md" "$T/template.before"
+  serve "$d" || return 1
+  stopped TERM || { echo "serve.sh did not exit 0"; return 1; }
+  # each state generated in order, with judging.yaml's since, and served on 8901 upward
+  [ "$(grep '^generate' "$T/calls")" = "generate x/1 waiting since=1d15h port=8901
+generate x/1 stalled-2h since=3h port=8902" ] || { cat "$T/calls"; return 1; }
+  local u1 u2
+  u1="$(grep '^ygg' "$T/calls" | sed -n '1s/^ygg [0-9]* //p')" && u2="$(grep '^ygg' "$T/calls" | sed -n '2s/^ygg [0-9]* //p')"
+  [ "${u1#http://127.0.0.1:8901/g/}" != "$u1" ] && [ "${u2#http://127.0.0.1:8902/g/}" != "$u2" ] || return 1
+  # the brief: each state's URL, key and visit, nothing left to fill; the kept template unchanged
+  local b="$d/brief.md"
+  if ! { grep -qxF -e "- \`waiting\` at $u1: set \`ygg-graph-seen:$RUN\` to \`$(visit "$d/fixture/waiting/visit.json")\`" "$b" \
+    && grep -qxF -e "- \`stalled-2h\` at $u2: set \`ygg-graph-seen:$RUN\` to \`$(visit "$d/fixture/stalled-2h/visit.json")\`" "$b" \
+    && ! grep -qF '{{' "$b" && cmp -s "$d/brief.template.md" "$T/template.before"; }; then
+    cat "$b"
+    return 1
+  fi
+  # the written serve.sh is clean shell
+  if command -v shellcheck >/dev/null; then shellcheck "$d/serve.sh" || return 1; fi
+}
+c_serve_twice() {
+  # run twice: the brief holds only the second run's URLs and visits; only the states' folders are made again
+  local d="$T/serve-twice" p first second u; served "$d" || return 1
+  p="$(free_port)"
+  serve "$d" --port "$p" || return 1
+  stopped TERM || return 1
+  first="$(grep '^ygg' "$T/calls" | cut -d' ' -f3)"
+  mkdir -p "$d/fixture/other"; printf 'mine\n' >"$d/fixture/other/keep"
+  serve "$d" --port "$p" || return 1
+  stopped TERM || return 1
+  second="$(grep '^ygg' "$T/calls" | cut -d' ' -f3)"
+  [ "$(printf '%s\n' "$first" | wc -l)" = 2 ] && [ "$(printf '%s\n' "$second" | wc -l)" = 2 ] || return 1
+  for u in $first; do ! grep -qF "$u" "$d/brief.md" || return 1; done
+  for u in $second; do grep -qF "$u" "$d/brief.md" || return 1; done
+  [ "$(cat "$d/fixture/other/keep")" = mine ] && grep -qF "$(visit "$d/fixture/waiting/visit.json")" "$d/brief.md" \
+    && grep -qF "$(visit "$d/fixture/stalled-2h/visit.json")" "$d/brief.md"
+}
+c_serve_hold() {
+  # stalled-2h's run is held, before its server starts; SIGINT stops every hold and server
+  local d="$T/serve-hold" p pids q ok=yes; served "$d" || return 1
+  p="$(free_port)"
+  serve "$d" --port "$p" || return 1
+  [ "$(grep -v '^generate' "$T/calls" | cut -d' ' -f1 | tr '\n' ' ')" = "ygg hold ygg " ] \
+    && [ "$(grep '^hold' "$T/calls" | cut -d' ' -f3-)" = "$d/fixture/stalled-2h/proj/.factory/runs/$RUN" ] \
+    || { cat "$T/calls"; ok=no; }
+  pids="$(grep '^\(hold\|ygg\) ' "$T/calls" | cut -d' ' -f2)"
+  for q in $pids; do kill -0 "$q" 2>/dev/null || { echo "process $q is not running"; ok=no; }; done
+  stopped INT || { echo "serve.sh did not exit 0 on SIGINT"; return 1; }
+  [ "$ok" = yes ] || return 1
+  # shellcheck disable=SC2086  # one pid a word
+  gone $pids
+}
+c_serve_port() {
+  # a port in use is refused before anything is generated
+  local d="$T/serve-port" p rc=0; served "$d" || return 1
+  python3 -I -c 'import socket, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8)
+print(s.getsockname()[1], flush=True); time.sleep(60)' >"$T/listener" &
+  LISTENER_PID=$!
+  for _ in $(seq 50); do [ -s "$T/listener" ] && break; sleep 0.1; done
+  p="$(cat "$T/listener")"
+  : >"$T/calls"
+  (cd "$d/build" && FAKE_CALLS="$T/calls" FAKE_PIDS="$T/pids" timeout 10 ../serve.sh --port "$p") >"$d/serve.out" 2>&1 \
+    || rc=$?
+  kill -TERM "$LISTENER_PID" 2>/dev/null
+  wait "$LISTENER_PID" 2>/dev/null
+  LISTENER_PID=""
+  [ "$rc" = 1 ] && grep -qF "port $p is in use" "$d/serve.out" && [ ! -s "$T/calls" ] && [ ! -e "$d/fixture" ] \
+    || { echo "exit $rc"; cat "$d/serve.out"; return 1; }
+}
 
 check "the folder holds the build, the binaries, the fixtures, the brief and judging.yaml" c_folder
 check "judging.yaml passes the sidecar's rules and names the tree, commit and fixture source" c_judging_yaml
@@ -220,4 +459,10 @@ check "a tree-ish that is not a commit or a tree is refused" c_no_dirty
 check "an unknown state, fixture or scope, a bad duration or kind, or a used --out is refused" c_refuses
 check "without --out, the folder is new under TMPDIR" c_default_out
 check "nothing in the folder names the operator, a session id or a scratchpad path" c_clean
+check "a build tree that holds a symlink is refused" c_symlink
+check "the printed paths are shell-quoted" c_quoted
+check "serve.sh generates each state, serves it, and writes each URL and visit into the brief" c_serve_brief
+check "serve.sh run twice: the brief holds only the second run's URLs" c_serve_twice
+check "serve.sh holds stalled-2h's run; SIGINT stops the holds and the servers" c_serve_hold
+check "serve.sh refuses a port in use" c_serve_port
 exit "$fail"

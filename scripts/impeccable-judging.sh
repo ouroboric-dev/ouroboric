@@ -5,8 +5,10 @@
 #                         --scope ID/V [--since NAME=DURATION] [--fixture-from REF] [--out DIR]
 # The folder (DIR, by default a new `mktemp -d` under $TMPDIR; a given DIR must not exist yet, and neither may sit
 # in a git work tree, so the folder is outside every project folder):
-#   build/              `git archive` of TREE-ISH from CHECKOUT, without .impeccable/ except design.json and
-#                       critique/ignore.md (what Impeccable reads); the records and every other report are left out
+#   build/              `git archive` of TREE-ISH from CHECKOUT, without any .impeccable/ folder except the top one's
+#                       design.json and critique/ignore.md (what Impeccable reads); the records and every other report
+#                       are left out. A tree that holds a symlink is refused (odin's holds none; a link could lead
+#                       the judge out of the folder)
 #   bin/ygg             built from build/ (go build -trimpath ./cmd/ygg)
 #   bin/impeccable-fixture, fixtures/
 #                       the generator, built from --fixture-from (default origin/main), and that commit's
@@ -17,6 +19,12 @@
 #                       judging.yaml) or its meta comment; each state's URL and localStorage value are left as
 #                       {{url:<state>}} and {{visit:<state>}} for serve.sh
 #   brief.template.md   the same text, kept for serve.sh, which writes brief.md again from it with only those filled
+#   serve.sh            run from build/ as ../serve.sh when judging starts: generates each state's fixture into
+#                       fixture/<state>/ ("now" is then), holds stalled-2h's run, serves each state with bin/ygg graph
+#                       on ports 8901 upward (--port N for another first port; a port in use is refused), writes
+#                       brief.md with the URLs and visits, and stops every server and hold on Ctrl-C. The fixture
+#                       and the states, with their since, are written into it from what judging.yaml says; its own
+#                       header says the rest
 #   judging.yaml        what the sidecar will say (impeccable-record.py --judging DIR reads it): kind, brief (the
 #                       template's version), schema, build.tree and build.commit (full hashes; no commit when
 #                       TREE-ISH is a tree), subject.fixture, subject.fixture_source (--fixture-from's full commit),
@@ -158,7 +166,8 @@ made="$out"
 
 # brief.md, brief.template.md and judging.yaml first: they refuse a state, a duration or forbidden text before any
 # build starts.
-J_OUT="$out" J_TEMPLATE="$TEMPLATE" J_KIND="$kind" J_TREE="$tree_hash" J_COMMIT="$commit" J_FIXTURE="$fixture" \
+# It prints, for serve.sh, each state and its since (empty for none), a line each, in serving order.
+plan="$(J_OUT="$out" J_TEMPLATE="$TEMPLATE" J_KIND="$kind" J_TREE="$tree_hash" J_COMMIT="$commit" J_FIXTURE="$fixture" \
   J_SOURCE="$source_commit" J_STATES="$states" J_SINCES="$sinces" J_SCOPE="$scope" J_IMPECCABLE="$impeccable" \
   J_FIXTURE_YAML="$fixture_yaml" J_SCOPE_TEXT="$scope_text" python3 -I - "$HERE" <<'PY'
 import os
@@ -275,30 +284,236 @@ for name in ("brief.md", "brief.template.md"):
         f.write(brief)
 with open(os.path.join(out, "judging.yaml"), "w", encoding="utf-8") as f:
     f.write("kind: %s\nbrief: %s\n" % (E["J_KIND"], version.group(1)) + ic.dumps(ctx))
+for n in names:
+    print("%s %s" % (n, states[n].get("since", "")))
+PY
+)"
+
+# serve.sh: the fixture and the states, from the step above, then the fixed body.
+serve_states=() serve_sinces=()
+while read -r n s; do
+  serve_states+=("$n")
+  serve_sinces+=("$s")
+done <<<"$plan"
+q_states="$(printf ' %q' "${serve_states[@]}")"
+q_sinces="$(printf ' %q' "${serve_sinces[@]}")"
+{
+  cat <<'SERVE_HEAD'
+#!/usr/bin/env bash
+# serve.sh, written into a judging folder by ouroboric's scripts/impeccable-judging.sh (standards/urd/impeccable.md,
+# "The judging folder and the brief"). Run it from build/ as ../serve.sh, before the judge's session starts.
+#   serve.sh [--port N]
+# "Now" is when serving starts. For each state, in the order below:
+#   1. bin/impeccable-fixture generate writes the state's fixture into fixture/<state>/, with the state's since from
+#      judging.yaml. The fixture/<state>/ an earlier serve.sh made is removed first; nothing else in fixture/ is
+#      touched, and serve.sh refuses a fixture/ or fixture/<state> that is a symlink.
+#   2. For a state whose run is running (stalled-2h), bin/impeccable-fixture hold keeps the run's lock, so the page
+#      reads the run as running, as it would with a ygg at work on it.
+#   3. bin/ygg graph serves the fixture on port N + the state's place in the order (N is 8901 by default), with the
+#      command line the generator printed.
+# Each server's output is in fixture/<state>/ygg.log, each hold's in fixture/<state>/hold.log. Every port is checked
+# before anything is removed or generated: a port in use is refused (exit 1), as another serve.sh may be serving this
+# folder; stop it, or give --port. When every server is up, serve.sh writes brief.md again from brief.template.md,
+# with each state's URL (its key is new at each start) and visit (from fixture/<state>/visit.json), prints the URLs
+# and serves until Ctrl-C (SIGINT) or SIGTERM. Then it stops every server and hold it started, and exits 0. Exit 1
+# when anything fails or a server or hold stops by itself (it stops the rest first), 2 on a usage error. It needs
+# bash and python3 (run as python3 -I), and no Go.
+set -euo pipefail
+SERVE_HEAD
+  echo "# What impeccable-judging.sh wrote: the fixture, and its states in serving order, each with its since from"
+  echo "# judging.yaml (empty for the state's own)."
+  printf 'FIXTURE=%q\n' "$fixture"
+  printf 'STATES=(%s)\n' "${q_states# }"
+  printf 'SINCES=(%s)\n' "${q_sinces# }"
+  cat <<'SERVE_BODY'
+# The states whose run is running, so a hold keeps its lock. The name is fixed here: stalled-2h is the only such state
+# in odin's testdata/impeccable/states.yaml today, and a later fixture that adds one adds its name there and here.
+HOLD=(stalled-2h)
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() {
+  echo "usage: serve.sh [--port N]" >&2
+  exit 2
+}
+die() {
+  echo "serve.sh: $*" >&2
+  exit 1
+}
+port=8901
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port)
+      [ $# -ge 2 ] || usage
+      port="$2"
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
+[[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && [ $((port + ${#STATES[@]} - 1)) -le 65535 ] || usage
+
+# Every server and hold this serve.sh started; stop() ends them, on a signal, a failure or any exit.
+pids=()
+stop() {
+  local p i
+  [ ${#pids[@]} -gt 0 ] || return 0
+  for p in "${pids[@]}"; do kill -TERM "$p" 2>/dev/null || true; done
+  for i in $(seq 50); do
+    [ -n "$(jobs -rp)" ] || break
+    sleep 0.1
+  done
+  for p in $(jobs -rp); do kill -KILL "$p" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+  pids=()
+}
+trap stop EXIT
+trap 'stop; exit 0' INT TERM
+
+# started <pid> <log> <pattern>: waits up to 30 s until the log holds a line that matches, while the process runs.
+started() {
+  local i
+  for i in $(seq 300); do
+    grep -q -- "$3" "$2" 2>/dev/null && return 0
+    kill -0 "$1" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  return 1
+}
+held() {
+  local h
+  for h in "${HOLD[@]}"; do [ "$h" != "$1" ] || return 0; done
+  return 1
+}
+
+for i in "${!STATES[@]}"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$((port + i))") 2>/dev/null; then
+    die "port $((port + i)) is in use (for ${STATES[$i]}): stop what serves on it, perhaps an earlier serve.sh" \
+      "of this folder, or give --port N"
+  fi
+done
+
+fx="$DIR/fixture"
+[ ! -L "$fx" ] || die "fixture is a symlink; serve.sh writes only into a fixture/ folder of its own"
+mkdir -p -- "$fx"
+urls=() runs=()
+for i in "${!STATES[@]}"; do
+  s="${STATES[$i]}" p=$((port + i)) o="$fx/${STATES[$i]}"
+  [ ! -L "$o" ] || die "fixture/$s is a symlink; move it away"
+  # the fixture an earlier serve.sh made for this state
+  if [ -e "$o" ]; then
+    rm -rf -- "$o"
+  fi
+  args=(--state "$s" --port "$p" --out "$o")
+  [ -z "${SINCES[$i]}" ] || args+=(--since "${SINCES[$i]}")
+  line="$("$DIR/bin/impeccable-fixture" generate "$DIR/fixtures/fixtures" "$FIXTURE" "${args[@]}")" \
+    || die "the generator failed for $s"
+  # The line is the ygg graph command; its run id is the one word serve.sh does not know.
+  pre="ygg graph --port $p --project $o/proj --run "
+  post=" --config $o/factory.yaml"
+  run="${line#"$pre"}"
+  run="${run%"$post"}"
+  [ "$line" = "$pre$run$post" ] && [[ "$run" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+    || die "the generator printed a command serve.sh does not know, for $s: $line"
+  if held "$s"; then
+    "$DIR/bin/impeccable-fixture" hold "$o/proj/.factory/runs/$run" >"$o/hold.log" 2>&1 &
+    pids+=("$!")
+    started "$!" "$o/hold.log" '^holding ' || die "the hold of $s's run did not start: $(cat "$o/hold.log")"
+  fi
+  "$DIR/bin/ygg" graph --port "$p" --project "$o/proj" --run "$run" --config "$o/factory.yaml" >"$o/ygg.log" 2>&1 &
+  pids+=("$!")
+  started "$!" "$o/ygg.log" "^  http://127\.0\.0\.1:$p/" || die "ygg graph did not start for $s: $(cat "$o/ygg.log")"
+  urls+=("$(sed -n "s#^  \(http://127\.0\.0\.1:$p/.*\)\$#\1#p" "$o/ygg.log" | head -n 1)")
+  runs+=("$run")
+done
+
+# brief.md again, from the kept template: each state's URL and visit.
+python3 -I - "$DIR" "${#STATES[@]}" "${STATES[@]}" "${runs[@]}" "${urls[@]}" <<'PY'
+import json
+import os
+import re
+import sys
+
+
+def die(msg):
+    print("serve.sh: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+d, n = sys.argv[1], int(sys.argv[2])
+rest = sys.argv[3:]
+states, runs, urls = rest[:n], rest[n:2 * n], rest[2 * n:]
+text = open(os.path.join(d, "brief.template.md"), encoding="utf-8").read()
+values = {}
+for state, run, url in zip(states, runs, urls):
+    with open(os.path.join(d, "fixture", state, "visit.json"), encoding="utf-8") as f:
+        visit = json.load(f)
+    key = "ygg-graph-seen:" + run
+    if visit.get("key") != key or not isinstance(visit.get("value"), dict):
+        die("fixture/%s/visit.json is not the visit of run %s" % (state, run))
+    for name in ("url:" + state, "visit:" + state):
+        if "{{%s}}" % name not in text:
+            die("brief.template.md has no {{%s}}" % name)
+    if key not in text:
+        die("brief.template.md does not name the key %s" % key)
+    values["url:" + state] = url
+    values["visit:" + state] = json.dumps(visit["value"], separators=(",", ":"))
+brief = re.sub(r"\{\{([^}]*)\}\}", lambda m: values.get(m.group(1), m.group(0)), text)
+left = sorted(set(re.findall(r"\{\{[^}]*\}\}", brief)))
+if left:
+    die("brief.template.md holds placeholders no state fills: " + ", ".join(left))
+tmp = os.path.join(d, ".brief.md.new")
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write(brief)
+os.replace(tmp, os.path.join(d, "brief.md"))
 PY
 
-# build/: the stated tree, .impeccable/ left out but for what Impeccable reads.
+echo "Serving $FIXTURE, generated now:"
+for i in "${!STATES[@]}"; do
+  echo "  ${STATES[$i]}: ${urls[$i]}"
+done
+echo "brief.md holds these URLs and each state's visit. Stop with Ctrl-C: it stops every server and hold."
+# Serve until a signal; a server or hold that stops by itself stops the rest.
+while :; do
+  for pid in "${pids[@]}"; do
+    kill -0 "$pid" 2>/dev/null \
+      || die "a server or hold stopped by itself; the rest are stopped (see fixture/*/ygg.log and hold.log)"
+  done
+  sleep 0.2
+done
+SERVE_BODY
+} >"$out/serve.sh"
+chmod +x "$out/serve.sh"
+
+# build/: the stated tree, every .impeccable/ left out but for what Impeccable reads at the top. A symlink is refused:
+# odin's tree holds none, and a link could lead the judge out of the folder or into an .impeccable/ history.
+NO_IMPECCABLE=(':(exclude).impeccable' ':(exclude,glob)**/.impeccable/**')
 mkdir -- "$out/build" "$out/bin" "$out/fixtures"
-git -C "$odin" archive --format=tar "$build_ref" -- . ':(exclude).impeccable' | tar -x -C "$out/build"
+git -C "$odin" archive --format=tar "$build_ref" -- . "${NO_IMPECCABLE[@]}" | tar -x -C "$out/build"
 for p in .impeccable/design.json .impeccable/critique/ignore.md; do
   if git -C "$odin" cat-file -e "$build_ref:$p" 2>/dev/null; then
     git -C "$odin" archive --format=tar "$build_ref" -- "$p" | tar -x -C "$out/build"
   fi
 done
+links="$(cd "$out" && find build -type l | tr '\n' ' ')"
+[ -z "$links" ] || die "--tree $tree: the build holds a symlink (${links% }); a link could lead the judge out of the" \
+  "folder, so a build with one is refused"
 (cd "$out/build" && GOWORK=off go build -trimpath -buildvcs=false -o "$out/bin/ygg" ./cmd/ygg)
 
-# bin/impeccable-fixture and fixtures/: from --fixture-from, never from the build.
+# bin/impeccable-fixture and fixtures/: from --fixture-from, never from the build; no .impeccable/ either.
 src="$out/.fixture-source"
 mkdir -- "$src"
-git -C "$odin" archive --format=tar "$source_commit" | tar -x -C "$src"
+git -C "$odin" archive --format=tar "$source_commit" -- . "${NO_IMPECCABLE[@]}" | tar -x -C "$src"
 (cd "$src" && GOWORK=off go build -trimpath -buildvcs=false -o "$out/bin/impeccable-fixture" ./cmd/impeccable-fixture)
 rm -rf -- "$src"
 git -C "$odin" archive --format=tar "$source_commit:testdata/impeccable" | tar -x -C "$out/fixtures"
+links="$(cd "$out" && find fixtures -type l | tr '\n' ' ')"
+[ -z "$links" ] || die "--fixture-from $from: testdata/impeccable holds a symlink (${links% }); refused"
 
-echo "The judging folder for a $kind of tree $tree_hash is ready: $out"
+printf 'The judging folder for a %s of tree %s is ready: %q\n' "$kind" "$tree_hash" "$out"
 echo "  fixture $fixture (generator at $source_commit), states $states, scope $scope, impeccable $impeccable"
 [ "$impeccable" != unknown ] || echo "  impeccable is unknown: set IMPECCABLE_SKILL to the skill's folder and make the folder again"
 echo "Next:"
-echo "  cd $out/build"
+printf '  cd %q\n' "$out/build"
 echo "  ../serve.sh"
-echo "  Then start a fresh session in that folder and give it ../brief.md."
+echo "  It serves until Ctrl-C. Then, in another terminal, start a fresh session in that folder, build/, and give it"
+echo "  ../brief.md. The judging folder the brief speaks of is build/'s parent."
