@@ -45,11 +45,9 @@ when it:
 6. **Read before you borrow.** Learn from others freely; reuse their work only as their licences allow;
    credit what we take.
 7. **Narrow first.** Grow from specific, working factories and extract what is truly shared.
-
-   **Amended on 2026-12-13:** the eighth principle joined the seven.
-
 8. **One way in.** People, agents and the factory build, run, test and use software through the same entry
-   points, in the same environment. A tool may wrap them, never replace them.
+   points, in the same environment. A tool may wrap them, never replace them. **Amended on 2026-12-13:** the
+   eighth principle joined the seven.
 
 ## Values and culture
 
