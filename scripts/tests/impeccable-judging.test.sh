@@ -120,9 +120,10 @@ c_folder() {
   # nothing else in the folder but the five parts and the kept template
   [ "$(cd "$d" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" \
     = "./bin ./brief.md ./brief.template.md ./build ./fixtures ./judging.yaml " ] || return 1
-  # the brief: filled, without the template's meta comment, the URLs and visits left for serve.sh
+  # the brief: filled, without the template's front matter or meta comment, the URLs and visits left for serve.sh
   local b="$d/brief.md"
-  grep -q '^# Brief for an Impeccable critique$' "$b" && ! grep -q '<!--' "$b" \
+  [ "$(head -n 1 "$b")" = '# Brief for an Impeccable critique' ] && ! grep -q '^---$' "$b" && ! grep -q '^version:' "$b" \
+    && ! grep -q '<!--' "$b" && ! grep -q 'this template' "$b" \
     && grep -qx 'The test page, in run mode (the returning operator).' "$b" && grep -qx 'Look at the gate.' "$b" \
     && grep -qF "$C1" "$b" && grep -qF "$TR1" "$b" && grep -qF 'x/1' "$b" && grep -qF "$C2" "$b" \
     && grep -qF '{{url:waiting}}' "$b" && grep -qF '{{url:stalled-2h}}' "$b" \
@@ -130,7 +131,8 @@ c_folder() {
   [ "$(grep -o '{{[^}]*}}' "$b" | grep -cv '^{{\(url\|visit\):')" = 0 ] || return 1
   [ "$(grep -n 'waiting' "$b" | head -1 | cut -d: -f1)" -lt "$(grep -n 'stalled-2h' "$b" | head -1 | cut -d: -f1)" ] \
     || return 1
-  cmp -s "$d/brief.template.md" "$TEMPLATE" || return 1
+  # the kept template is the same brief, for serve.sh to fill the URLs and visits
+  cmp -s "$d/brief.template.md" "$b" || return 1
   # the next steps
   printf '%s\n' "$out" | grep -qxF "  cd $d/build" && printf '%s\n' "$out" | grep -qF '../serve.sh' \
     && printf '%s\n' "$out" | grep -qF '../brief.md'
@@ -140,7 +142,8 @@ c_judging_yaml() {
   local y="$d/judging.yaml"
   [ "$(field "$y" 'ic.problems({k: v for k, v in d.items() if k not in ("kind", "brief")}, ["alice"])')" = "[]" ] \
     || { cat "$y"; return 1; }
-  [ "$(field "$y" 'd["kind"], d["brief"]')" = "('critique', '1')" ] \
+  local v; v="$(sed -n 's/^version: //p' "$TEMPLATE")"
+  [ -n "$v" ] && [ "$(field "$y" 'd["kind"], d["brief"]')" = "('critique', '$v')" ] \
     && [ "$(field "$y" 'd["build"]')" = "{'tree': '$TR1', 'commit': '$C1'}" ] \
     && [ "$(field "$y" 'd["subject"]["fixture"], d["subject"]["fixture_source"], d["subject"]["runs"]')" \
       = "('x/1', '$C2', ['$RUN'])" ] \

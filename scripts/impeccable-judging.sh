@@ -10,10 +10,13 @@
 #   bin/ygg             built from build/ (go build -trimpath ./cmd/ygg)
 #   bin/impeccable-fixture, fixtures/
 #                       the generator, built from --fixture-from (default origin/main), and that commit's
-#                       testdata/impeccable/ (fixtures/, scopes/, states.yaml), exported the same way
-#   brief.md            standards/urd/impeccable-brief.md filled in, without its meta comment; each state's URL and
-#                       localStorage value are left as {{url:<state>}} and {{visit:<state>}} for serve.sh
-#   brief.template.md   the template itself, unfilled, kept for serve.sh
+#                       testdata/impeccable/ (fixtures/, scopes/, states.yaml), exported the same way; so the
+#                       generator's fixtures dir is fixtures/fixtures:
+#                       bin/impeccable-fixture generate fixtures/fixtures <id>/<version> --state NAME ...
+#   brief.md            standards/urd/impeccable-brief.md filled in, without its front matter (the version is in
+#                       judging.yaml) or its meta comment; each state's URL and localStorage value are left as
+#                       {{url:<state>}} and {{visit:<state>}} for serve.sh
+#   brief.template.md   the same text, kept for serve.sh, which writes brief.md again from it with only those filled
 #   judging.yaml        what the sidecar will say (impeccable-record.py --judging DIR reads it): kind, brief (the
 #                       template's version), schema, build.tree and build.commit (full hashes; no commit when
 #                       TREE-ISH is a tree), subject.fixture, subject.fixture_source (--fixture-from's full commit),
@@ -155,7 +158,6 @@ made="$out"
 
 # brief.md, brief.template.md and judging.yaml first: they refuse a state, a duration or forbidden text before any
 # build starts.
-cp -- "$TEMPLATE" "$out/brief.template.md"
 J_OUT="$out" J_TEMPLATE="$TEMPLATE" J_KIND="$kind" J_TREE="$tree_hash" J_COMMIT="$commit" J_FIXTURE="$fixture" \
   J_SOURCE="$source_commit" J_STATES="$states" J_SINCES="$sinces" J_SCOPE="$scope" J_IMPECCABLE="$impeccable" \
   J_FIXTURE_YAML="$fixture_yaml" J_SCOPE_TEXT="$scope_text" python3 -I - "$HERE" <<'PY'
@@ -226,13 +228,12 @@ for spec in [s for s in E["J_SINCES"].split("\n") if s]:
     states[n]["since"] = d
 
 template = open(E["J_TEMPLATE"], encoding="utf-8").read()
-version = re.search(r"\A---\n(?:.*\n)*?version: *(\S+) *\n(?:.*\n)*?---\n", template)
+front = re.match(r"---\n((?:.*\n)*?)---\n+", template)
+version = re.search(r"(?m)^version: *(\S+) *$", front.group(1)) if front else None
 if not version or not ic.PLAIN.fullmatch(version.group(1)):
     die("the brief template has no version in its front matter")
-# The meta text speaks to this script, not to the judge: the HTML comments, and the paragraph that names "this
-# template" (it shows a placeholder, {{name}}).
-body = re.sub(r"<!--.*?-->\n+", "", template, flags=re.S)
-body = "\n\n".join(p for p in body.split("\n\n") if not re.search(r"\bthis template\b", p))
+# The front matter and the meta comment speak to this script, not to the judge.
+body = re.sub(r"<!--.*?-->\n+", "", template[front.end():], flags=re.S)
 unknown = sorted(set(re.findall(r"\{\{([^}]*)\}\}", body)) - set(PLACEHOLDERS))
 if unknown:
     die("the brief template holds placeholders this script does not fill: " + ", ".join(unknown))
@@ -269,8 +270,9 @@ if bad:
     die("brief.md: " + "; ".join(p.replace("holds", "would hold").replace("names", "would name") for p in bad))
 
 out = E["J_OUT"]
-with open(os.path.join(out, "brief.md"), "w", encoding="utf-8") as f:
-    f.write(brief)
+for name in ("brief.md", "brief.template.md"):
+    with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+        f.write(brief)
 with open(os.path.join(out, "judging.yaml"), "w", encoding="utf-8") as f:
     f.write("kind: %s\nbrief: %s\n" % (E["J_KIND"], version.group(1)) + ic.dumps(ctx))
 PY

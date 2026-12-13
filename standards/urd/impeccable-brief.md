@@ -2,15 +2,12 @@
 title: Impeccable judging brief
 status: accepted
 date: 2026-12-13
-version: 1
+version: 2
 related: [impeccable.md]
 style: agent-facing
 ---
 
 # Brief for an Impeccable {{kind}}
-
-The judging script fills in this template and writes it as `brief.md` in the judging folder. A placeholder is
-written `{{name}}`. The fixed text is the same for every judge.
 
 You are judging a build. You work in this folder only.
 
@@ -28,8 +25,12 @@ Run Impeccable's `{{kind}}` on the build in `build/`. Judge this scope:
 Each state below is served at its own URL. Each line gives the state's name, its URL, the localStorage key and the
 JSON value to set under that key before the first load of the page.
 
-<!-- The script writes {{states}} as one line per state: the name, the URL (the template carries {{url:<state>}}
-until serve.sh writes the real one), the key `ygg-graph-seen:<run id>`, and its JSON value. -->
+<!-- The meta comment: the judging script removes it, with the front matter, before any judge reads the brief.
+The script fills in this template and writes it as `brief.md` in the judging folder. A placeholder is written
+{{name}}. The fixed text is the same for every judge. The script writes {{states}} as one line per state: the name,
+the URL (the brief carries {{url:<state>}} until serve.sh writes the real one), the key `ygg-graph-seen:<run id>`,
+and its JSON value (the brief carries {{visit:<state>}} until serve.sh writes it). The template's version goes into
+judging.yaml as `brief`. Version 2 moved this explanation, once a paragraph the judge saw, into this comment. -->
 
 {{states}}
 
