@@ -86,6 +86,12 @@ EOF
 # both leaves hold those bytes, and the API task's first attempt fails its static check, whose log says that
 # openapi.yaml is not the binding contract. FAKE_BOUND_WEB: the web leaf's copy holds these bytes instead.
 # FAKE_BOUND_NO_REFUSAL: no check refuses anything.
+# FAKE_SCENARIOS: the run has scenarios, as a graph with a scenarios node does: the scenarios rung of the API task's
+# loop runs S01 in its second attempt (2 min), the web task's loop fails in its first attempt (1.5 min) and passes in
+# its second (1 min), each move runs the scenarios that are due, and record.json lists FAKE_NOT_RUN (a JSON list,
+# default []) as the scenarios that never ran. FAKE_BROWSER: the scenarios are published (docs/scenarios, with S01
+# @api and S02 @browser), and the web task's first rung failed with FAKE_BROWSER as the failing scenario of its log
+# (S02 or S01); FAKE_UNTOLD: the second attempt's implementer was not told of it.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -129,6 +135,31 @@ mkdir -p "$R"
     fi
     jq -cn '{event: "check_result", "ygg.node.id": "version-t001-implement", "ygg.attempt": 2, "ygg.result": "static: exit 0"}'
     echo "openapi.yaml is the binding contract" >"$R/logs/version-t001-implement-2-static.log"
+  fi
+  if [ -n "${FAKE_SCENARIOS:-}" ]; then
+    rung() { jq -cn --arg n "$1" --argjson a "$2" --arg r "$3" --argjson ms "$4" --arg note "$5" \
+      '{event: "check_result", "ygg.node.id": $n, "ygg.attempt": $a, "ygg.duration_ms": $ms, "ygg.result": $r, "ygg.note": $note}'; }
+    move() { jq -cn --arg n "$1" --arg r "$2" '{event: "check_result", "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": $r, "ygg.realm.name": "midgard-react"}'; }
+    rung version-t001-implement 2 "scenarios: exit 0" 120000 "ran S01 in the snapshot of midgard-react"
+    move version-t001-move "accept: exit 0"
+    move version-t001-move "scenarios: exit 0"
+    rung version-t002-implement 1 "scenarios: exit status 1" 90000 "ran S01, S02 in the snapshot of midgard-react"
+    rung version-t002-implement 2 "scenarios: exit 0" 60000 "ran S01, S02 in the snapshot of midgard-react"
+    move version-t002-move "scenarios: exit 0"
+    jq -n --argjson l "${FAKE_NOT_RUN:-[]}" '{scenarios_not_run: $l}' >"$R/record.json"
+    mkdir -p "$proj/docs/scenarios" "$R/logs" "$R/transcripts"
+    printf '%s\n' 'Feature: The version' '  @api @S01' '  Scenario: The API says it' '    When I call "getVersion"' \
+      '  @browser @S02' '  Scenario: The home page shows it' '    When I open the home page' >"$proj/docs/scenarios/version.feature"
+    if [ -n "${FAKE_BROWSER:-}" ]; then
+      level=browser; [ "$FAKE_BROWSER" = S02 ] || level=api
+      printf '%s\n' '== playwright-bdd' "  ✓  1 spec.js:6:3 › The version › The other one @api @S09 (35ms)" \
+        "  ✘  2 spec.js:11:3 › The version › The one that failed @$level @$FAKE_BROWSER (5.1s)" '  1 failed' \
+        >"$R/logs/version-t002-implement-1-scenarios.log"
+      claim="$FAKE_BROWSER: $FAKE_BROWSER failed at the step"
+      [ -z "${FAKE_UNTOLD:-}" ] || claim="other: nothing"
+      jq -n --arg c "$claim" '{prompt: ("## Input: open_findings\n```json\n" + ([{source: "scenarios", claim: $c}] | tostring) + "\n```\n")}' \
+        >"$R/transcripts/version-t002-implement-2.json"
+    fi
   fi
   if [ -n "${FAKE_STOP_GATE:-}" ]; then ev gate_pending "$FAKE_STOP_GATE"
   elif [ "$rc" -eq 0 ]; then ev run_finished ""; else ev node_failed review-web; ev run_failed ""; fi
@@ -350,6 +381,58 @@ check "a committed contract step counts, though the working tree dropped it: FAI
 new_case; smoke --graph voluspa/untracked --library "$GLIB"
 check "a graph not committed is refused: exit 2" [ "$rc" -eq 2 ]
 check "a graph not committed is refused: says HEAD" has "at HEAD"
+
+# --- a run with scenarios: the scenarios rung's minutes of each task, and the scenarios that never ran ---
+new_case; FAKE_SCENARIOS=1 smoke --graph voluspa/software --library "$LIB"
+check "scenarios: exit 0" [ "$rc" -eq 0 ]
+check "scenarios: the API task's rung, its attempt and its minutes" has "NOTE  the scenarios rung of version-t001-implement in the voluspa/software run: attempt 2 scenarios: exit 0 (ran S01 in the snapshot of midgard-react), 2.0 min; 2.0 min in all"
+check "scenarios: the web task's rung, each attempt with its minutes" has "NOTE  the scenarios rung of version-t002-implement in the voluspa/software run: attempt 1 scenarios: exit status 1 (ran S01, S02 in the snapshot of midgard-react), 1.5 min; attempt 2 scenarios: exit 0 (ran S01, S02 in the snapshot of midgard-react), 1.0 min; 2.5 min in all"
+check "scenarios: the API task's line comes first" bash -c 'grep -n "scenarios rung of" "$1" | head -n 1 | grep -q version-t001-implement' _ "$T/out"
+check "scenarios: the scenarios at a move, with no minutes" has "NOTE  the scenarios at version-t001-move in the voluspa/software run: attempt 1 scenarios: exit 0 (midgard-react)"
+check "scenarios: the move's other acceptance checks are not scenarios" hasnt "accept: exit 0"
+check "scenarios: the rung's minutes over the run" has "NOTE  the scenarios rung took 4.5 min in all in the voluspa/software run, over 2 task loop(s)"
+check "scenarios: every scenario ran" passes "every scenario ran in the voluspa/software run \(record.json's scenarios_not_run is empty\)"
+W7="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "scenarios: the report has the rung's lines" grep -q -F "NOTE  the scenarios rung of version-t002-implement" "$W7/report.txt"
+new_case; FAKE_SCENARIOS=1 FAKE_NOT_RUN='[{"id": "S02", "reason": "given-up", "task": "version-T002"}]' smoke --graph voluspa/software --library "$LIB"
+check "a scenario that never ran: exit 1" [ "$rc" -eq 1 ]
+check "a scenario that never ran: FAIL names it and why" fails "scenarios never ran in the voluspa/software run: S02 \(given-up, version-T002\)"
+check "a scenario that never ran: the run still ended done" passes "the voluspa/software run ended done"
+new_case; smoke --graph voluspa/software --library "$LIB"
+check "no scenarios: no line about them" hasnt "scenario"
+
+# --- a variant of the kit's script: every role answers from script-NAME.yaml ---
+printf 'sessions: {}\n' >"$K/script-no-api-prefix.yaml"
+new_case; smoke --graph voluspa/software --library "$LIB" --variant no-api-prefix
+W8="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "a variant: the config's roles answer from its script" bash -c '[ "$(grep -c -F "script: $1/script-no-api-prefix.yaml" "$2")" -eq 2 ] && ! grep -q -F "script: $1/script.yaml" "$2"' _ "$K" "$W8/factory.yaml"
+cp "$K/script-no-api-prefix.yaml" "$K/script-other.yaml"
+new_case; FAKE_SCENARIOS=1 smoke --graph voluspa/software --library "$LIB" --variant other
+check "another variant: no browser failure is asked of it" hasnt "browser"
+check "another variant: exit 0" [ "$rc" -eq 0 ]
+nap() { smoke --graph voluspa/software --library "$LIB" --variant no-api-prefix; }
+new_case; FAKE_SCENARIOS=1 FAKE_BROWSER=S02 nap
+check "no-api-prefix: exit 0" [ "$rc" -eq 0 ]
+check "no-api-prefix: the browser scenario failed in the web task's loop, and the next attempt was told" passes "a @browser scenario failed in a task's loop in the voluspa/software run: S02 in version-t002-implement, attempt 1 \(scenarios: exit status 1; .*/logs/version-t002-implement-1-scenarios.log\), and attempt 2's implementer was told \(.*/transcripts/version-t002-implement-2.json\)"
+new_case; FAKE_SCENARIOS=1 FAKE_BROWSER=S02 FAKE_UNTOLD=1 nap
+check "no-api-prefix, the implementer not told: exit 1" [ "$rc" -eq 1 ]
+check "no-api-prefix, the implementer not told: FAIL" fails "no @browser scenario failed in a task's loop in the voluspa/software run"
+new_case; FAKE_SCENARIOS=1 FAKE_BROWSER=S01 nap
+check "no-api-prefix, only an @api scenario failed: exit 1" [ "$rc" -eq 1 ]
+check "no-api-prefix, only an @api scenario failed: FAIL names the browser scenarios" fails "no @browser scenario failed in a task's loop in the voluspa/software run \(the @browser scenarios: S02\)"
+new_case; FAKE_SCENARIOS=1 nap
+check "no-api-prefix, no rung failed: exit 1" [ "$rc" -eq 1 ]
+check "no-api-prefix, no rung failed: FAIL" fails "no @browser scenario failed in a task's loop in the voluspa/software run"
+new_case; smoke --graph voluspa/software --library "$LIB" --variant absent
+check "a variant the kit lacks: exit 2" [ "$rc" -eq 2 ]
+check "a variant the kit lacks: names the file" has "$K/script-absent.yaml is missing"
+check "a variant the kit lacks makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+for bad in 'No' 'a/b' '../x' '-x'; do
+  new_case; smoke --variant "$bad"
+  check "a variant named $bad is refused: exit 2" [ "$rc" -eq 2 ]
+done
+new_case; smoke --variant
+check "--variant with no name: exit 2" [ "$rc" -eq 2 ]
 
 # --- the new options' refusals, before anything is made ---
 new_case; smoke --graph

@@ -2,8 +2,8 @@
 # The content smoke (content-smoke CS-T02): the same brief through the old graph pack `software` and through the
 # library graph `voluspa/software`, with SCRIPTED agents on a real container engine, and one verdict on whether the two
 # runs did the same. No model, no credentials, no money.
-#   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--design DIR] [--no-build]
-#                        [--any-ygg]
+#   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME]
+#                        [--design DIR] [--no-build] [--any-ygg]
 # It makes two projects of a made-up Example Studio (an umbrella with no leaves), writes one factory.yaml from the kit's
 # example (odin/testdata/smoke-content/factory.example.yaml under --yggdrasil: its /home/OPERATOR/yggdrasil becomes
 # --yggdrasil, its /home/OPERATOR/ygg becomes DIR, its sandbox engine the one of DIR/factory.yaml), builds the sandbox
@@ -31,6 +31,18 @@
 # holds those bytes (repos/api/openapi.yaml, the API realm's contract, and repos/web/contracts/api.openapi.yaml, the web
 # realm's copy), and a check refused a change to it (a check of the run whose log says "not the binding contract": the
 # kit's API implementer edits openapi.yaml in its first attempt on purpose).
+# A run of a graph with scenarios (change binding-contract-and-scenarios, CS-T19: its record.json has the field
+# scenarios_not_run, which Odin writes only for a graph that has a node that writes ygg.scenarios/v1) is held to them:
+# it PASSes when that list is empty (every scenario ran) and FAILs with the ids that never ran and why. For every run,
+# the smoke prints a NOTE for each task's loop that ran the scenarios rung (its ledger's check_result lines named
+# scenarios, with no realm: the move's acceptance names its realm), with each attempt's result, what it ran and its
+# minutes, and the loop's minutes in all; a NOTE for the scenarios at each move; and the rung's minutes over the run.
+# --variant NAME gives the runs the kit's script-NAME.yaml in place of its script.yaml, for every role: a variant of
+# the kit's answers. The variant no-api-prefix (its web task first reads the API's version without the /api prefix)
+# must fail a @browser scenario in a task's loop: a scenarios rung of the loop that did not pass, whose log marks a
+# scenario tagged @browser in the project's docs/scenarios as failed (Playwright's ✘ line), and whose next attempt's
+# implementer was told of it (an open finding of the source scenarios whose claim starts with the scenario's id, in
+# the prompt of that session's transcript). The smoke FAILs otherwise.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
@@ -49,8 +61,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph=""
-usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph="" variant=""
+usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-content: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,6 +71,7 @@ while [ $# -gt 0 ]; do
     --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
     --library) [ $# -ge 2 ] || usage; library="$2"; shift 2 ;;
     --graph) [ $# -ge 2 ] || usage; graph="$2"; shift 2 ;;
+    --variant) [ $# -ge 2 ] || usage; variant="$2"; shift 2 ;;
     --no-build) build=0; shift ;;
     --any-ygg) any_ygg=1; shift ;;
     *) usage ;;
@@ -66,6 +79,8 @@ while [ $# -gt 0 ]; do
 done
 # A graph is a name such as software or voluspa/software-contract: it goes into a command line, so nothing else.
 [ -z "$graph" ] || [[ "$graph" =~ ^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$ ]] || fail "--graph '$graph' is not a graph's name (software, voluspa/software-contract)"
+# A variant names a file of the kit, script-NAME.yaml, and goes into the config: lower case letters, digits and dashes.
+[ -z "$variant" ] || [[ "$variant" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || fail "--variant '$variant' is not a variant's name (no-api-prefix)"
 bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -86,9 +101,12 @@ if [ -n "$library" ]; then
   [ -f "$voluspa/library.yaml" ] || fail "$voluspa/library.yaml is missing: --library is a Voluspa folder, which holds library.yaml"
 fi
 kit="$odin/testdata/smoke-content"
+script="$kit/script.yaml"
+[ -z "$variant" ] || script="$kit/script-$variant.yaml"
 for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
   [ -f "$f" ] || fail "$f is missing (--yggdrasil)"
 done
+[ -f "$script" ] || fail "$script is missing: --variant $variant names the kit's script-$variant.yaml"
 [ -n "$design" ] || design="$midgard/testdata/design-input"
 design="$(cd "$design" 2>/dev/null && pwd)" || fail "no design input at $design (--design)"
 ygg_guard smoke-content "$odin" "$any_ygg" 0 "${YGG_CMD:-}" || exit 2
@@ -182,6 +200,8 @@ sed -e "s|/home/OPERATOR/yggdrasil/engine/odin|$odin|g" -e "s|/home/OPERATOR/ygg
   -e "s|/home/OPERATOR/yggdrasil/realms|$realms_dir|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
 sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
+# A variant's script answers for every role in place of the kit's script.yaml.
+[ -z "$variant" ] || sed -i -e "s|script: $kit/script\.yaml|script: $script|g" "$cfg"
 
 new_project() { # new_project NAME: an umbrella with no leaves
   local p="$work/project-$1"
@@ -255,6 +275,77 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
   elif [[ "$contract_graphs" == *" $2 "* ]]; then
     verdict 1 "the $3 run bound no contract: its graph has a node that writes ygg.contract/v1 (${contract_how[$2]}), and $p/docs/contract/openapi.yaml is missing (Odin publishes it from that node)"
   fi
+  scenarios "$3"
+  [ "$variant" != no-api-prefix ] || browser_failed "$1" "$3"
+}
+
+# browser_failed NAME LABEL: a @browser scenario of the run in project-NAME failed in a task's loop, and the loop's
+# next attempt was told of it (see --variant no-api-prefix above). R is the run's folder.
+browser_failed() {
+  local p="$work/project-$1" ids="" id node attempt result log next found=""
+  if [ -d "$p/docs/scenarios" ]; then
+    ids="$(find "$p/docs/scenarios" -name '*.feature' -type f -exec grep -h -E '(^|[[:space:]])@browser([[:space:]]|$)' {} + |
+      grep -o -E '@S[0-9]+' | tr -d @ | sort -u | paste -s -d ' ')" || ids=""
+  fi
+  if [ -n "$R" ] && [ -f "$R/ledger.jsonl" ]; then
+    while IFS=$'\t' read -r node attempt result; do
+      log="$R/logs/$node-$attempt-scenarios.log" next="$R/transcripts/$node-$((attempt + 1)).json"
+      for id in $ids; do
+        grep -q -E "^[[:space:]]*✘ .*@$id( |$)" "$log" 2>/dev/null || continue
+        jq -r '.prompt // ""' "$next" 2>/dev/null | grep -q -E "\"claim\": *\"$id: " || continue
+        found="$id in $node, attempt $attempt ($result; $log), and attempt $((attempt + 1))'s implementer was told ($next)"
+        break 2
+      done
+    done < <(jq -r 'select(.event == "check_result" and ((."ygg.result" // "") | startswith("scenarios:")) and ((."ygg.realm.name" // "") == "")
+      and ((."ygg.result" | test(": (exit 0|skipped)$")) | not)) | [."ygg.node.id", (."ygg.attempt" // 0 | tostring), ."ygg.result"] | @tsv' "$R/ledger.jsonl")
+  fi
+  if [ -n "$found" ]; then
+    verdict 0 "a @browser scenario failed in a task's loop in the $2 run: $found"
+  else
+    verdict 1 "no @browser scenario failed in a task's loop in the $2 run (the @browser scenarios: ${ids:-none}), or no next attempt was told of it: the variant $variant must fail one"
+  fi
+}
+
+minutes() { # minutes MS: MS milliseconds as minutes, with one decimal
+  awk -v ms="$1" 'BEGIN { printf "%.1f", ms / 60000 }'
+}
+
+# scenarios LABEL: the scenarios of the run R. A NOTE for each task's loop that ran the scenarios rung, in the order
+# the ledger first names it, with each attempt's result, what it ran (the line's note) and its minutes, and the loop's
+# minutes in all; a NOTE for the scenarios at each move; a NOTE with the rung's minutes over the run. A run whose
+# record.json has scenarios_not_run (its graph has scenarios) PASSes when the list is empty, and FAILs with it.
+scenarios() {
+  [ -n "$R" ] && [ -f "$R/ledger.jsonl" ] || return 0
+  local node attempt result ms note realm all=0 tasks=0 not_run
+  local -a order=() moves=()
+  local -A said=() total=() moved=()
+  while IFS=$'\t' read -r node attempt realm ms result note; do
+    if [ "$realm" != - ]; then # the move's acceptance: its line names the realm, and carries no duration
+      [ -n "${moved[$node]+x}" ] || moves+=("$node")
+      moved[$node]+="${moved[$node]:+; }attempt $attempt $result ($realm${note:+, $note})"
+      continue
+    fi
+    [ -n "${said[$node]+x}" ] || order+=("$node")
+    said[$node]+="${said[$node]:+; }attempt $attempt $result${note:+ ($note)}, $(minutes "$ms") min"
+    total[$node]=$((${total[$node]:-0} + ms))
+  done < <(jq -r 'select(.event == "check_result" and ((."ygg.result" // "") | startswith("scenarios:")))
+    | [."ygg.node.id", (."ygg.attempt" // 0 | tostring), (."ygg.realm.name" // "-"), (."ygg.duration_ms" // 0 | tostring),
+       ."ygg.result", (."ygg.note" // "")] | @tsv' "$R/ledger.jsonl")
+  for node in "${order[@]}"; do
+    note "the scenarios rung of $node in the $1 run: ${said[$node]}; $(minutes "${total[$node]}") min in all"
+    all=$((all + total[$node])) tasks=$((tasks + 1))
+  done
+  for node in "${moves[@]}"; do
+    note "the scenarios at $node in the $1 run: ${moved[$node]}"
+  done
+  [ "$tasks" -eq 0 ] || note "the scenarios rung took $(minutes "$all") min in all in the $1 run, over $tasks task loop(s)"
+  [ -f "$R/record.json" ] || return 0
+  not_run="$(jq -r 'if has("scenarios_not_run") then [.scenarios_not_run[] | "\(.id) (\(.reason), \(.task))"] | join(", ") else "-" end' "$R/record.json" 2>/dev/null)" || not_run="-"
+  case "$not_run" in
+    -) ;;
+    "") verdict 0 "every scenario ran in the $1 run (record.json's scenarios_not_run is empty)" ;;
+    *) verdict 1 "scenarios never ran in the $1 run: $not_run (record.json's scenarios_not_run)" ;;
+  esac
 }
 
 # The kit's leaves that hold the binding contract: the API realm's contract (leaf.contract) and the web realm's copy
