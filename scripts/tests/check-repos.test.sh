@@ -246,4 +246,38 @@ check "compose, only docker-compose.yml in a runnable repo: FAIL naming compose.
 out="$(wcheck compose cp-absent)"
 check "compose, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "compose, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw compose"
+# ci (OU-WI-03): every run step of a workflow is `make` with targets and nothing else.
+WF=.github/workflows
+wf() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n%s' "$1"; }
+mkrepo ci-ok "$WF/ci.yml" "$(wf '      - run: make lint\n')"
+mkrepo ci-two "$WF/ci.yml" "$(wf '      - run: make lint test\n')"
+mkrepo ci-pc "$WF/lint.yml" "$(wf '      - run: pre-commit run --all-files\n')"
+mkrepo ci-and "$WF/ci.yml" "$(wf '      - run: make lint && npm test\n')"
+mkrepo ci-block "$WF/ci.yml" "$(wf '      - run: |\n          make lint\n          npm test\n')"
+mkrepo ci-pipe "$WF/ci.yml" "$(wf '      - run: make lint | tee out.txt\n')"
+mkrepo ci-yaml "$WF/extra.yaml" "$(wf '      - run: npm test\n')"
+mkrepo ci-bad "$WF/broken.yml" 'jobs: [unclosed\n  - : :\n'
+mkrepo ci-none Makefile "$MK_OK"
+out="$(wcheck ci ci-ok)"
+check "ci, uses steps and run: make lint: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck ci ci-two)"
+check "ci, run: make lint test: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck ci ci-pc)"
+check "ci, pre-commit as a step: FAIL naming OU-WI-03 and the file" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-03' <<<\"\$1\" && grep -q 'lint.yml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-and)"
+check "ci, make && npm test: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-pipe)"
+check "ci, make piped: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-block)"
+check "ci, a run block of make then npm test: FAIL" [ "${out%% *}" = FAIL ]
+out="$(wcheck ci ci-yaml)"
+check "ci, a .yaml workflow with a non-make step: FAIL" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'extra.yaml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-bad)"
+check "ci, a file that is not YAML: FAIL naming the file" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'broken.yml' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-none)"
+check "ci, no .github/workflows: PASS, no CI" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'no CI' <<<\"\$1\"" _ "$out"
+out="$(wcheck ci ci-absent)"
+check "ci, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "ci, the failure names the job and the step" bash -c "grep -q 'job build, step 2' <<<\"\$1\"" _ "$(wcheck ci ci-and)"
+check "ci, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw ci"
 exit $fail
