@@ -46,6 +46,11 @@ when it:
    credit what we take.
 7. **Narrow first.** Grow from specific, working factories and extract what is truly shared.
 
+   **Amended on 2026-12-13:** the eighth principle joined the seven.
+
+8. **One way in.** People, agents and the factory build, run, test and use software through the same entry
+   points, in the same environment. A tool may wrap them, never replace them.
+
 ## Values and culture
 
 - **Curiosity over certainty:** we build to learn, and say what we don't know.
