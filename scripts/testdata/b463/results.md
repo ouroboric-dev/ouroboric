@@ -1,0 +1,104 @@
+# B-463 loop bench: results and rerun recipes
+
+One M task (`brand.sh design-md DIR` in asgard, backlog B-463) run through the local-Qwen loop and
+its role variants, scored by one acceptance script written from the change proposal alone. The
+journal entry is `docs/6-journal/2026-12-14-local-qwen4-loop.md`; this folder is its evidence kit —
+the packet every run started from, the scorer, the extra probes, and every number below.
+
+## Kit contents
+
+- `packet.txt` — the Stage-0 packet: goal, contract, checks. The only spec material any run saw.
+  It never contained another run's diff, branch or review.
+- `acceptance.py` — 26 checks from the proposal: exit 0 on a filled company, writes only
+  `DESIGN.md`, header values against the fixtures' palette, chosen heading weight 700 beside a
+  shipped `[400, 700]`, seven sections, five Named Rules, every refusal class, guide naming, and the
+  brand-copy round trip (`--source` → `--check` passes → fails after the brand document changes).
+  Run: `python3 acceptance.py <asgard-checkout> <ouroboric>/scripts/brand_copy.py`.
+- `probe.py` — the two hostile cases the scorer does not cover: a quote in the README title and a
+  string where a number belongs (`radius.sm = "4px"`).
+
+## Bases (all runs)
+
+- Code base: asgard `b70fa8c` (pre-implementation), plus the `SHARD=dm` fast-path commit from
+  asgard#68 applied on top (test-harness guards only; the design-md block does not exist there yet).
+  Recorded as the loop's base ref in each run's packet.
+- Reference solution (scored, never shown to a run): asgard#67.
+- Factory baseline: asgard#66 at `e79aaa2` (round 1) and `da736a1` (its post-review head).
+
+Effort presets in the operator's model list during these runs: Qwen4 server preset `low`, Qwen3.8
+`medium`; planner/reviewers/retro pin per-agent variants, implementers inherit the session model.
+Per-request `reasoning_effort` is honoured by the server (verified: same prompt at `low` vs `high`
+differed in completion tokens and reasoning length), so no model reload is involved in effort changes.
+
+## Runs
+
+| Run | Setup | Wall (model time) | Acceptance | Round-1 review findings |
+| --- | --- | --- | --- | --- |
+| Original (#67) | All Qwen4, headless stages orchestrated by the parent session; no `SHARD=dm` yet | ~147m | 26/26 | spec 0 major/1 minor; quality 0 blocker/3 major/3 minor/2 nit → 2 fix rounds |
+| Baseline rerun | All Qwen4 via `/qwen-loop` (interactive parent), `SHARD=dm` live | ~72m | 26/26 | spec 0 major (3 minor, 2 nit); quality 1 major (overflow guard missing), 2 minor, then minors/nits → 1 fix round |
+| Implementer swap | Parent + implementers Qwen3.8 (`medium` preset), planner/reviewers Qwen4 | ~92m (implementer stage 43m vs baseline 26.6m) | 24/26 | spec 0 major/2 minor; quality 0 major/3 minor → 1 fix round |
+
+Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
+(`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
+file. Both probes pass after its fix rounds, and on the baseline rerun's final tree. The implementer
+swap's round-1 code already passed both probes (its packet carried the gate lessons explicitly) but
+emits typography `size` as a unit-less ratio (2.438) instead of the scale-step px (39) — the genuine
+divergence behind its 24/26; its other scorer miss is wording only (exit 2 with
+`README.md: no prose line under the title` where the scorer's needle is "description").
+
+Factory baseline for scale: #66 round 1 drew 7 bot-review comments (3 blocking including its merge
+conflict, 1 chosen-weight bug, low/minor rest) and scores 21/26 (`e79aaa2`) / 23/26 (`da736a1`) on
+the same scorer. Three of its misses are choices the proposal leaves open — fixed-sentence
+`description`, no refusal when a role has no chosen weight — where the loop runs refuse instead.
+
+## Isolated benches (same task, one role swapped)
+
+- **Reviewers on Qwen3.8** (`medium`, same prompts, on the baseline rerun's pre-fix diff): spec
+  (4m27s) found a mutation-proven major the Qwen4 spec reviewer missed — scale/radius/elevation/
+  spacing refusals unpinned by any test — plus the description-value minor Qwen4 also found; it
+  missed two Qwen4 minors. Quality (4m10s) matched Qwen4's major (huge-int overflow) and minors and
+  added a values-unasserted major. Confound: bench reviewers ran as `general` subagents with
+  shell/probe access; production reviewer agents are shell-denied, so part of the edge is tooling.
+- **Planner on Qwen3.8** (same packet, 3m19s): got the chosen-weight trap right unaided (Qwen4's
+  planner needed gate correction in both full runs), explicit `json.dumps` quoting, description from
+  the README prose line; its named-test list is shorter than Qwen4's. n=1 per cell, packets assembled
+  by different parents — directional only.
+
+## Confounds (read before quoting any number)
+
+- Effort presets differ (Qwen4 `low`, Qwen3.8 `medium`): implementer comparisons include a reasoning
+  budget difference, not only model speed (decode at equal effort was 1.4–2× in the December notes).
+- Plan splits differ per run (writer-first, refusals-first, single-task), and the parent assembling
+  the packet differs (strong parent session vs Qwen parent). Stage times are therefore indicative,
+  not a controlled A/B of one variable.
+- The scorer encodes the first run's gate choices (description source, refusing a missing chosen
+  weight, px scale steps). Divergences on exactly those are flagged as choices above, not silently
+  counted as defects.
+- Empty subagent returns recurred in every run (planner, spec, quality, retro; 1–5 per run) and each
+  cost a re-ask or a fresh dispatch. Both retros proposed auto-retry before escalation.
+- One slot, one model at a time: mixed-model runs pay gate load-switches (~30–47s) at every
+  parent↔reviewer dispatch. All-Qwen4 runs pay none.
+
+## Rerunning
+
+Clone asgard at `b70fa8c`, cherry-pick the `SHARD=dm` commit from asgard#68's branch, branch from
+there. Then either:
+
+- **Interactive (current harness):** `QWEN_ALIAS=qwen4-35b-a3b scripts/qwen-opencode.sh` (the env
+  var is unneeded once ouroboric#147 merges), then `/qwen-loop` with the goal pointing at
+  `packet.txt`. Approve the plan gate with the standing amendments used above: chosen singular
+  weight required (never a shipped-list entry), description = first prose line under the README
+  title (refuse none), every quoted scalar through `json.dumps`, finite-number validation,
+  missing carried groups as collected findings, `SHARD=tools` final check.
+- **Headless stage replay:** one `scripts/qwen-opencode.sh run --auto` per stage — planner dispatch,
+  plan review, one implementer dispatch per task, spec review, quality review, fix dispatches,
+  closure reviews — each printing its subagent report verbatim, packets from `packet.txt` and the
+  previous stage's files. This was the original run's shape.
+
+Variants: implementer swap = launch the parent session on the other alias (implementers inherit it;
+planner/reviewers/retro stay pinned). Planner/reviewer swaps in isolation = dispatch a `general`
+subagent on the target-model parent with the agent file's body as its system prompt (the registry
+agents pin Qwen4; `general` inherits the session model and its preset effort).
+
+Score any resulting tree with `acceptance.py` and `probe.py` from this folder. A run is comparable
+to the table above only if its packet, base and gate amendments match the ones recorded here.

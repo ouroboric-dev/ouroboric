@@ -92,6 +92,24 @@ named line and nothing written. Diff size round 1: ours 5 files +576/−3 includ
 guide sentence and the AGENTS.md map (the factory's round-1 guide miss was one of its blockers);
 theirs 3 files +328/−1.
 
+### Benchmarks on the same task
+
+The task was then re-run as a bench, with the retrospective's improvements live (the `/qwen-loop`
+command, packet-first reviewers, the generated-formats rule, `SHARD=dm`): all-Qwen4 finished in
+~72m at 26/26, one fix round — against this entry's ~147m, though plan splits and parents differed.
+Isolated swaps on the same diff and packet: Qwen3.8 as reviewer matched Qwen4's major and added a
+mutation-proven test-coverage major Qwen4's spec reviewer missed (with the caveat that the bench
+reviewers could execute probes the production agents cannot); Qwen3.8 as planner got the chosen-weight
+trap right unaided where Qwen4's planner needed the gate. A full loop with Qwen3.8 as implementer
+took ~92m (implementer stage 43m vs 26.6m), scored 24/26 — one genuine divergence, sizes emitted as
+unit-less ratios instead of scale-step px — and drew zero majors at round 1, its packet having carried
+the gate lessons explicitly. Qwen4's preset is also the faster by architecture (MoE ~3B active vs
+dense 27B; both entries carry MTP, Qwen4's sets draft depth 2, and the effort presets are `low` vs
+`medium` — per-request effort is honoured without reloading, as the agents' variants rely on). The
+ideal setup for this task class is therefore all-Qwen4, with a second-model spec review worth its
+model-switch cost only on larger tasks. The frozen kit — packet, scorer, probes, every run's numbers
+and rerun recipes — is `scripts/testdata/b463/results.md`.
+
 The criterion was met: zero round-1 code blockers (gate: at most two), clean after two fix rounds.
 The founder merged the experiment (asgard#67) and closed #66 on 2026-12-14, accepting the three open
 choices above as recorded there. A retrospective the same day costed the loop's time — implementers
