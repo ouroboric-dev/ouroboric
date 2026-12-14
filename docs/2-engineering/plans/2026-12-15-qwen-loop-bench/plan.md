@@ -29,10 +29,15 @@ pattern. If backlog B-471's all-local graph is ever adopted, that gets its own c
   included), its plan-review extracted from the session log, and `manifest.json`. Acceptance:
   hashes in the manifest verify against the files; the plan is the one the merged asgard#67 was
   built from.
-- [ ] `baselines/diff-q4-orig/`, `diff-q4-rerun/`, `diff-38/`: `diff.patch` generated from each
+- [ ] `baselines/diff-orig/`, `diff-q4-rerun/`, `diff-38/`: `diff.patch` generated from each
   clone's git range plus a manifest (base/head commits, producer model and effort, source run,
   patch sha256). Acceptance: `acceptance.py` scores each diff's tree as recorded in `results.md`
-  (26/26, 26/26, 24/26) when run against a checkout at its head commit.
+  (26/26, 26/26, 24/26) when run against a checkout at its head commit. Provenance correction,
+  found while freezing: the original run's implementer and parent turns requested the launcher
+  default of the time (Qwen3.8-27B, preset `medium`); only the pinned planner/reviewers ran Qwen4.
+  Server-log spawns alternate the two ids per dispatch (12 each in the T001/T002 window). The
+  manifests record the actual producer per stage, and `results.md` + the journal carry the
+  correction — the merged #67 was implemented by Qwen3.8 under Qwen4 planning/review.
 - [ ] `results.md` gains a *Frozen baselines* section naming each artifact id and its provenance,
   including losses (the rerun's plan/review texts overwritten in `/tmp` before freezing existed).
 
