@@ -1,0 +1,20 @@
+Use the planner subagent to plan the work below, then print the planner's plan verbatim and stop. Do not implement anything yourself. Do not open any pull request or branch other than the current one (b463-design-md-qwen4). This repository is asgard; explore it read-only as the planner needs.
+
+GOAL (approved change proposal, backlog B-463): add a command `brand.sh design-md DIR` that writes the company's `docs/7-branding/DESIGN.md` in shape C, from the company's tokens.json:
+
+- Front matter that the consumer `brand-copy` reads: `name` (the README's title — the one place new-company.sh writes the company name; look at how scripts/brand/adopt.py or other tools read it), `description`, and four groups: `colors` (light and dark, all eleven keys), `typography` (the five roles, each with family and fallback, its scale step, weight and leading), `rounded`, `spacing` (the space scale).
+- Body sections: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Do's and Don'ts, with five empty `### Named Rules`, one under each design section (Colors, Typography, Layout, Elevation & Depth, Shapes). Prose is the brand's to write later; the document is an honest skeleton. Elevation & Depth holds the two token levels, card and overlay. No Components section, no motion.
+- No `## Brand` wrapper in the written document: brand-copy demotes the sections under `## Brand: <name>` itself, one heading level down, between HTML comment markers, and copies the four front-matter groups into the product's header between `# brand:start ... sha256 <hex>` and `# brand:end` markers. So the writer must emit exactly the shape brand-copy reads: front-matter groups at top level, sections from the first `## ` heading on, no wrapper.
+- Refusals, each with exit code 2 and every finding named (one line per finding, `path: what is wrong` style like the existing tools): tokens that are not the canonical shape (an old per-role scale, no `languages`, no `accepted`), values the brand has not chosen (the template's nulls), a README without a title, a folder that is not a company, and an existing DESIGN.md (written once, then edited by hand). A second argument is also refused.
+- It writes nothing else, edits no tokens, opens no connection, needs no browser or environment setup (like `adopt`, it must run on a plain python3 without the tools venv).
+
+Where things live (verify by reading):
+- scripts/brand.sh dispatches subcommands to scripts/brand/*.py; `adopt` shows the stdlib-only, no-venv pattern and `die` usage style.
+- scripts/brand/design.py already renders design documents from tokens (foundations_md, components_md, accepted_md helpers) — reuse its token-reading helpers and shapes where they fit.
+- The canonical tokens shape: look at templates/company fixtures and scripts/tests/brand.test.sh (tools shard) for palette/fonts fixtures and how refusals are asserted.
+- brand-copy's reader contract is in the ouroboric checkout at /home/brunogbv/brunogbv/ouroboric/ouroboric/scripts/brand_copy.py (header comment and BRAND_GROUPS); read it if needed.
+- Every brand.sh command must be named in docs/3-using/kickstart-guide.md or scripts/tests/guide.test.sh fails; include naming the new command there if the guide's structure needs it (a mention in the right step, not a procedure change).
+
+Checks this repo uses: `SHARD=tools bash scripts/tests/brand.test.sh` for the tools shard, `bash scripts/tests/guide.test.sh`, shellcheck on shell files, pre-commit if configured. Acceptance end-to-end: the written document used as brand-copy --source for a product DESIGN.md, whose copy then passes brand-copy --check, and fails the check after the brand document changes.
+
+Size: one M task (100-400 changed lines) is expected; split only if a slice stands alone better. One leaf (this repo).
