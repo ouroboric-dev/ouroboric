@@ -3,7 +3,7 @@ date: 2026-12-14
 tags: [harness, models, review, measurement, local]
 status: resolved
 post-candidate: yes
-evidence: ["https://github.com/ouroboric-dev/asgard/pull/67", "https://github.com/ouroboric-dev/asgard/pull/66", "https://github.com/ouroboric-dev/yggdrasil/pull/296", "https://github.com/ouroboric-dev/yggdrasil/pull/295"]
+evidence: ["https://github.com/ouroboric-dev/asgard/pull/67", "https://github.com/ouroboric-dev/asgard/pull/66", "https://github.com/ouroboric-dev/asgard/pull/68", "https://github.com/ouroboric-dev/yggdrasil/pull/296", "https://github.com/ouroboric-dev/yggdrasil/pull/295"]
 ---
 ## Challenge
 
@@ -93,8 +93,12 @@ guide sentence and the AGENTS.md map (the factory's round-1 guide miss was one o
 theirs 3 files +328/−1.
 
 The criterion was met: zero round-1 code blockers (gate: at most two), clean after two fix rounds.
-The parallel pull request is asgard#67, marked as an experiment; which of #66 or #67 merges is the
-founder's decision, with the three open choices above as the real differences to judge.
+The founder merged the experiment (asgard#67) and closed #66 on 2026-12-14, accepting the three open
+choices above as recorded there. A retrospective the same day costed the loop's time — implementers
+62m, reviews 37m, fixes 38m, plan stages 13m — and found the test feedback loop, not the server, to
+be the tax: every red/green cycle ran the whole tools shard. asgard#68 adds `SHARD=dm` (the design-md
+block alone: 146 checks in 8.5s against the full shard's 91s; the full `SHARD=tools` run is unchanged,
+312 ok with an identical check list).
 
 ## Lessons
 
@@ -116,3 +120,8 @@ founder's decision, with the three open choices above as the real differences to
   Claude Code untouched, and needs no per-repo `.opencode/`. The factory equivalent (B-471) should
   adopt only the settings this run proved — sequential reviewers, diff-sized packets, per-agent
   effort — when the interactive loop stops changing.
+- A bug class caught independently in two implementations is a rule, not luck: hand-quoted YAML
+  scalars and unvalidated numbers were found by both reviewers. The global quality reviewer now
+  carries that rule explicitly (escape with `json.dumps`; validate finite numbers before formatting),
+  and the reviewers read packet-first in slices instead of re-reading whole files — both added after
+  the retrospective, verified in the agent list, no repository change.
