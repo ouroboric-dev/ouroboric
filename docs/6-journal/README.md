@@ -50,6 +50,7 @@ change to the factory carries the tag `factory-change`; once it is resolved, its
 | 2026-10-19 | [a definition of done for realms](2026-10-19-a-definition-of-done-for-realms.md) | realms, readiness, ci, process | resolved | yes |
 | 2026-10-19 | [one graph for every run](2026-10-19-one-graph-for-every-run.md) | graph, realms, architecture, voluspa | resolved | yes |
 | 2026-10-20 | [choosing the reviewer model](2026-10-20-choosing-the-reviewer-model.md) | models, review, routing, measurement, cost, sandbox | open | yes |
+| 2026-12-14 | [the local Qwen4 loop](2026-12-14-local-qwen4-loop.md) | harness, models, review, measurement, local | resolved | yes |
 
 ## When to write an entry
 
