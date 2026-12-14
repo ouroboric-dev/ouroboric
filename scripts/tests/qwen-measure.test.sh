@@ -54,11 +54,11 @@ check "speed: one line per run with the server's timings, then the medians" \
 check "speed: sends the prompt file and the token cap" \
   eval 'grep -q "\"max_tokens\": 64" "$T/requests.log" && grep -q "one two three four" "$T/requests.log"'
 
-check "speed: asks for the default model, qwen3.8-27b" eval 'grep -q "\"model\": \"qwen3.8-27b\"" "$T/requests.log"'
+check "speed: asks for the default model, qwen4-35b-a3b" eval 'grep -q "\"model\": \"qwen4-35b-a3b\"" "$T/requests.log"'
 : > "$T/requests.log"
 QWEN_ALIAS=other-model run python3 -I "$M" speed --runs 1 "$T/prompt.txt"
 check "speed: QWEN_ALIAS names the model the router loads" \
-  eval '[ $rc = 0 ] && grep -q "\"model\": \"other-model\"" "$T/requests.log" && ! grep -q "qwen3.8-27b" "$T/requests.log"'
+  eval '[ $rc = 0 ] && grep -q "\"model\": \"other-model\"" "$T/requests.log" && ! grep -q "qwen4-35b-a3b" "$T/requests.log"'
 : > "$T/requests.log"
 QWEN_ALIAS=other-model run python3 -I "$M" prompt --tokens 50 --out "$T/alias.txt" "$T/prompt.txt"
 check "prompt: the token count asks for the same model" \
