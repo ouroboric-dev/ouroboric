@@ -5,7 +5,7 @@
 # The caller's values win over these defaults:
 #   QWEN_HOME       logs and run state of the older measurement scripts ($HOME/.local/share/qwen-local)
 #   QWEN_CTX        the context size in tokens (102400); keep it equal to `context` in the model list
-#   QWEN_ALIAS      the model's name in the list (qwen3.8-27b); the name OpenCode and Claude Code ask for
+#   QWEN_ALIAS      the model's name in the list (qwen4-35b-a3b); the name OpenCode and Claude Code ask for
 #   QWEN_MODELS_SH  the script that reports the server (ygg-models.sh next to this file)
 #   QWEN_MODELS     the model list, passed as --models (ygg-models.sh's default list when unset)
 #   QWEN_FOLDER     the factory folder (factory.yaml), passed as --folder (ygg-models.sh's default, ~/ygg-it, when unset)
@@ -13,7 +13,7 @@
 
 QWEN_HOME="${QWEN_HOME:-$HOME/.local/share/qwen-local}"
 QWEN_CTX="${QWEN_CTX:-102400}"
-QWEN_ALIAS="${QWEN_ALIAS:-qwen3.8-27b}"
+QWEN_ALIAS="${QWEN_ALIAS:-qwen4-35b-a3b}"
 QWEN_MODELS_SH="${QWEN_MODELS_SH:-$(dirname "${BASH_SOURCE[0]}")/ygg-models.sh}"
 
 # qwen_status: run `ygg-models.sh status` (with --models "$QWEN_MODELS" and --folder "$QWEN_FOLDER" when set), print its line, pass its exit code on.
