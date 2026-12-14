@@ -58,9 +58,9 @@ check "QWEN_FOLDER is passed to ygg-models.sh as --folder" eval 'grep -q -F -- "
 touch "$T/healthy"; export QWEN_CTX=65536
 ANTHROPIC_API_KEY=a CLAUDE_CODE_OAUTH_TOKEN=b OPENROUTER_API_KEY=c run bash "$O" run "hi there"
 check "the config points at the running server's port and QWEN_CTX, and only at the local provider" \
-  eval '[ $rc = 0 ] && conf "c[\"provider\"][\"qwen-local\"][\"options\"][\"baseURL\"] == \"http://127.0.0.1:9000/v1\"" && conf "c[\"provider\"][\"qwen-local\"][\"models\"][\"qwen3.8-27b\"][\"limit\"][\"context\"] == 65536" && conf "c[\"enabled_providers\"] == [\"qwen-local\"]"'
+  eval '[ $rc = 0 ] && conf "c[\"provider\"][\"qwen-local\"][\"options\"][\"baseURL\"] == \"http://127.0.0.1:9000/v1\"" && conf "c[\"provider\"][\"qwen-local\"][\"models\"][\"qwen4-35b-a3b\"][\"limit\"][\"context\"] == 65536" && conf "c[\"enabled_providers\"] == [\"qwen-local\"]"'
 check "the model and the small model are both the local one; sharing and updates are off" \
-  eval 'conf "c[\"model\"] == c[\"small_model\"] == \"qwen-local/qwen3.8-27b\"" && conf "c[\"share\"] == \"disabled\" and c[\"autoupdate\"] is False"'
+  eval 'conf "c[\"model\"] == c[\"small_model\"] == \"qwen-local/qwen4-35b-a3b\"" && conf "c[\"share\"] == \"disabled\" and c[\"autoupdate\"] is False"'
 check "run gets --standalone, so a background service with an older config is never used" \
   eval '[ "$(cat "$T/args")" = "$(printf "run\n--standalone\nhi there")" ]'
 check "OpenCode does not read ~/.claude (the work account) or outside skills, and does not update, share or fetch models" \
