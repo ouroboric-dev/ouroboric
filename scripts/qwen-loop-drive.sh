@@ -176,6 +176,10 @@ else
   IN_FILES="$out/packet.txt" OUT_FILES="$out/packet.txt" \
     manifest_add "0-packet" "driver" "-" "-" "$(( $(now) - stage0_start ))" "attempts=1" "packet copied; base $base_sha"
 fi
+origin_url="$(git remote get-url origin 2>/dev/null || true)"
+repo_slug="$(printf '%s' "$origin_url" | sed -nE 's#.*github\.com[:/]([^/]+/[^/]+?)(\.git)?$#\1#p')"
+[ -n "$repo_slug" ] || repo_slug="unknown-local"
+ENV_FACTS="Environment facts: pre-commit's check-standards hook fails on local-path origins ('cannot tell which repo . is') — environmental, not your change; verify with: pre-commit run --files <changed-files> --repo $repo_slug (when the hook fails that way) and say so in your report."
 [ -n "$fast_check" ] || { echo "--fast-check is required (the targeted shard command, e.g. 'SHARD=dm bash scripts/tests/brand.test.sh')" >&2; exit 2; }
 
 # ---------- Stages 1-2: plan + plan review (full mode) ----------
@@ -221,7 +225,7 @@ for i in m.get("inputs", []):
 PY
 )"
   [ -n "$plan_ref" ] && [ -f "$plan_ref" ] || { echo "diff manifest references no readable plan.md in inputs" >&2; exit 2; }
-  grep -E '^- \[ \]' "$plan_ref" > "$criteria_file" || true
+  grep -E '^[[:space:]]*- \[ \]' "$plan_ref" > "$criteria_file" || true
 else
   # split the plan into preamble (gate block) + per-task sections
   python3 - "$out/plan.md" "$out" <<'PY'
@@ -241,7 +245,7 @@ PY
   task_count=0
   for f in "$out"/task-*.md; do [ -e "$f" ] && task_count=$((task_count+1)); done
   [ "$task_count" -ge 1 ] || { echo "no task sections (## ...T<n>) found in plan" >&2; exit 4; }
-  grep -hE '^- \[ \]' "$out"/task-*.md > "$criteria_file" || true
+  grep -hE '^[[:space:]]*- \[ \]' "$out"/task-*.md > "$criteria_file" || true
   for task in "$out"/task-*.md; do
     tname="$(basename "$task" .md)"
     cat > "$out/$tname-prompt.txt" <<EOF
@@ -251,6 +255,7 @@ Implement exactly one task of a frozen plan in this repo. First read the gate/pr
 - Targeted shard for the TDD cycle: $fast_check — captured to a file under $out, grep FAIL with context from the capture; never re-run blind.
 - At task end run the full tools shard once (the repo's full test command for the touched area) plus guide checks if the task names them, captured the same way. All must pass.
 - Commit only the files the task names, with a clear message. Do not open a pull request. Do not push.
+$ENV_FACTS
 Report back: commit sha, commands run with capture results, deviations.
 EOF
     head_before="$(git rev-parse HEAD)"
@@ -267,7 +272,7 @@ if [ "$mode" != "diff" ]; then
   git diff "$base_sha..HEAD" > "$out/diff.patch"
 fi
 {
-  echo "HEAD $head_sha"
+  echo "HEAD $(git rev-parse HEAD)"
   echo "--- fast check: $fast_check"
   run_check "precheck-fast" "$fast_check" && echo "fast-check exit=0" || echo "fast-check exit=$?"
   if [ -n "$guide_check" ]; then
@@ -312,6 +317,7 @@ while [ "$round" -lt "$max_fix" ] && [ -n "$open_blockmajor" ]; do
   cat > "$out/fix-round$round-prompt.txt" <<EOF
 STAGE:fix-round-$round
 Fix the open review findings below in this repo, test-first per finding (add or adjust the named test, run the targeted shard captured to a file under $out, see it fail, then fix, then re-run; full suite once at the end, captured likewise). Commit only the files you change. Do not open a pull request.
+$ENV_FACTS
 
 Targeted shard: $fast_check
 
@@ -383,6 +389,8 @@ if missing:
 PY
   if [ "$gate_ok" -ne 1 ]; then echo "Stage 6 refused: closure entries missing (see manifest). Re-run with --no-closure-gate to record a deviation instead." >&2; exit 3; fi
 fi
+
+write_summary() {
 {
   echo "# Qwen-loop drive report"
   echo
@@ -411,6 +419,9 @@ PY
   echo
   if [ -n "$open_blockmajor" ]; then printf '%s\n' "$open_blockmajor"; else echo "none"; fi
 } > "$out/summary.md"
+}
+
+write_summary
 
 # ---------- Stage 7: retro ----------
 {
@@ -433,5 +444,6 @@ else
   IN_FILES="$out/retro-input.md" OUT_FILES="" \
     manifest_add "7-retro" "retro" "$retro_model" "agent-variant" 0 "attempts=$ATTEMPTS" "FAILED after retries; run complete without retro"
 fi
+write_summary
 echo "run dir: $out"
 echo "summary: $out/summary.md"
