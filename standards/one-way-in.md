@@ -1,7 +1,7 @@
 ---
 title: One way in
 status: accepted
-date: 2026-12-13
+date: 2026-12-15
 related: [README.md, ../docs/1-company/charter.md, ../docs/1-company/design/2026-12-12-one-way-in-design.md]
 style: spec
 ---
@@ -139,3 +139,43 @@ An editor that opens the repo SHOULD get the same services. The file `.devcontai
 root `compose.yaml` and a work service.
 
 Check (not built yet): the standards script reports a missing dev container as a warning.
+
+## OU-WI-10 (MUST) Every test block can be run alone, through the same entry point
+
+Tightens: none
+
+A test block is a named, independent group of checks: a test file, a section of a shell suite, one Go test,
+one Vitest file, one Playwright spec. While a change is built, its author — a person, an agent in the local
+loop, or an agent in a factory session before it submits its attempt — runs the block the change touches,
+again and again: test first, see it fail, write the code, see it pass. That cycle MUST NOT pay for the whole
+suite. Asgard learnt this building `design-md`: every red/green cycle ran the whole tools shard (312 checks,
+about 90 seconds, and its output in the agent's context); `SHARD=dm` runs the design-md block alone (146
+checks in about 9 seconds), and the full run is unchanged
+([asgard#68](https://github.com/ouroboric-dev/asgard/pull/68);
+[journal, 2026-12-14](../docs/6-journal/2026-12-14-local-qwen4-loop.md)).
+
+- Every block MUST be runnable alone, through the entry point OU-WI-01 already documents (`make test`,
+  `go test`, `npm test`, `bash scripts/tests/<name>.test.sh`), with the runner's own filter where it has one:
+  `go test -run '^TestName$' ./pkg/` (a slash names a subtest: `-run '^TestName$/Sub$'`), `vitest run <file> -t
+  <name>`, `playwright test <file> -g <name>`, `pytest -k <name>`. A block with no filter of its own — a section
+  of a shell suite — MUST be selectable by a name the suite itself defines (asgard's `SHARD=<section>`); the
+  names MUST be written where that suite is documented, and the suite header MUST say how to run one block.
+- The shared scaffold, fixtures and helpers a block needs MUST run for that block alone; unrelated setup MUST
+  be skipped (`SHARD=dm` keeps the scaffold and the setup checks and skips the logo mass before the design-md
+  block). Shared fixtures sit above the sections they serve, never inside one. Where a suite re-executes itself
+  under a clean environment, as ouroboric's hermetic tests do (`scripts/tests/hermetic.sh`), the selection
+  variable MUST pass through that re-execution, or the selection silently runs everything.
+- A selection that matches nothing MUST fail, naming what was asked for. A run that ran no checks MUST never
+  look like a pass.
+- With no selection, the suite MUST run every check, exactly as before. CI and the factory ladder always judge
+  the whole suite: a filtered run is the author's cycle, never the verdict, and `make check` keeps OU-WI-06's
+  same-verdict rule. CI MAY split the whole suite into parallel shards only when their union is the whole
+  suite and a gate job named `test` passes only when every shard did, as odin, midgard-react and asgard
+  already do.
+- A new block joins the repo's scheme in the commit that adds it. Package granularity alone is not enough when
+  one package is slow: gleipnir's `sandbox` package takes about 240 seconds measured, one of its tests under a
+  second; ouroboric's `ygg-proof-run.test.sh` takes about 113 seconds measured for 445 checks.
+
+Check (not built yet): `scripts/check-repos.sh --check blocks` will report, per repo, each suite with no
+documented way to run one block alone and each shell section no selection can reach. Reporting only, until
+every repo passes, as with `--check make`, `--check compose` and `--check ci`.
