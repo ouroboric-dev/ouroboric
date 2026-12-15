@@ -1,0 +1,74 @@
+{
+  "artifact": "diff-muse-p0",
+  "stage": "implement from frozen plan-p0 (+2 fix rounds), all-Muse loop",
+  "producer": {
+    "parent_implementer_reviewers_retro": {
+      "model": "opencode/muse-ember-1.1-free (via OpenCode, hosted/free tier)",
+      "effort": "model default (no variant)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "8f73bf3ba993bff3da103ec449c731b89ba4e6ce",
+  "commits": [
+    "a4f99b8",
+    "9ffc861",
+    "0fc5c7e",
+    "8f73bf3"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "3ab26618710f9a2f81df0d395a5cb9038dd4ad6318924b27afbfcd200293cb9e"
+    },
+    {
+      "path": "quality-closure1.md",
+      "sha256": "e19fa612c0023ac1780028dd762d92b2507600c2408b3ae1f49f5b296a1041dd"
+    },
+    {
+      "path": "quality-closure2.md",
+      "sha256": "8e0ddb40091b39beedfaef5139d3e6fc34e7a2c7d58063b3f4b125d44e076afa"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "8a357281f6962a45abb12be79895c457a3da3c61eb98d1ba2f5f8189410c1548"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "15ce57e6defb02b3ff7f8f4fef2ac4050d1d47c97b027f01c170ebf2562b1079"
+    },
+    {
+      "path": "spec-closure.md",
+      "sha256": "358998427a7166211879ee22d1926d0c13f5190d7b868f7e720a3ea46eec01e8"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "f6219ed8ef127557439ce7e398e462fc750af63047d39d4f5357cad472fa1cea"
+    }
+  ],
+  "duration_s": {
+    "T001": 259,
+    "T002": 296,
+    "spec_review": 168,
+    "quality_review": 214,
+    "fix_round_1": 310,
+    "spec_closure": 224,
+    "quality_closure_1": 173,
+    "fix_round_2": 362,
+    "quality_closure_2": 102,
+    "retro": 78,
+    "total_agent_wall": 2108
+  },
+  "source_run": "headless stage dispatches via opencode run --model opencode/muse-ember-1.1-free, orchestrated by the parent session, 2026-12-15; clone /tmp/opencode/asgard-muse branch impl-muse-p0",
+  "note": "Orchestration was headless-by-parent-session (not the interactive /qwen-loop command), so parent turns are Muse API calls, not a local parent. Acceptance 26/26 and both probes pass on the final tree; pre-fix tree also scored 26/26 with silent-garbage string-number probe."
+}
