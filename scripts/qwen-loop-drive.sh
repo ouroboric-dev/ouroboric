@@ -121,7 +121,7 @@ dispatch() { # stage agent model promptfile outfile [validate-regex] ; sets DUR,
     local rawf="$out/$stage.attempt$attempt.jsonl"
     local rc=0
     timeout "$TIMEOUT_S" "$OPENCODE_BIN" run --standalone --auto --format json --agent "$agent" --model "$model" "$(cat "$prompt_file")" >"$rawf" 2>"$out/$stage.attempt$attempt.stderr.txt" || rc=$?
-    DUR=$(( $(now) - start ))
+    DUR=$(( DUR + $(now) - start ))
     text="$(extract_text "$rawf")"
     valid="ok"
     if [ -z "$(printf '%s' "$text" | tr -d '[:space:]')" ]; then

@@ -42,6 +42,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Hardened replay (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from`; parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~60m active (gate wait 1962s excluded; parent full-suite runs 1441s included) | 26/26, **probe FAIL** (string radius silently written) | spec PASS (1 minor); quality 1 major (space typing + build-before-open) + 3 minor → parent-verified closure (no reviewer closure dispatch — protocol deviation) → radius type hole survived to final tree |
 | Hardened replay v3 (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
 | Clean run (Q4, v3) | CLEAN | Fresh plan from `packet.txt` via `/qwen-loop` (no replay); parent+implementers Qwen4 (preset `low`), planner/reviewers Qwen4 `#high` | ~129m manifest agent time (implement+fix dispatches 5831s; gate wait excluded) | 26/26, **probe FAIL** (string radius silently written) | plan review 0 blocker/4 major (caught pre-code); spec PASS (4 minor); quality 2 major + 2 minor/nit → 1 fix round, closure **parent-verified again** (3rd consecutive interactive Qwen4-parent run) → radius type hole survived |
+| Driver replay (Q4) | REPLAY | Frozen plan-p0 replayed via `qwen-loop-drive.sh` (primary-agent stages, script-frozen manifest, closure gate in code); implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` steps 20 | 2735s dispatched / 3249s wall | 26/26, probes pass | spec PASS (1 minor; attempt 1 fragment rejected by return validation, attempt 2 filed); quality 1 major + 1 minor filed first-try (41s) → 1 fix round → **reviewer closures PASS both axes** |
 
 ## Phase matrix (one table per phase)
 
@@ -299,6 +300,8 @@ durations, source run):
   reviews, report and retro frozen alongside (see the closure note in its manifest).
 - `diff-q4-clean/` — clean all-Qwen4 loop from a fresh plan vs `398d74d`, with both reviews,
   report and retro frozen alongside (see the closure/probe note in its manifest).
+- `diff-driver-p0/` — headless-driver replay from frozen `plan-p0` vs `398d74d`, with both
+  reviews, both closures, summary and retro frozen alongside.
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
@@ -366,6 +369,16 @@ remaining gap.
   parent-verified closure pattern is now 3-for-3 in interactive Qwen4-parent runs (v2 replay, v3
   replay, clean) against 0-for-2 in reviewer-closed runs (rerun, impl38p0) — mechanical
   enforcement (driver-side Stage-6 gate) is the remaining fix, not more wording.
+- **Driver replay (v3 driver, first successful run)**: 2735s dispatched / 3249s wall vs the v3
+  interactive replay's ~38m active — slower wall, driven by implementer dispatches (1370s vs 819s:
+  primary build sessions with template prompts explore more) and a 1022s fix dispatch, partly
+  offset by a 41s quality review. What the driver changed mechanically: durations script-measured
+  (no nulls, no negatives in its own accounting), one fragment return rejected by validation and
+  retried (spec attempt 2 filed PASS), retro recovered on attempt 3 after invalid+empty, and
+  **closure entries filed by reviewer dispatches for both axes** — the gate fired by construction,
+  not by parent discipline. Final tree probe-clean. The first driver attempt (steps 12, no
+  validation) had aborted at the quality dispatch: 3 attempts, 421s, zero text — steps exhaustion,
+  not emptiness per se.
 
 ## Rerunning
 
