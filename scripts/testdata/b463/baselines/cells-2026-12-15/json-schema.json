@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reviewer findings (reviewer-spec / reviewer-quality)",
+  "description": "One object per review dispatch: a verdict plus a findings array. Closure is expressed by re-emitting the same finding id in a later (closure) review with a changed status; id reuse across documents is the link, and this schema cannot enforce it - the dispatcher/coder must check it. line is the 1-based line in the head-tree file (the new side of the diff), never a diff.patch line number. findings may be empty (a clean review); an empty array is a valid return and is not an empty return. verdict is mechanical: pass if and only if no finding has status open or reopened, otherwise fix-needed (this schema cannot enforce that cross-field rule; the validator/coder checks it).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "findings"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fix-needed"
+      ],
+      "description": "pass only when findings is empty or every finding is closed; fix-needed when any finding is open or reopened."
+    },
+    "findings": {
+      "type": "array",
+      "description": "First review: every status is open, ids assigned spec-001, spec-002, ... or quality-001, quality-002, ... in the order raised. Closure review: carry each prior id forward with the same id (never recycle an id for a different defect, never renumber), status closed if the attempted fix is verified, reopened if the attempted fix is insufficient or the defect regressed, open if not attempted; new defects take the next unused number for that axis. On a closure re-emission keep file/line pointing at the current head-tree location and claim/fix describing the outstanding defect and the smallest remaining fix (for reopened) or the fix that was verified (for closed).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "file",
+          "line",
+          "claim",
+          "fix",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(spec|quality)-[0-9]{3}$",
+            "description": "Stable finding id, e.g. quality-001. The axis prefix stops spec and quality ids colliding when ledgers merge. Reused verbatim on closure."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocker",
+              "major",
+              "minor",
+              "nit"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repo-relative path in the head tree, e.g. scripts/brand/designmd.py."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based line in the head-tree file (new side of the diff). For a missing-test finding, the line of the code or test gap the fix attaches to."
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The defect, with its evidence in the diff/packet. One defect per finding."
+          },
+          "fix": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The smallest change that closes this finding."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "reopened"
+            ],
+            "description": "open on first emission and when unattempted at closure; closed when the fix is verified at closure; reopened when an attempted fix is insufficient or regressed. Closure = same id re-emitted with status closed."
+          }
+        }
+      }
+    }
+  }
+}

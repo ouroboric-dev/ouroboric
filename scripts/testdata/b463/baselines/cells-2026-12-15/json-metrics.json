@@ -1,0 +1,288 @@
+{
+  "cells": {
+    "spec-free": {
+      "dispatches": [
+        "d01-r1-spec-free",
+        "d08-r2-spec-free",
+        "d11-r3-spec-free"
+      ],
+      "n_findings_returned": 5,
+      "severity_counts_returned": {
+        "blocker": 0,
+        "major": 3,
+        "minor": 2,
+        "nit": 0
+      },
+      "severity_profile_distance_vs_recorded": {
+        "blocker": 0,
+        "major": 3,
+        "minor": -1,
+        "nit": -2
+      },
+      "matched": 2,
+      "unique_true": 1,
+      "false_positive": 2,
+      "already_fixed": 0,
+      "matched_plus_unique": 3,
+      "wall_median_s": 197.962,
+      "wall_range_s": [
+        160.621,
+        258.7
+      ],
+      "steps_median": 4,
+      "empty_first": 0
+    },
+    "spec-json": {
+      "dispatches": [
+        "d03-r1-spec-json",
+        "d06-r2-spec-json",
+        "d09-r3-spec-json"
+      ],
+      "n_findings_returned": 3,
+      "severity_counts_returned": {
+        "blocker": 0,
+        "major": 2,
+        "minor": 1,
+        "nit": 0
+      },
+      "severity_profile_distance_vs_recorded": {
+        "blocker": 0,
+        "major": 2,
+        "minor": -2,
+        "nit": -2
+      },
+      "matched": 1,
+      "unique_true": 1,
+      "false_positive": 1,
+      "already_fixed": 0,
+      "matched_plus_unique": 2,
+      "wall_median_s": 132.803,
+      "wall_range_s": [
+        92.963,
+        290.102
+      ],
+      "steps_median": 3,
+      "empty_first": 0
+    },
+    "quality-free": {
+      "dispatches": [
+        "d04-r1-quality-free",
+        "d05-r2-quality-free",
+        "d10-r3-quality-free"
+      ],
+      "n_findings_returned": 5,
+      "severity_counts_returned": {
+        "blocker": 1,
+        "major": 2,
+        "minor": 2,
+        "nit": 0
+      },
+      "severity_profile_distance_vs_recorded": {
+        "blocker": 1,
+        "major": 1,
+        "minor": 0,
+        "nit": 0
+      },
+      "matched": 1,
+      "unique_true": 4,
+      "false_positive": 0,
+      "already_fixed": 0,
+      "matched_plus_unique": 5,
+      "wall_median_s": 168.451,
+      "wall_range_s": [
+        145.338,
+        170.159
+      ],
+      "steps_median": 5,
+      "empty_first": 0
+    },
+    "quality-json": {
+      "dispatches": [
+        "d02-r1-quality-json",
+        "d07-r2-quality-json",
+        "d12-r3-quality-json"
+      ],
+      "n_findings_returned": 2,
+      "severity_counts_returned": {
+        "blocker": 2,
+        "major": 0,
+        "minor": 0,
+        "nit": 0
+      },
+      "severity_profile_distance_vs_recorded": {
+        "blocker": 2,
+        "major": -1,
+        "minor": -2,
+        "nit": 0
+      },
+      "matched": 0,
+      "unique_true": 2,
+      "false_positive": 0,
+      "already_fixed": 0,
+      "matched_plus_unique": 2,
+      "wall_median_s": 125.402,
+      "wall_range_s": [
+        67.48,
+        172.974
+      ],
+      "steps_median": 2,
+      "empty_first": 0
+    }
+  },
+  "pooled": {
+    "json": {
+      "matched_plus_unique": 4,
+      "matched": 1,
+      "unique_true": 3,
+      "false_positive": 1,
+      "empty_first": 0,
+      "wall_median_s": 129.1025,
+      "wall_range_s": [
+        67.48,
+        290.102
+      ],
+      "steps_median": 2.0,
+      "steps_range": [
+        2,
+        6
+      ]
+    },
+    "free": {
+      "matched_plus_unique": 8,
+      "matched": 3,
+      "unique_true": 5,
+      "false_positive": 2,
+      "empty_first": 0,
+      "wall_median_s": 169.305,
+      "wall_range_s": [
+        145.338,
+        258.7
+      ],
+      "steps_median": 4.5,
+      "steps_range": [
+        3,
+        7
+      ]
+    }
+  },
+  "catalogue_recovery": {
+    "S-major-1": {
+      "free": {
+        "axis": "spec",
+        "recovered_any": true,
+        "per_dispatch": {
+          "d01-r1-spec-free": true,
+          "d08-r2-spec-free": true,
+          "d11-r3-spec-free": false
+        },
+        "rate": "2/3"
+      },
+      "json": {
+        "axis": "spec",
+        "recovered_any": true,
+        "per_dispatch": {
+          "d03-r1-spec-json": false,
+          "d06-r2-spec-json": false,
+          "d09-r3-spec-json": true
+        },
+        "rate": "1/3"
+      }
+    },
+    "S-minor-1": {
+      "free": {
+        "axis": "spec",
+        "recovered_any": false,
+        "per_dispatch": {
+          "d01-r1-spec-free": false,
+          "d08-r2-spec-free": false,
+          "d11-r3-spec-free": false
+        },
+        "rate": "0/3"
+      },
+      "json": {
+        "axis": "spec",
+        "recovered_any": false,
+        "per_dispatch": {
+          "d03-r1-spec-json": false,
+          "d06-r2-spec-json": false,
+          "d09-r3-spec-json": false
+        },
+        "rate": "0/3"
+      }
+    },
+    "Q-major-2": {
+      "free": {
+        "axis": "quality",
+        "recovered_any": true,
+        "per_dispatch": {
+          "d04-r1-quality-free": true,
+          "d05-r2-quality-free": false,
+          "d10-r3-quality-free": false
+        },
+        "rate": "1/3"
+      },
+      "json": {
+        "axis": "quality",
+        "recovered_any": false,
+        "per_dispatch": {
+          "d02-r1-quality-json": false,
+          "d07-r2-quality-json": false,
+          "d12-r3-quality-json": false
+        },
+        "rate": "0/3"
+      }
+    }
+  },
+  "already_fixed_catalogue_items": {
+    "Q-major-1": "excluded (OverflowError guard present in frozen diff)"
+  },
+  "parse": {
+    "json_first_try_valid": "6/6",
+    "per_role": {
+      "spec": "3/3",
+      "quality": "3/3"
+    },
+    "json_usable_after_at_most_one_retry": "6/6",
+    "retries_used": 0,
+    "free_usable_first": "6/6 (coder-extractable severity/file:line/claim/fix + verdict in every free return)",
+    "validator_error_classes": []
+  },
+  "sensitivity_operator_as_false_positive": {
+    "json_matched_plus_unique": 1,
+    "free_matched_plus_unique": 6,
+    "note": "verdict unchanged: pooled and named-major guard fail under either coding"
+  },
+  "decision_conditions": {
+    "1_parse": {
+      "pass": true,
+      "detail": "first-try 6/6 pooled, per-role {'spec': (3, 3), 'quality': (3, 3)}, usable after <=1 retry 6/6, retries used 0"
+    },
+    "2_substance": {
+      "pass": false,
+      "pooled_json_ge_free": false,
+      "pooled_json": 4,
+      "pooled_free": 8,
+      "named_major_lost_by_json": [
+        "Q-major-2"
+      ]
+    },
+    "3_empties": {
+      "pass": true,
+      "json_empty_first": 0,
+      "free_empty_first": 0,
+      "valid_empty_findings_returns": [
+        "d02-r1-quality-json",
+        "d06-r2-spec-json"
+      ]
+    },
+    "4_cost": {
+      "pass": true,
+      "json_wall_median_s": 129.1025,
+      "free_wall_median_s": 169.305,
+      "ratio": 0.7625439295945187,
+      "json_steps_median": 2.0,
+      "free_steps_median": 4.5
+    }
+  },
+  "adopt_json": false
+}

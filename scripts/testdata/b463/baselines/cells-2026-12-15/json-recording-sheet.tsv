@@ -1,0 +1,13 @@
+dispatch_id	round	role	arm	attempt	model+effort	first_return_wall_s	total_wall_s_incl_retries	load_switch_s	steps_first	steps_retry	tokens_first_input	tokens_first_output	tokens_cache_read	empty_first	first_try_valid_or_usable	retries_used	usable_final	verdict_raw	severity_counts	extracted_findings	session_id
+d01-r1-spec-free	r1	spec	free	1	qwen-local/qwen4-35b-a3b#high	197.962	197.962	0	4	0	31100	26982	77347	n	y	0	y	fix-needed	0/2/0/0	B03:matched,B11:unique-true	ses_d88ceade0ffejoNEwj5d6gIMiM
+d02-r1-quality-json	r1	quality	json	1	qwen-local/qwen4-35b-a3b#high	172.974	172.974	0	2	0	25986	21717	15094	n	y	0	y	pass	0/0/0/0	none	ses_d88cb8ea4ffewrNT9Jl9XJOygv
+d03-r1-spec-json	r1	spec	json	1	qwen-local/qwen4-35b-a3b#high	290.102	290.102	0	3	0	30706	31017	45810	n	y	0	y	fix-needed	0/1/1/0	B01:unique-true,B15:false-positive	ses_d88bc065bffeYgU55rYN00G3Lm
+d04-r1-quality-free	r1	quality	free	1	qwen-local/qwen4-35b-a3b#high	168.451	168.451	0	3	0	38010	21854	41093	n	y	0	y	fix-needed	0/1/0/0	B06:matched	ses_d88b7839cffeC0si6mGQtgWuPZ
+d05-r2-quality-free	r2	quality	free	1	qwen-local/qwen4-35b-a3b#high	170.159	170.159	0	7	0	29521	23285	194408	n	y	0	y	fix-needed	1/0/0/0	B02:unique-true	ses_d88a63a21fferRhu9JH74Lq85A
+d06-r2-spec-json	r2	spec	json	1	qwen-local/qwen4-35b-a3b#high	92.963	92.963	0	6	0	28152	11362	110227	n	y	0	y	pass	0/0/0/0	none	ses_d88a38dafffejyaZF6IHu4uKdd
+d07-r2-quality-json	r2	quality	json	1	qwen-local/qwen4-35b-a3b#high	67.48	67.48	0	2	0	25986	9013	15072	n	y	0	y	fix-needed	1/0/0/0	B04:unique-true	ses_d88a21080ffeivy5QwhhKGN1Gs
+d08-r2-spec-free	r2	spec	free	1	qwen-local/qwen4-35b-a3b#high	258.7	258.7	0	7	0	18231	36539	198584	n	y	0	y	fix-needed	0/1/1/0	B12:false-positive,B13:matched	ses_d88a0f78dffeEOnq2TjJCEuZOv
+d09-r3-spec-json	r3	spec	json	1	qwen-local/qwen4-35b-a3b#high	132.803	132.803	0	2	0	25833	17095	14915	n	y	0	y	fix-needed	0/1/0/0	B05:matched	ses_d889cf35affe5ghbORafT5h1lL
+d10-r3-quality-free	r3	quality	free	1	qwen-local/qwen4-35b-a3b#high	145.338	145.338	0	5	0	14753	19839	125554	n	y	0	y	fix-needed	0/1/2/0	B08:unique-true,B09:unique-true,B14:unique-true	ses_d889addc3ffeCu6yGV6R5oCe9l
+d11-r3-spec-free	r3	spec	free	1	qwen-local/qwen4-35b-a3b#high	160.621	160.621	0	3	0	30552	20189	44161	n	y	0	y	fix-needed	0/0/1/0	B07:false-positive	ses_d88988ec2ffewO2g23M2yI6hhP
+d12-r3-quality-json	r3	quality	json	1	qwen-local/qwen4-35b-a3b#high	125.402	125.402	0	2	0	26027	17271	15121	n	y	0	y	fix-needed	1/0/0/0	B10:unique-true	ses_d88960d87ffeXHz3u1vqrSwpvX
