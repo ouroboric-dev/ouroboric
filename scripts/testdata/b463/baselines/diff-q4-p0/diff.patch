@@ -1,0 +1,588 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 57b9153..cbbe17a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,7 +37,7 @@ This repo obeys these standards, merged from the top down. A lower one may add o
+   `scripts/tests/company-checks.test.sh`, and its brand checks (`.ouroboric/checks/brand.py`) by
+   `scripts/tests/brand-checks.test.sh`. CI (`.github/workflows/ci.yml`, the check `test`) runs every
+   `scripts/tests/*.test.sh` on each pull request.
+-- The brand tools of step 6: `scripts/brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]|saved] | palette-page DIR | type-page DIR CANDIDATES.json | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE | logo DIR | board [--check] DIR` (`scripts/brand/`: the
++- The brand tools of step 6: `scripts/brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]|saved] | palette-page DIR | type-page DIR CANDIDATES.json | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE | logo DIR | board [--check] DIR | design-md DIR` (`scripts/brand/`: the
+   pinned Python packages and resvg binaries, `logo.py`, `logoprep.py`, `proposals.py`, `choicepage.py`, `palettepage.py`, `typepage.py`, `foundationspage.py`, `playground.py`, `reference.py`, `recipes.py` (the component recipes and layout classes), `adopt.py` (adopt), `components.json` (the component variants), `foundations.json` (the default foundation candidates), `faces-source.json` and `faces.json` (the curated faces, by direction, and their pins), `pin_faces.py`, `icon-sets-source.json` and `icon-sets.json` (the curated icon sets, by style group, each pinned by its release archive), `pin_icon_sets.py`, `icons.py` (the icon sets' archives and their icons), `iconspage.py` (the icons pages), `iconfetch.py` (icons-fetch and icons-add), `serve.py`, `pagecheck.py`, `board.py`, `design.py`, `fonts.py`, `palette.py`), tested by `scripts/tests/brand.test.sh` with
+   fixtures drawn by `scripts/tests/brand_fixtures.py`. Spec: yggdrasil
+   `docs/2-engineering/specs/2026-10-26-brand-tools.md`.
+diff --git a/docs/3-using/kickstart-guide.md b/docs/3-using/kickstart-guide.md
+index 87ee80e..4b7de0d 100644
+--- a/docs/3-using/kickstart-guide.md
++++ b/docs/3-using/kickstart-guide.md
+@@ -254,6 +254,8 @@ signature) are generated only from the saved settings.
+ **Run** `brand.sh board DIR`, then `brand.sh reference DIR`, which writes the design system as products will build it: a
+ stylesheet of the components and the layout classes, the final playground as one page without saving, and screenshots in
+ light and dark at three widths.
++`brand.sh design-md DIR` writes `docs/7-branding/DESIGN.md` once — the skeleton the products copy with `brand-copy` —
++and after that it is edited by hand.
+ Then the company's checks (`brand.py check` runs the contrast, font, foundation, type, component and icon checks, the accepted
+ exceptions, and whether the generated files, the board and the reference are fresh).
+ 
+diff --git a/scripts/brand.sh b/scripts/brand.sh
+index afe7c5f..9009fc8 100755
+--- a/scripts/brand.sh
++++ b/scripts/brand.sh
+@@ -177,5 +177,11 @@ case "$cmd" in
+     [ -n "$PY" ] || PY=python3
+     command -v "$PY" >/dev/null || die "adopt needs Python; install python3, python3.12 or python3.13"
+     exec "$PY" -I -B "$LIB/adopt.py" "$1" ;;
+-  *) die "usage: brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | palette-page DIR | type-page DIR CANDIDATES.json [--stage S] | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE.html | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]] | logo DIR | board [--check] DIR" ;;
++  design-md)
++    [ $# -eq 1 ] || die "usage: brand.sh design-md DIR"
++    # designmd.py is stdlib-only: it runs on any python3, so a host outside the tools' 3.12/3.13 range is not refused.
++    [ -n "$PY" ] || PY=python3
++    command -v "$PY" >/dev/null || die "design-md needs Python; install python3, python3.12 or python3.13"
++    exec "$PY" -I -B "$LIB/designmd.py" "$@" ;;
++  *) die "usage: brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | palette-page DIR | type-page DIR CANDIDATES.json [--stage S] | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE.html | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]] | logo DIR | board [--check] DIR | design-md DIR" ;;
+ esac
+diff --git a/scripts/brand/designmd.py b/scripts/brand/designmd.py
+new file mode 100644
+index 0000000..8fb889b
+--- /dev/null
++++ b/scripts/brand/designmd.py
+@@ -0,0 +1,227 @@
++#!/usr/bin/env python3
++"""designmd.py -- DIR: write the company's docs/7-branding/DESIGN.md once, in the shape the products copy with
++brand-copy, and refuse loudly instead of writing a dishonest or half-valid document. Stdlib-only: it runs on any
++python3, so a host outside the tools' 3.12/3.13 range is not refused."""
++import json
++import os
++import sys
++
++TOKENS = os.path.join("docs", "7-branding", "identity", "tokens.json")
++DESIGN = os.path.join("docs", "7-branding", "DESIGN.md")
++README = "README.md"
++COLOURS = ("bg", "surface", "border", "text", "muted", "accent", "accent-text", "on-accent", "ok", "warn", "crit")
++ROLES = ("wordmark", "display", "heading", "body", "ui")
++# The flat type.scale step each role is set at, and the line height it takes (design.py's SCALE_FOR, copied).
++SCALE_FOR = {"wordmark": ("display", "display"), "display": ("display", "display"), "heading": ("h2", "heading"),
++             "body": ("body", "body"), "ui": ("small", "body")}
++RADII = ("sm", "md", "lg", "button")
++ELEVATION = ("card", "overlay")
++SIZES = ("small", "body", "h2", "display")
++LINE_HEIGHTS = ("body", "heading", "display")
++
++
++def refuse(findings):
++    # Every finding on its own line, path: what is wrong, paths relative to DIR; nothing is written on a refusal.
++    for line in findings:
++        print(line, file=sys.stderr)
++    return 2
++
++
++def quoted(text):
++    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
++
++
++def read_tokens(company, findings):
++    tokens_path = os.path.join(company, TOKENS)
++    if not os.path.isfile(tokens_path):
++        findings.append(f"{TOKENS}: missing; design-md reads a company's tokens")
++        return None
++    with open(tokens_path, encoding="utf-8") as fh:
++        try:
++            tokens = json.load(fh)
++        except ValueError:
++            findings.append(f"{TOKENS}: not valid JSON")
++            return None
++    if not isinstance(tokens, dict):
++        findings.append(f"{TOKENS}: not a JSON object")
++        return None
++    return tokens
++
++
++def validate(tokens, findings):
++    # The brand's choices, recorded or not.
++    for key in ("languages", "accepted"):
++        if key not in tokens:
++            findings.append(f"{TOKENS}: {key} is missing")
++    # The palette: all eleven values in each mode, none of them null.
++    for mode in ("light", "dark"):
++        values = tokens.get(mode)
++        if not isinstance(values, dict):
++            values = {}
++        for key in COLOURS:
++            if key not in values:
++                findings.append(f"{TOKENS}: {mode}.{key} is missing")
++            elif values[key] is None:
++                findings.append(f"{TOKENS}: {mode}.{key} is null")
++    # The type: every role carries a family, a fallback and its chosen weight -- the singular `weight` field the
++    # playground writes beside the shipped list, never an entry picked from that list (weights[0] is the smallest
++    # needed weight, not the chosen one).
++    kind = tokens.get("type")
++    fonts = kind.get("fonts") if isinstance(kind, dict) else None
++    if not isinstance(fonts, dict):
++        fonts = {}
++    for role in ROLES:
++        face = fonts.get(role)
++        if not isinstance(face, dict):
++            face = {}
++        for key in ("family", "fallback", "weight"):
++            if key not in face:
++                findings.append(f"{TOKENS}: type.fonts.{role}.{key} is missing")
++            elif face[key] is None:
++                findings.append(f"{TOKENS}: type.fonts.{role}.{key} is null")
++    # The scale: the flat steps, not the per-role shape a design's own tokens carry.
++    scale = kind.get("scale") if isinstance(kind, dict) else None
++    if not isinstance(scale, dict):
++        findings.append(f"{TOKENS}: type.scale is missing")
++    elif any(isinstance(step, dict) and "size" in step for step in scale.values()):
++        findings.append(f"{TOKENS}: type.scale is the per-role shape, not the flat steps")
++    else:
++        for group, keys in (("sizes", SIZES), ("lineHeight", LINE_HEIGHTS)):
++            steps = scale.get(group)
++            if not isinstance(steps, dict):
++                findings.append(f"{TOKENS}: type.scale.{group} is missing")
++                continue
++            for key in keys:
++                if key not in steps:
++                    findings.append(f"{TOKENS}: type.scale.{group}.{key} is missing")
++                elif steps[key] is None:
++                    findings.append(f"{TOKENS}: type.scale.{group}.{key} is null")
++    # Layout and depth: the spacing steps, the four radii and the two shadows.
++    if "space" not in tokens:
++        findings.append(f"{TOKENS}: space is missing")
++    elif tokens["space"] is None:
++        findings.append(f"{TOKENS}: space is null")
++    elif not isinstance(tokens["space"], list):
++        findings.append(f"{TOKENS}: space is not a list")
++    radii = tokens.get("radius")
++    if not isinstance(radii, dict):
++        radii = {}
++    for key in RADII:
++        if key not in radii:
++            findings.append(f"{TOKENS}: radius.{key} is missing")
++        elif radii[key] is None:
++            findings.append(f"{TOKENS}: radius.{key} is null")
++    levels = tokens.get("elevation")
++    if not isinstance(levels, dict):
++        levels = {}
++    for key in ELEVATION:
++        if key not in levels:
++            findings.append(f"{TOKENS}: elevation.{key} is missing")
++        elif levels[key] is None:
++            findings.append(f"{TOKENS}: elevation.{key} is null")
++
++
++def read_readme(company, findings):
++    # The name is the README's title, its quotes stripped; the description is the first non-empty prose line under
++    # it. A title with no prose line under it is refused, not papered over.
++    readme_path = os.path.join(company, README)
++    if not os.path.isfile(readme_path):
++        findings.append(f"{README}: missing")
++        return None, None
++    with open(readme_path, encoding="utf-8") as fh:
++        first = fh.readline()
++        lines = first.splitlines() + fh.readlines()
++    if not first.startswith("# "):
++        findings.append(f"{README}: no title")
++        return None, None
++    name = first[2:].strip().strip("\"'")
++    for line in lines:
++        line = line.strip()
++        # A heading, a list item, an image, a quote, a table row, a code line or an HTML line is not prose.
++        if not line or line.startswith(("#", "- ", "* ", "> ", "|", "`", "<", "![")):
++            continue
++        return name, line
++    findings.append(f"{README}: no description line under the title")
++    return name, None
++
++
++def front_matter(name, description, tokens):
++    out = ["---", f"name: {quoted(name)}", f"description: {quoted(description)}", "colors:"]
++    for mode in ("light", "dark"):
++        out.append(f"  {mode}:")
++        for key in COLOURS:
++            out.append(f"    {key}: {quoted(tokens[mode][key])}")
++    out.append("typography:")
++    for role in ROLES:
++        size_key, lead_key = SCALE_FOR[role]
++        face = tokens["type"]["fonts"][role]
++        out.append(f"  {role}:")
++        out.append(f"    family: {quoted(face['family'])}")
++        out.append(f"    fallback: {quoted(face['fallback'])}")
++        out.append(f"    size: {tokens['type']['scale']['sizes'][size_key]}")
++        out.append(f"    weight: {face['weight']}")
++        out.append(f"    leading: {tokens['type']['scale']['lineHeight'][lead_key]}")
++    out.append("rounded:")
++    for key in RADII:
++        out.append(f"  {key}: {tokens['radius'][key]}")
++    out.append("spacing:")
++    for step in tokens["space"]:
++        out.append(f"  - {step}")
++    out.append("---")
++    return "\n".join(out)
++
++
++def body(tokens):
++    out = ["## Overview", "",
++           "Written once by `brand.sh design-md` from the company's tokens; the prose here is the brand's to write.",
++           "", "## Colors", "", "| Token | Light | Dark |", "| --- | --- | --- |"]
++    for key in COLOURS:
++        out.append(f"| {key} | `{tokens['light'][key]}` | `{tokens['dark'][key]}` |")
++    out += ["", "### Named Rules", "", "## Typography", "",
++            "| Role | Family | Fallback | Size | Weight | Leading |", "| --- | --- | --- | --- | --- | --- |"]
++    for role in ROLES:
++        size_key, lead_key = SCALE_FOR[role]
++        face = tokens["type"]["fonts"][role]
++        out.append(f"| {role} | {face['family']} | {face['fallback']} | "
++                   f"{tokens['type']['scale']['sizes'][size_key]}px | {face['weight']} | "
++                   f"{tokens['type']['scale']['lineHeight'][lead_key]} |")
++    out += ["", "### Named Rules", "", "## Layout", ""]
++    out.append("The spacing steps, in px: " + ", ".join(str(step) for step in tokens["space"]) + ".")
++    out += ["", "### Named Rules", "", "## Elevation & Depth", ""]
++    out.append(f"- card: `{tokens['elevation']['card']}`")
++    out.append(f"- overlay: `{tokens['elevation']['overlay']}`")
++    out += ["", "### Named Rules", "", "## Shapes", ""]
++    for key in RADII:
++        out.append(f"- {key}: {tokens['radius'][key]}px")
++    out += ["", "### Named Rules", "", "## Do's and Don'ts", ""]
++    out.append("A skeleton so far: written once by `brand.sh design-md`; the rules are the brand's to write.")
++    out.append("")
++    return "\n".join(out)
++
++
++def main(argv):
++    if len(argv) != 1:
++        print("brand.sh design-md: usage: brand.sh design-md DIR", file=sys.stderr)
++        return 2
++    company = os.path.abspath(argv[0])
++    findings = []
++    tokens = read_tokens(company, findings)
++    if tokens is not None:
++        validate(tokens, findings)
++    name, description = read_readme(company, findings)
++    if os.path.exists(os.path.join(company, DESIGN)):
++        findings.append(f"{DESIGN}: exists; it is written once, then edited by hand")
++    if findings:
++        return refuse(findings)
++    # Nothing is written until every finding is clear; the whole text is built first, then written beside the file
++    # and renamed into place, so the file lands whole or not at all.
++    text = front_matter(name, description, tokens) + "\n" + body(tokens)
++    design_path = os.path.join(company, DESIGN)
++    with open(design_path + ".tmp", "w", encoding="utf-8") as fh:
++        fh.write(text)
++    os.replace(design_path + ".tmp", design_path)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+diff --git a/scripts/tests/brand.test.sh b/scripts/tests/brand.test.sh
+index ff0116f..b08be28 100755
+--- a/scripts/tests/brand.test.sh
++++ b/scripts/tests/brand.test.sh
+@@ -583,6 +583,307 @@ check "a folder that is not a company is still refused, as before" [ "$(cat "$C.
+ check "with the same words" says "$C.ng2.out" "not inside the company's repository"
+ fi
+ 
++# design-md (design-md-T001): the dispatch case runs on plain python3 with no tools environment, refuses before it
++# writes anything, and the stub names the missing writer; the document itself is T002.
++use dmdocs
++# shellcheck disable=SC2329 # invoked through check
++designmd() { "$BRAND" design-md "$C" >"$C.dm.out" 2>&1; echo $? >"$C.dm.code"; }
++# shellcheck disable=SC2329
++dcode() { [ "$(cat "$C.dm.code")" = "$1" ]; }
++# shellcheck disable=SC2329
++design_nothing() { [ ! -e "$C/docs/7-branding/DESIGN.md" ] && [ "$(git -C "$C" status --porcelain)" = "$1" ]; }
++before="$(git -C "$C" status --porcelain)"
++"$BRAND" design-md "$C" extra >"$C.dm.out" 2>&1
++check "design-md refuses a second argument" [ $? -eq 2 ]
++check "and prints its usage, as adopt does" says "$C.dm.out" "brand.sh: usage: brand.sh design-md DIR"
++check "and writes nothing" design_nothing "$before"
++"$BRAND" design-md >"$T/dmnoargs.out" 2>&1
++check "and refuses a missing argument the same way" says "$T/dmnoargs.out" "brand.sh: usage: brand.sh design-md DIR"
++mkdir -p "$T/dmplain"
++"$BRAND" design-md "$T/dmplain" >"$T/dmplain.out" 2>&1; echo $? >"$T/dmplain.code"
++check "design-md refuses a folder that is not a company" [ "$(cat "$T/dmplain.code")" = 2 ]
++check "and names the tokens it reads" says "$T/dmplain.out" "docs/7-branding/identity/tokens.json: missing"
++check "and writes nothing there" [ ! -e "$T/dmplain/docs" ]
++use dmreadme; printf 'Example Studio\n\nNo title line.\n' >"$C/README.md"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a README without a title" dcode 2
++check "and names the file and the gap" says "$C.dm.out" "README.md: no title"
++check "and writes nothing" design_nothing "$before"
++use dmbadjson; printf 'not json' >"$C/$ID_REL/tokens.json"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses tokens that are not valid JSON" dcode 2
++check "and says so" says "$C.dm.out" "docs/7-branding/identity/tokens.json: not valid JSON"
++check "and writes nothing" design_nothing "$before"
++printf '[]' >"$C/$ID_REL/tokens.json"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "and tokens that are not an object" [ "$(cat "$C.dm.code")" = 2 ]
++check "naming the shape" says "$C.dm.out" "docs/7-branding/identity/tokens.json: not a JSON object"
++check "and still writes nothing" design_nothing "$before"
++use dmdone; printf '# Design\n' >"$C/docs/7-branding/DESIGN.md"
++# shellcheck disable=SC2329 # invoked through check
++design_left_alone() { [ "$(cat "$C/docs/7-branding/DESIGN.md")" = "# Design" ] &&
++  [ "$(git -C "$C" status --porcelain)" = "?? docs/7-branding/DESIGN.md" ]; }
++designmd
++check "design-md refuses an existing DESIGN.md" dcode 2
++check "and says it is written once, then edited by hand" \
++  says "$C.dm.out" "docs/7-branding/DESIGN.md: exists; it is written once, then edited by hand"
++check "and leaves it untouched, and writes nothing else" design_left_alone
++# design-md (design-md-T002): valid tokens become the document brand-copy reads; every gap in the tokens refuses
++# loudly, one finding per line, and writes nothing. dmtokens NAME: a fresh company with fully valid tokens -- the
++# GOOD palette and all five roles with family, fallback, a weights list starting at 400 and the singular chosen
++# weight (heading chosen at 700 while its list starts at 400: the written weight is that 700, never a list entry).
++dmtokens() {
++  use "$1"; fx palette "$C/$ID_REL/tokens.json"
++  python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++for role in ("wordmark", "display", "heading", "body", "ui"):
++    t["type"]["fonts"][role].update({"family": "Test Serif", "fallback": "serif", "weights": [400, 700],
++                                     "weight": 700 if role == "heading" else 400})
++json.dump(t, open(sys.argv[1], "w"))
++PY
++}
++dmtokens dmnovenv; DMPY="$T/dmpath"; mkdir -p "$DMPY"
++for t in bash dirname cat sha256sum cut uname python3; do ln -sf "$(command -v "$t")" "$DMPY/$t"; done
++env -i PATH="$DMPY" HOME="$HOME" XDG_CACHE_HOME="$T/dmempty" "$BRAND" design-md "$C" >"$C.dm.out" 2>&1
++check "design-md runs with no tools environment" [ $? -eq 0 ]
++check "on plain python3 it writes the document, not a refusal" test -f "$C/docs/7-branding/DESIGN.md"
++check "and builds no environment: nothing lands in the empty cache" [ ! -e "$T/dmempty/asgard" ]
++dmtokens dmfull
++git -C "$C" -c user.name=t -c user.email=t@example.com commit -qa -m tokens
++designmd
++D="$C/docs/7-branding/DESIGN.md"
++check "design-md exits 0 on fully valid tokens" dcode 0
++check "design-md writes the document brand-copy reads" python3 - "$D" <<'PY'
++import re, sys
++text = open(sys.argv[1], encoding="utf-8").read()
++head, rest = text.split("\n---\n", 1)
++assert head.startswith("---\n"), "the front matter opens the file"
++fm = head[4:]
++tops = re.findall(r"^([A-Za-z][\w-]*):", fm, re.M)
++assert tops == ["name", "description", "colors", "typography", "rounded", "spacing"], tops
++COLORS = ["bg", "surface", "border", "text", "muted", "accent", "accent-text", "on-accent", "ok", "warn", "crit"]
++for mode in ("light", "dark"):
++    block = re.search(rf"^  {mode}:\n((?:^    .+\n?)+)", fm, re.M).group(1)
++    keys = re.findall(r"^    ([\w-]+): ", block, re.M)
++    assert keys == COLORS, (mode, keys)
++    assert len(re.findall(r'^    [\w-]+: "#[0-9A-Fa-f]{6}"$', block, re.M)) == 11, mode
++typ = re.search(r"^typography:\n((?:^  .+\n?)+)", fm, re.M).group(1)
++assert re.findall(r"^  ([\w-]+):$", typ, re.M) == ["wordmark", "display", "heading", "body", "ui"]
++for role in ("wordmark", "display", "heading", "body", "ui"):
++    block = re.search(rf"^  {role}:\n((?:^    .+\n?)+)", typ, re.M).group(1)
++    keys = re.findall(r"^    ([\w-]+): ", block, re.M)
++    assert keys == ["family", "fallback", "size", "weight", "leading"], (role, keys)
++rnd = re.search(r"^rounded:\n((?:^  .+\n?)+)", fm, re.M).group(1)
++assert re.findall(r"^  ([\w-]+): ", rnd, re.M) == ["sm", "md", "lg", "button"]
++sp = re.search(r"^spacing:\n((?:^  - .+\n?)+)", fm, re.M).group(1)
++assert len(re.findall(r"^  - \S+$", sp, re.M)) == 7, sp
++assert re.findall(r"^# .+$", text, re.M) == [], "no H1, no wrapper"
++heads = re.findall(r"^## (.+)$", rest, re.M)
++assert heads == ["Overview", "Colors", "Typography", "Layout", "Elevation & Depth", "Shapes", "Do's and Don'ts"], heads
++assert not [h for h in heads if h in ("Components", "Brand", "Motion")]
++assert len(re.findall(r"^### Named Rules$", rest, re.M)) == 5
++assert re.findall(r"^### Named Rules\n[^\n]", rest, re.M) == [], "no body under Named Rules"
++PY
++check "and holds five empty Named Rules headings" [ "$(grep -c '^### Named Rules$' "$D")" = 5 ]
++check "design-md writes nothing but DESIGN.md" [ "$(git -C "$C" status --porcelain)" = "?? docs/7-branding/DESIGN.md" ]
++check "and writes the fixture's palette accent, in both modes" python3 - "$D" <<'PY'
++import re, sys
++text = open(sys.argv[1], encoding="utf-8").read()
++fm = text.split("\n---\n", 1)[0][4:]
++for mode, accent in (("light", "#0B5FCC"), ("dark", "#6EA8FE")):
++    block = re.search(rf"^  {mode}:\n((?:^    .+\n?)+)", fm, re.M).group(1)
++    got = re.search(r'^    accent: "([^"]+)"', block, re.M).group(1)
++    assert got == accent, (mode, got)
++PY
++check "each role's size and leading are its template scale step" python3 - "$D" "$C/$ID_REL/tokens.json" <<'PY'
++import json, re, sys
++text = open(sys.argv[1], encoding="utf-8").read()
++tokens = json.load(open(sys.argv[2], encoding="utf-8"))
++fm = text.split("\n---\n", 1)[0][4:]
++typ = re.search(r"^typography:\n((?:^  .+\n?)+)", fm, re.M).group(1)
++steps = {"wordmark": "display", "display": "display", "heading": "h2", "body": "body", "ui": "small"}
++leads = {"wordmark": "display", "display": "display", "heading": "heading", "body": "body", "ui": "body"}
++for role, step in steps.items():
++    block = re.search(rf"^  {role}:\n((?:^    .+\n?)+)", typ, re.M).group(1)
++    size = re.search(r"^    size: (\S+)$", block, re.M).group(1)
++    assert int(size) == tokens["type"]["scale"]["sizes"][step], (role, size)
++    lead = re.search(r"^    leading: (\S+)$", block, re.M).group(1)
++    assert float(lead) == tokens["type"]["scale"]["lineHeight"][leads[role]], (role, lead)
++PY
++check "the heading's weight is its chosen 700, never the shipped list's first entry 400" \
++  python3 - "$D" "$C/$ID_REL/tokens.json" <<'PY'
++import json, re, sys
++text = open(sys.argv[1], encoding="utf-8").read()
++tokens = json.load(open(sys.argv[2], encoding="utf-8"))
++assert tokens["type"]["fonts"]["heading"]["weights"][0] == 400, "the fixture's list starts at 400"
++fm = text.split("\n---\n", 1)[0][4:]
++typ = re.search(r"^typography:\n((?:^  .+\n?)+)", fm, re.M).group(1)
++heading = re.search(r"^  heading:\n((?:^    .+\n?)+)", typ, re.M).group(1)
++assert re.search(r"^    weight: 700$", heading, re.M), "the document says the chosen 700, not a list entry"
++for role in ("wordmark", "display", "body", "ui"):
++    block = re.search(rf"^  {role}:\n((?:^    .+\n?)+)", typ, re.M).group(1)
++    assert re.search(r"^    weight: 400$", block, re.M), role
++PY
++check "and rounded and spacing equal the tokens" python3 - "$D" "$C/$ID_REL/tokens.json" <<'PY'
++import json, re, sys
++text = open(sys.argv[1], encoding="utf-8").read()
++tokens = json.load(open(sys.argv[2], encoding="utf-8"))
++fm = text.split("\n---\n", 1)[0][4:]
++rnd = re.search(r"^rounded:\n((?:^  .+\n?)+)", fm, re.M).group(1)
++got = {k: int(v) for k, v in re.findall(r"^  ([\w-]+): (\d+)$", rnd, re.M)}
++assert got == {k: tokens["radius"][k] for k in ("sm", "md", "lg", "button")}, got
++sp = re.findall(r"^  - (\d+)$", re.search(r"^spacing:\n((?:^  - .+\n?)+)", fm, re.M).group(1), re.M)
++assert [int(v) for v in sp] == tokens["space"], sp
++PY
++dmtokens dmperole; fx role "$C/$ID_REL/tokens.json"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses the per-role scale" dcode 2
++check "and says the scale is the per-role shape, not the flat steps" says "$C.dm.out" "per-role shape"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmlang
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["languages"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses tokens with no languages" dcode 2
++check "and names the gap" says "$C.dm.out" "languages is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmaccept
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["accepted"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses tokens with no accepted list" dcode 2
++check "and names the gap" says "$C.dm.out" "accepted is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmnull
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++t["light"]["accent"] = None; t["dark"]["bg"] = None
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses null palette values, naming each" dcode 2
++check "light.accent by name" says "$C.dm.out" "light.accent is null"
++check "dark.bg by name" says "$C.dm.out" "dark.bg is null"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmnofam
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); t["type"]["fonts"]["heading"]["family"] = None
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a role without a family" dcode 2
++check "and names the role and the gap" says "$C.dm.out" "type.fonts.heading.family is null"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmnw
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["type"]["fonts"]["heading"]["weight"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a role without a chosen weight" dcode 2
++check "and never reaches for the shipped weights list" says "$C.dm.out" "type.fonts.heading.weight is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmsp
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); t["space"] = None
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a null spacing" dcode 2
++check "and names the gap" says "$C.dm.out" "space is null"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmspacet
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); t["space"] = 4
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a spacing list that is not a list" dcode 2
++check "and names the gap" says "$C.dm.out" "space is not a list"
++check "and writes nothing, not even before a failed open" design_nothing "$before"
++dmtokens dmr
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["radius"]["button"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a missing radius" dcode 2
++check "and names the key" says "$C.dm.out" "radius.button is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dme
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["elevation"]["overlay"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a missing elevation level" dcode 2
++check "and names the level" says "$C.dm.out" "elevation.overlay is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmscale
++python3 - "$C/$ID_REL/tokens.json" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1])); del t["type"]["scale"]["lineHeight"]["heading"]
++json.dump(t, open(sys.argv[1], "w"))
++PY
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a missing scale step" dcode 2
++check "and names the step" says "$C.dm.out" "type.scale.lineHeight.heading is missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmnodoc
++printf '# Example Studio\n' >"$C/README.md"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a README with no description line" dcode 2
++check "with the wording the gate pins" says "$C.dm.out" "README.md: no description line under the title"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmnoreadme; rm "$C/README.md"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a README that is not there" dcode 2
++check "and names the missing file, as it names the missing tokens" says "$C.dm.out" "README.md: missing"
++check "and writes nothing" design_nothing "$before"
++dmtokens dmlist
++printf '# Example Studio\n\n- Start with [the map](docs/README.md).\n\nThis repository holds the company.\n' >"$C/README.md"
++designmd
++check "design-md skips the README's list items to find the prose" dcode 0
++check "and the description is the prose line, not the list item" \
++  says "$C/docs/7-branding/DESIGN.md" 'description: "This repository holds the company."'
++dmtokens dmlistonly
++printf '# Example Studio\n\n- Start with [the map](docs/README.md).\n- The rules are in [AGENTS.md](AGENTS.md).\n' >"$C/README.md"
++before="$(git -C "$C" status --porcelain)"
++designmd
++check "design-md refuses a README with nothing but list items" dcode 2
++check "and refuses with the gate's pinned wording" says "$C.dm.out" "README.md: no description line under the title"
++check "and writes nothing" design_nothing "$before"
++
+ fi
+ if shard fonts; then
+ # files. The library is a folder here, reached through file://; nothing is fetched from the network.

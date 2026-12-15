@@ -1,0 +1,64 @@
+{
+  "artifact": "diff-q4-p0",
+  "stage": "implement from frozen plan-p0 (+1 fix round), hardened harness replay",
+  "producer": {
+    "parent_implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset; session alias via launcher default post-#147)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is",
+    "reviewers": "Qwen4 --high production agents (shell-denied except git + fast-shard allowlist)"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "032baedc1c07fe37f174028d0bf499ffeda79690",
+  "commits": [
+    "0ebbc9c",
+    "fcde594",
+    "032baed"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "0672cf25a0eb40f87ed8c6b624e99cd6025e23e7262d83dc70a7ae7cf3d7654e"
+    },
+    {
+      "path": "report.md",
+      "sha256": "186e2e1265e0e491ab60d7ab9c873b2aee82f0ca633f6d5a8e64a3c247298af1"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "f1646e77c55511d915032624c5eaf851703220a527bf9afefac37e7556a3f04e"
+    },
+    {
+      "path": "review-quality.md",
+      "sha256": "7f0eeb529fdecfba2edb8c1fbe3561de59cd4084fec51f5b0eddd752d7bae411"
+    },
+    {
+      "path": "review-spec.md",
+      "sha256": "b801323b51244482928f4950d2cb2cb82976df38b90988534b207ecc40364cdd"
+    }
+  ],
+  "duration_s": {
+    "stage0": 225,
+    "gate_wait_excluded": 1962,
+    "T001": 523,
+    "T002": 758,
+    "parent_suite_runs": 1441,
+    "fix_round_1": 390,
+    "report": 38,
+    "retro": 229,
+    "total_active_excl_gate_approx": 3604
+  },
+  "source_run": "/qwen-loop --from=baselines/plan-p0 replay, interactive parent, 2026-12-15; run dir /tmp/opencode/qwen-loop-runs/20261215-1142-b463-design-md/",
+  "note": "Quality closure was parent-verified, not reviewer-dispatched (protocol deviation). Final tree scores 26/26 but probe.py strnum FAILS: radius.sm=\"4px\" is silently written (sm: 4px / - sm: 4pxpx, exit 0) \u2014 quality-1 was scoped to space typing + build-before-open, and no closure reviewer re-checked the wider type class."
+}
