@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Each check is a condition string run by eval: $rc and the helpers are read there, so
+# the linter cannot see them used.
+# shellcheck disable=SC2016,SC2034,SC2329
+# Tests for qwen-loop-drive.sh.   scripts/tests/qwen-loop-drive.test.sh
+# A fake opencode stands in for the real CLI: it records calls, answers by the STAGE: marker in the
+# prompt (plan text, findings, closures), makes real commits for implement/fix stages, and can return
+# an empty first return for the planner retry test. No server, no network, no model.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+S="$HERE/.."
+T="$(mktemp -d)"
+trap 'rm -rf -- "$T"' EXIT
+fail=0
+check() {
+  local d="$1"; shift
+  if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
+}
+run() { "$@" >"$T/out" 2>&1; rc=$?; }
+has() { grep -q -F -- "$1" "$T/out"; }
+manifest_has() { python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+sys.exit(0 if any(sys.argv[2] in str(e.get('stage','')) for e in m) else 1)" "$1" "$2"; }
+manifest_field() { python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+for e in m:
+    if sys.argv[2] in str(e.get('stage','')):
+        print(e.get(sys.argv[3],''))
+        sys.exit(0)
+sys.exit(1)" "$1" "$2" "$3"; }
+
+mkdir -p "$T/bin" "$T/state"
+cat > "$T/bin/opencode" <<'PYEOF'
+#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+args = sys.argv[1:]
+state = os.environ["FAKE_STATE"]
+with open(os.path.join(state, "calls.log"), "a") as fh:
+    fh.write(json.dumps(args) + "\n")
+prompt = args[-1] if args else ""
+def emit(text):
+    print(json.dumps({"type": "step_start", "part": {}}))
+    if text:
+        print(json.dumps({"type": "text", "part": {"type": "text", "messageID": "m1", "text": text}}))
+    print(json.dumps({"type": "step_finish", "part": {"tokens": {"input": 1, "output": 1}, "modelID": "fake"}}))
+def bump(name):
+    p = os.path.join(state, name)
+    n = int(open(p).read()) if os.path.exists(p) else 0
+    open(p, "w").write(str(n + 1))
+    return n + 1
+def commit(msg):
+    with open("impl.txt", "a") as fh:
+        fh.write(msg + "\n")
+    subprocess.run(["git", "add", "impl.txt"], check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", msg], check=True)
+if "STAGE:planner" in prompt:
+    if os.environ.get("FAKE_EMPTY_PLANNER") == "1" and bump("planner-count") == 1:
+        emit("")
+    else:
+        emit("# Plan\n\n## dm-T001: first task\n\n- **Files:** `impl.txt`\n- [ ] criterion one works\n- **Named test:** check \"t001 works\"\n\n## dm-T002: second task\n\n- **Files:** `impl.txt`\n- [ ] criterion two works\n- **Named test:** check \"t002 works\"\n")
+elif "STAGE:plan-review" in prompt:
+    emit("P-1 — minor — plan looks fine")
+elif "STAGE:implement" in prompt:
+    m = re.search(r"(T\d+)", prompt)
+    commit(f"fake implement {m.group(1) if m else 'task'}")
+    emit("implemented and committed")
+elif "STAGE:fix-round" in prompt:
+    commit("fake fix")
+    emit("fixed and committed")
+elif "STAGE:closure-spec" in prompt:
+    if os.environ.get("FAKE_CLOSURE_STILL_OPEN") == "1":
+        emit("spec-1 — still open: nope\nspec-2 — closed: proof")
+    else:
+        emit("spec-1 — closed: impl.txt line\nspec-2 — closed: impl.txt line")
+elif "STAGE:review-spec" in prompt:
+    emit("spec-1 — major — thing is wrong\nspec-2 — minor — other thing")
+elif "STAGE:review-quality" in prompt:
+    emit("quality-1 — minor — nit-ish")
+elif "STAGE:retro" in prompt:
+    emit("retro candidates: none worth doing")
+else:
+    emit("unhandled stage")
+PYEOF
+chmod +x "$T/bin/opencode"
+export OPENCODE_BIN="$T/bin/opencode" FAKE_STATE="$T/state"
+
+mkrepo() {
+  local r="$1"
+  git init -q -b main "$r"
+  git -C "$r" config user.name t; git -C "$r" config user.email t@example.com
+  echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -q -m base
+  git -C "$r" rev-parse HEAD
+}
+GOAL="$T/packet.txt"; echo "Goal: build the thing. Checks: true." > "$GOAL"
+GATE="$T/gate.txt"; echo "Gate decisions: go as proposed." > "$GATE"
+
+# --- full mode, happy path with one empty planner return ---
+R1="$T/r1"; BASE1="$(mkrepo "$R1")"
+FAKE_EMPTY_PLANNER=1 run bash "$S/qwen-loop-drive.sh" --repo "$R1" --base "$BASE1" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run1" --fast-check true --guide-check true
+check "full mode exits 0 after planner empty retry" eval '[ $rc -eq 0 ]'
+check "manifest records planner attempts=2" eval '[ "$(manifest_field "$T/run1/manifest.json" 1-plan attempts)" = "2" ]'
+check "manifest has implementation, reviews, closure and retro stages" eval \
+  'manifest_has "$T/run1/manifest.json" 3-task-01 && manifest_has "$T/run1/manifest.json" 4-review-spec && manifest_has "$T/run1/manifest.json" closure-spec-r1 && manifest_has "$T/run1/manifest.json" 7-retro'
+check "manifest durations are non-negative ints" eval 'python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+sys.exit(0 if all(isinstance(e.get(\"duration_s\"), int) and e[\"duration_s\"] >= 0 for e in m) else 1)" "$T/run1/manifest.json"'
+check "summary and retro written" eval '[ -f "$T/run1/summary.md" ] && [ -f "$T/run1/retro.md" ]'
+check "fake implementer commits landed (2 tasks + 1 fix)" eval '[ "$(git -C "$R1" rev-list --count "$BASE1..HEAD")" = 3 ]'
+
+# --- closure gate: findings present, zero fix rounds -> refuse Stage 6 ---
+R2="$T/r2"; BASE2="$(mkrepo "$R2")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R2" --base "$BASE2" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run2" --fast-check true --max-fix-rounds 0
+check "closure gate refuses with exit 3 when a major is unclosed" eval '[ $rc -eq 3 ] && has "closure gate" && [ ! -f "$T/run2/summary.md" ]'
+
+# --- closure gate waived explicitly ---
+R3="$T/r3"; BASE3="$(mkrepo "$R3")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R3" --base "$BASE3" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run3" --fast-check true --max-fix-rounds 0 --no-closure-gate
+check "--no-closure-gate completes and writes the summary" eval '[ $rc -eq 0 ] && [ -f "$T/run3/summary.md" ]'
+
+# --- replay-from-plan skips planner and plan review ---
+B="$T/baseline"; mkdir -p "$B"
+cat > "$B/plan.md" <<'EOF'
+# Frozen plan
+
+## Gate decisions (operator)
+
+Go as proposed.
+
+## dm-T001: only task
+
+- **Files:** `impl.txt`
+- [ ] criterion one works
+EOF
+echo '{}' > "$B/manifest.json"
+echo "old review" > "$B/plan-review.md"
+R4="$T/r4"; BASE4="$(mkrepo "$R4")"
+calls_before="$(wc -l < "$FAKE_STATE/calls.log")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R4" --base "$BASE4" --from-plan "$B" \
+  --out "$T/run4" --fast-check true
+check "replay-from-plan exits 0" eval '[ $rc -eq 0 ]'
+check "replay made no planner or plan-review dispatch" eval \
+  '! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:planner" && ! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:plan-review"'
+check "replay manifest records the reuse" eval 'manifest_has "$T/run4/manifest.json" replay-plan'
+
+# --- usage guard: full mode without a gate file ---
+R5="$T/r5"; BASE5="$(mkrepo "$R5")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R5" --base "$BASE5" --packet "$GOAL" --fast-check true
+check "full mode without --gate-file exits 2" eval '[ $rc -eq 2 ] && has "gate-file"'
+
+echo "failures: $fail"
+exit "$fail"
