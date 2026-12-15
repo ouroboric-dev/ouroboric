@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that ouroboric-dev repos have the required setup. See standards/docs.md.
-#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci]... [repo...]
+#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci|blocks]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.
 # make (OU-WI-01) is not a default check: it reports until the repos pass. It reads the local clone only and fails a
@@ -12,6 +12,10 @@
 # ci (OU-WI-03) is not a default check. Every run: step of the repo's .github/workflows/*.yml and *.yaml must be
 # `make` with targets and nothing else (scripts/ci_make.py reads them; it needs uv for PyYAML); a file that is not
 # YAML fails, a repo without workflows passes with a note.
+# blocks (OU-WI-10) is not a default check either: it reports until the repos pass, as make, compose and ci do. It
+# reads the local clone only: a shell suite (scripts/tests/*.test.sh) over BLOCK_SHELL_LINES lines with no
+# SHARD=/shard() selector, and an AGENTS.md (a realm template's included) that documents `go test` but never
+# `-run`, are reported. Pytest, Vitest and Playwright suites have native filters (-k, -t, -g) and are exempt.
 # operator fails when a tracked file in a repo's local clone names the operator who runs the check (invariant 9):
 # their login, their home folder's name, or a user account in scripts/orgs/local/, matched as whole words in any
 # case. CHECK_REPOS_OPERATOR (names, space-separated) replaces those names. It prints the files, never the names.
@@ -236,6 +240,44 @@ check_ci() { # OU-WI-03
     2) bad "$1" ci "OU-WI-03 a workflow could not be read: $(paste -sd';' - <<<"$out")" ;;
     *) bad "$1" ci "OU-WI-03 ci_make.py failed (exit $rc): $(head -c 300 <<<"$out" | paste -sd' ' -)" ;;
   esac
+}
+
+BLOCK_SHELL_LINES=300   # over this many lines a .test.sh holds many independent case groups, so the file is no
+                        # longer its own block (OU-WI-10's lesson: 312 checks, ~90 s a red/green cycle). At or under
+                        # it, the file itself is the block and needs no selector.
+blocks_go() { # <AGENTS.md> <label>: print a finding when the file documents `go test` but never a `-run` flag
+  grep -Eq '(^|[^A-Za-z-])go test([^A-Za-z]|$)' "$1" || return 0
+  grep -Eq '(^|[^A-Za-z-])-run([^A-Za-z]|$)' "$1" && return 0
+  echo "$2 documents go test but never -run"
+}
+check_blocks() { # OU-WI-10
+  local d f n finding
+  local -a findings=()
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" blocks "OU-WI-10 no local clone at $d"; return; }
+  for f in "$d"/scripts/tests/*.test.sh; do
+    [ -f "$f" ] || continue
+    n="$(wc -l < "$f")"
+    [ "$n" -gt "$BLOCK_SHELL_LINES" ] || continue
+    grep -Eq '^[[:space:]]*shard[[:space:]]*\(\)|^[[:space:]]*SHARD=' "$f" && continue
+    findings+=("scripts/tests/$(basename "$f") is $n lines with no SHARD=/shard() selector")
+  done
+  if [ -f "$d/AGENTS.md" ]; then
+    finding="$(blocks_go "$d/AGENTS.md" AGENTS.md)"
+    [ -z "$finding" ] || findings+=("$finding")
+  fi
+  if [[ " $REALMS " == *" $1 "* ]]; then
+    for f in "$d"/templates/*/AGENTS.md; do
+      [ -f "$f" ] || continue
+      finding="$(blocks_go "$f" "templates/$(basename "$(dirname "$f")")/AGENTS.md")"
+      [ -z "$finding" ] || findings+=("$finding")
+    done
+  fi
+  if [ ${#findings[@]} -gt 0 ]; then
+    bad "$1" blocks "OU-WI-10 $(printf '%s; ' "${findings[@]}" | sed 's/; $//')"
+  else
+    ok "$1" blocks
+  fi
 }
 
 operator_names() { # the names of the operator who runs the check, one per line

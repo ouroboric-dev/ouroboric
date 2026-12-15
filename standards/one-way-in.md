@@ -176,6 +176,7 @@ checks in about 9 seconds), and the full run is unchanged
   one package is slow: gleipnir's `sandbox` package takes about 240 seconds measured, one of its tests under a
   second; ouroboric's `ygg-proof-run.test.sh` takes about 113 seconds measured for 445 checks.
 
-Check (not built yet): `scripts/check-repos.sh --check blocks` will report, per repo, each suite with no
-documented way to run one block alone and each shell section no selection can reach. Reporting only, until
-every repo passes, as with `--check make`, `--check compose` and `--check ci`.
+Check: `scripts/check-repos.sh --check blocks` reports, per repo, each shell suite (`scripts/tests/*.test.sh`)
+over 300 lines with no `SHARD=`/`shard()` selector and each `AGENTS.md` (a realm template's included) that
+documents `go test` but never `-run`. Reporting only, until every repo passes, as with `--check make`,
+`--check compose` and `--check ci`. Pytest, Vitest and Playwright suites have native filters and are exempt.
