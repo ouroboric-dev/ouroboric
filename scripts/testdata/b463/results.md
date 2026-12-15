@@ -38,6 +38,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Baseline rerun | All Qwen4 via `/qwen-loop` (interactive parent), `SHARD=dm` live | ~72m | 26/26 | spec 0 major (3 minor, 2 nit); quality 1 major (overflow guard missing), 2 minor, then minors/nits → 1 fix round |
 | Implementer swap | Parent + implementers Qwen3.8 (`medium` preset), planner/reviewers Qwen4 | ~92m (implementer stage 43m vs baseline 26.6m) | 24/26 | spec 0 major/2 minor; quality 0 major/3 minor → 1 fix round |
 | Implementer from plan-p0 | Frozen plan-p0 replayed; parent+implementers Qwen3.8 (`medium`), reviewers Qwen4 `#high` | ~121m total (implementer stages ~44m vs baseline 26.6m) | 26/26 | spec 1 major/3 minor → closure PASS; quality 2 major/4 minor → closure PASS; residuals: fence-skip unpinned, new `is_number` OverflowError on huge ints |
+| All-Muse loop | Frozen plan-p0 replayed headlessly; parent+implementers+reviewers+retro Muse Ember 1.1 Free via OpenCode (hosted, no GPU) | ~35m agent wall (implement 555s, reviews 381s, fixes 671s, closures 499s) | 26/26 | spec 1 blocker+5 major, quality 5 major+1 minor → 2 fix rounds → closures PASS (quality closure 1 added 2 new majors); pre-fix probe: string number silently written |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -143,6 +144,8 @@ durations, source run):
 - `diff-38-p0/` — clean implementer cell from frozen `plan-p0` vs `398d74d` (parent+implementer
   Qwen3.8, reviewers Qwen4), with both review rounds, closures, report and retro frozen alongside
   the diff.
+- `diff-muse-p0/` — all-Muse-Ember loop from frozen `plan-p0` vs `398d74d` (headless stages via
+  OpenCode; planner frozen), with both reviews, both closures, and its retro frozen alongside.
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
