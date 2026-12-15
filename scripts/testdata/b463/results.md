@@ -78,6 +78,31 @@ per stage.
   the README prose line; its named-test list is shorter than Qwen4's. n=1 per cell, packets assembled
   by different parents — directional only.
 
+### Bench cells on frozen inputs (2026-12-15)
+
+Extracted reports: `baselines/cells-2026-12-15/`.
+
+- **Spec reviewer, Qwen4 preset-low** (`general` subagent, 10m56s solo after a slot-wait): **5 majors**
+  the production `#high` spec reviewer did not report — Layout body written empty against the gate's
+  "spacing steps only"; `spacing` as a one-line flow list against the planned shape; four refusal
+  classes with no test that fails without them (convergent with Qwen3.8's bench major); success path
+  asserting shape only; and an operator absolute path in a tracked test comment (invariant 9). Plus
+  2 minors (no-prose wording/shape, missing-README refusal unpinned). Confound: it ran probes and a
+  neutralised-copy proof the shell-denied production agent cannot; effort vs tooling attribution is
+  unresolved until a production-agent low-effort cell runs.
+- **Quality reviewer, Qwen4 preset-low** (3m57s): majors on the overflow/`isfinite` crash and the
+  unasserted test block; minors on the AGENTS.md Map and a missing trailing newline. Same classes
+  as the `#high` production review — no quality loss visible at low effort on this diff.
+- **Inkling 2 Mini isolated cells** (full report in the folder): planner **fails 5 of 6 traps** —
+  walks into the shipped-list weight trap unaided, leaves description/missing-groups/values/shard
+  placement unpinned, though fast (~8m) and well-shaped; reviewer-spec is a useful second reviewer
+  (reproduces and widens the untested-refusals major in ~2m) but carries one false-positive major
+  and misjudges the numeric-crash defects as merely untested. Not a sole gate in either role; an
+  implementer cell is not justified until packet discipline improves (backlog B-473).
+- **JSON-format bench**: in progress in a parallel session per the prep packet in
+  `/tmp/opencode/json-findings/` (12 dispatches on the post-fix frozen diff, production agents).
+  Recorded here on completion per its pre-registered decision rule; no partial numbers yet.
+
 ## Confounds (read before quoting any number)
 
 - Effort presets differ (Qwen4 `low`, Qwen3.8 `medium`): implementer comparisons include a reasoning
