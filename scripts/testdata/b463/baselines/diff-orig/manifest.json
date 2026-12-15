@@ -1,0 +1,43 @@
+{
+  "artifact": "diff-orig",
+  "stage": "implement (+fix rounds)",
+  "producer": {
+    "implementer": {
+      "model": "qwen3.8-27b",
+      "effort": "medium (server preset, launcher alias default of the time)"
+    },
+    "planner_reviewers": "qwen4-35b-a3b, high (agent variants)"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "b70fa8ce034a216f5050d087d56f1d0d4c51db8b"
+    }
+  ],
+  "base_commit": "b70fa8ce034a216f5050d087d56f1d0d4c51db8b",
+  "head_commit": "abbab7d5ee0741d65bbf94467293f6e90b25e389",
+  "commits": [
+    "10a308606c7f2526946a55dd4687776843b97377",
+    "1726474fdaeeeafea45f08d3f536ec0855596833",
+    "984e016b2ef5e159fd9b17ad818ba26a3acc4bec",
+    "abbab7d5ee0741d65bbf94467293f6e90b25e389"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "6888a613333b87c4d15fad33f9bfd2765ed0a841fe15e6eabc22a28ce9df25cf"
+    }
+  ],
+  "duration_s": {
+    "T001": 957,
+    "T002": 2776,
+    "fix_round_1": 1301,
+    "fix_round_2": 964
+  },
+  "source_run": "original loop run (asgard#67)",
+  "note": "Generated with git diff <base>..<head> from the run clone; tree at head_commit is the scored state."
+}
