@@ -6,6 +6,8 @@
 # under env -i (hermetic.sh): no real engine, GPU, network or ygg is ever called. The fakes of the steps also write
 # one line each to all.log, so a case can check the order of the steps.
 # Each check is a condition string run by eval: $rc and the helpers are read there, so the linter cannot see them used.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: start status load template stop setup clean usage.
 # shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +18,11 @@ S="$HERE/.."
 M="$S/ygg-models.sh"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -183,6 +190,31 @@ reset() { # a clean engine, and a list that names $W
 }
 up() { touch "$SD/container" "$SD/up"; echo true >"$SD/running"; }
 
+# Shared scaffold, made before any section so a section can run alone: the template helpers the setup cases
+# use through sreset, and the setup folders and steps the clean section's creset uses too.
+TPL_OLD="{{- raise_exception('System message must be at the beginning.') }}"
+mkprops() { python3 -I -c 'import json,sys; print(json.dumps({"chat_template": sys.argv[1]}))' "$1" >"$T/props.json"; }
+W2="$T/w2"
+NL="$T/cfg/models.yaml"
+GG=Qwen3.8-27B-UD-Q4_K_M.gguf
+MTP=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
+TPL_LINE="chat-template-file = /models/chat-template.jinja"
+sreset() { # reset, then: no list, no weights, the GPU without its toolkit, no image, nothing running
+  reset; rm -rf "${W2:?}" "${T:?}/cfg"; echo "missing: toolkit" >"$T/gpu.state"
+  sed -i "s|^WEIGHTS=.*|WEIGHTS=$W2|" "$T/server.out"
+  printf 'qwen3.8-27b unsloth/Qwen3.8-27B-GGUF main %s\nqwen3.8-27b unsloth/Qwen3.8-27B-GGUF main %s\n' "$GG" "$MTP" >"$T/sources.out"
+  printf 'version = 1\n\n[qwen3.8-27b]\nmodel = /models/%s\nctx-size = 102400\n%s\nmodel-draft = /models/%s\n' "$GG" "$TPL_LINE" "$MTP" >"$T/preset.out"
+  cp "$T/models.json" "$T/models.unloaded.json"
+  mkprops "A
+$TPL_OLD
+B"
+  export FAKE_LIST="$NL"
+}
+steps() { tr '\n' '|' <"$T/all.log" 2>/dev/null; }
+lf() { sed -n "s/^  $1: \([^ ]*\).*/\1/p" "$2"; }   # lf KEY FILE: the value of a server key of a list
+SETUP=(--weights "$W2" --state "$ST" --price 0.30:1.20:0.06)
+
+if shard start; then
 # --- start
 reset; touch "$SD/image"
 run bash "$M" --models "$LIST" start
@@ -328,6 +360,8 @@ check "start: an engine error from image exists is an error, not a build" \
   eval '[ $rc = 2 ] && ! grep -q "models build" "$T/ygg.log" 2>/dev/null && [ "$(count "run -d")" = 0 ]'
 unset FAKE_IMAGE_ERR
 
+fi
+if shard status; then
 # --- status
 reset
 run bash "$M" --models "$LIST" status
@@ -350,6 +384,8 @@ check "status: a stopped container is not running (exit 3)" eval '[ $rc = 3 ]'
 reset; FAKE_ENGINE_DOWN=1 run bash "$M" --models "$LIST" status
 check "status: an engine that does not answer is exit 2, not 3" eval '[ $rc = 2 ] && has "engine socket"'
 
+fi
+if shard load; then
 # --- load
 reset; up
 run bash "$M" --models "$LIST" load qwen3.8-27b
@@ -384,9 +420,9 @@ run bash "$M" --models "$LIST" load qwen3.8-27b
 check "load: a model whose last load failed is posted again, and the retry succeeds" \
   eval '[ $rc = 0 ] && grep -q "POST .*/models/load" "$T/curl.log" && has "loaded qwen3.8-27b"'
 
+fi
+if shard template; then
 # --- template
-TPL_OLD="{{- raise_exception('System message must be at the beginning.') }}"
-mkprops() { python3 -I -c 'import json,sys; print(json.dumps({"chat_template": sys.argv[1]}))' "$1" >"$T/props.json"; }
 reset; up; cp "$T/models.after.json" "$T/models.json"
 mkprops "A
 {%- if x %}
@@ -420,6 +456,8 @@ check "template: a name that is not plain is refused" eval '[ $rc != 0 ] && [ ! 
 run bash "$M" --models "$LIST" template
 check "template: needs a name" eval '[ $rc = 2 ] && has usage'
 
+fi
+if shard stop; then
 # --- stop
 reset; touch "$SD/network" "$SD/image"; up
 run bash "$M" --models "$LIST" stop
@@ -429,29 +467,11 @@ reset
 run bash "$M" --models "$LIST" stop
 check "stop: with no container it says so and exits 0" eval '[ $rc = 0 ] && has "not running"'
 
+fi
+if shard setup; then
 # --- setup
 # The setup cases: a weights folder without a space (setup writes it into a new list, and ygg refuses a space), a list
 # in a folder that does not exist yet, the founder's two files, and a preset that names the chat template.
-W2="$T/w2"
-NL="$T/cfg/models.yaml"
-GG=Qwen3.8-27B-UD-Q4_K_M.gguf
-MTP=MTP/mtp-Qwen3.8-27B-Q4_0.gguf
-TPL_LINE="chat-template-file = /models/chat-template.jinja"
-sreset() { # reset, then: no list, no weights, the GPU without its toolkit, no image, nothing running
-  reset; rm -rf "${W2:?}" "${T:?}/cfg"; echo "missing: toolkit" >"$T/gpu.state"
-  sed -i "s|^WEIGHTS=.*|WEIGHTS=$W2|" "$T/server.out"
-  printf 'qwen3.8-27b unsloth/Qwen3.8-27B-GGUF main %s\nqwen3.8-27b unsloth/Qwen3.8-27B-GGUF main %s\n' "$GG" "$MTP" >"$T/sources.out"
-  printf 'version = 1\n\n[qwen3.8-27b]\nmodel = /models/%s\nctx-size = 102400\n%s\nmodel-draft = /models/%s\n' "$GG" "$TPL_LINE" "$MTP" >"$T/preset.out"
-  cp "$T/models.json" "$T/models.unloaded.json"
-  mkprops "A
-$TPL_OLD
-B"
-  export FAKE_LIST="$NL"
-}
-steps() { tr '\n' '|' <"$T/all.log" 2>/dev/null; }
-lf() { sed -n "s/^  $1: \([^ ]*\).*/\1/p" "$2"; }   # lf KEY FILE: the value of a server key of a list
-SETUP=(--weights "$W2" --state "$ST" --price 0.30:1.20:0.06)
-
 sreset
 PATH="$T/hfbin:$PATH" run bash "$M" --models "$NL" setup "${SETUP[@]}"
 check "setup: a fresh setup exits 0" eval '[ $rc = 0 ]'
@@ -591,6 +611,8 @@ check "setup --model: a model the list does not have is refused before anything 
 run bash "$M" --models "$NL" setup --frob
 check "setup: an unknown flag is a usage error" eval '[ $rc = 2 ] && has usage'
 
+fi
+if shard clean; then
 # --- clean
 creset() { # a server that runs, its network and image, state files, and the two downloaded files plus others
   sreset; rm -f "${T:?}/gpu.state"; touch "$SD/network" "$SD/image"; echo true >"$SD/internal"; up
@@ -650,6 +672,8 @@ unset FAKE_NET_USERS
 run bash "$M" --models "$NL" clean --frob
 check "clean: an unknown flag is a usage error" eval '[ $rc = 2 ] && has usage'
 
+fi
+if shard usage; then
 # --- usage and hygiene
 run bash "$M"
 check "no command is a usage error" eval '[ $rc = 2 ] && has usage'
@@ -669,5 +693,7 @@ check "the example header says to use setup, or to comment out chat-template-fil
 check "the example price is marked as an example" eval 'grep -E "^    price:" "$EX" | grep -q "example"'
 check "the header names setup and clean and their flags" \
   eval '(for w in "setup " "clean " --weights --state --price --model; do grep -q -F -- "$w" <(sed -n "2,60p" "$M") || exit 1; done)'
+fi
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 exit $fail

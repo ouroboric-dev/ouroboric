@@ -8,8 +8,9 @@
 #                         engine), puts fakes of podman and docker there that log to T/engine.calls and fail, records
 #                         the stat of every ygg on the caller's PATH, of ~/go/bin/ygg and ~/.local/bin/ygg (and their
 #                         .build.txt), then runs the test again under
-#                         env -i HOME=T/home PATH=T/bin:/usr/bin:/bin GOPATH=T/gopath HERMETIC_T=T, with VERBOSE and
-#                         the variables named in HERMETIC_PASS (read-only inputs, such as YGG_REAL_ODIN) when set.
+#                         env -i HOME=T/home PATH=T/bin:/usr/bin:/bin GOPATH=T/gopath HERMETIC_T=T, with VERBOSE,
+#                         SHARD (the selecting variable of a test's sections) and the variables named in
+#                         HERMETIC_PASS (read-only inputs, such as YGG_REAL_ODIN) when set.
 #                         The second time it only sets T. The test then adds the variables it needs itself.
 #   hermetic_done         The last check of a test: those files are as they were, and no engine was called. It prints
 #                         ok or FAIL and sets fail=1 on a FAIL.
@@ -54,7 +55,7 @@ hermetic_enter() {
     while IFS= read -r f; do echo "$f"; echo "$f.build.txt"; done >"$t/hermetic.watch"
   hermetic_stat "$t/hermetic.watch" >"$t/hermetic.before"
   local -a keep=()
-  for e in VERBOSE ${HERMETIC_PASS:-}; do
+  for e in VERBOSE SHARD ${HERMETIC_PASS:-}; do
     case "$e" in PATH | HOME | GOPATH | GOWORK | YGG_CMD) echo "hermetic: $e is never passed" >&2; rm -rf -- "$t"; exit 1 ;; esac
     [ -z "${!e+x}" ] || keep+=("$e=${!e}")
   done

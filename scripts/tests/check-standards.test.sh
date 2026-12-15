@@ -2,6 +2,8 @@
 # Tests for check_standards.py.   scripts/tests/check-standards.test.sh
 # Each case builds a two-level chain (top, low) of standards folders in a temp dir, runs the check on it and looks
 # for a message. Python is $CHECK_STANDARDS_PYTHON when set; else a venv with PyYAML, made once in the temp dir.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: rules data exceptions cli.
 # shellcheck disable=SC2329,SC2016  # the case functions are called by check
 set -uo pipefail
 export PYTHONDONTWRITEBYTECODE=1
@@ -11,6 +13,11 @@ ROOT="$(cd "$SCRIPTS/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 
 if [ -n "${CHECK_STANDARDS_PYTHON:-}" ]; then
@@ -502,6 +509,7 @@ c_cli_identity() {
     --github "file://$T/gh/" "$T/w/plain" 2>&1)" && grep -qF 'ok (0 warnings)' <<<"$OUT"
 }
 
+if shard rules; then
 check "rules ok" c_rules_ok
 check "headings in fences are not rules" c_fence
 check "bad headings" c_bad_heading
@@ -513,6 +521,8 @@ check "tightens syntax" c_tightens_syntax
 check "tightens ok" c_tightens_ok
 check "submodule skipped" c_submodule
 check "real tree" c_real_tree
+fi
+if shard data; then
 check "data ok (the real baselines)" c_data_ok
 check "data: a list drops an entry" c_data_drop
 check "data: a narrower glob is a drop" c_data_narrow
@@ -525,6 +535,8 @@ check "data: scalars and types" c_data_scalar
 check "data: a number tightened in the middle" c_data_three_number
 check "data: a middle level omits a key" c_data_three_omit
 check "data: a list grown in the middle" c_data_three_list
+fi
+if shard exceptions; then
 check "exceptions ok" c_ex_ok
 check "exceptions: missing field, bad ID" c_ex_fields
 check "exceptions: duplicate ID" c_ex_dup
@@ -536,6 +548,8 @@ check "exceptions: expired, a repo's warning" c_ex_expired_scope
 check "exceptions: file shape" c_ex_shape
 check "exceptions: the real file" c_ex_real
 check "a file that cannot be read" c_unreadable
+fi
+if shard cli; then
 if tree_fixture; then
   check "cli: a leaf's chain" c_cli_leaf_ok
   check "cli: a leaf drops a level" c_cli_dropped_level
@@ -565,4 +579,6 @@ if tree_fixture; then
 else
   echo "FAIL the tree fixture"; fail=1
 fi
+fi
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit "$fail"

@@ -7,6 +7,9 @@
 # The test checks the moved umbrella itself, not only what the script says. A process with its cwd in a leaf is a
 # `sleep` started there and killed after. The whole test runs under env -i (hermetic.sh): no real umbrella, no
 # global git config, nothing outside its folder.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: main refusals back mid kill nine full fullkill nested. Each section builds its own fixture folder
+# and keeps its internal sequence; the checks before any run always run.
 # shellcheck disable=SC2329 # check calls the predicates by name
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,6 +20,11 @@ S="$HERE/.."
 sleeper=""
 trap '[ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null; rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -215,6 +223,7 @@ run "$REGROUP" "$T/plain"
 check "a folder that is not a git superproject is refused (exit 2)" rc_is 2
 
 # --- The main run --------------------------------------------------------------------------------------------------
+if shard main; then
 D="$T/main"; fixture "$D"
 L="$D/local/yggdrasil"
 mkdir -p "$L/libraries/voluspa" # an empty folder at a new path is allowed
@@ -305,6 +314,8 @@ check "  and go.work.sum's local change is still kept" same "$(git -C "$L" diff 
 check "  and the flat commit is an ancestor (no history rewritten)" git -C "$L" merge-base --is-ancestor "$flat" HEAD
 
 # --- Refusals: exit 2, a reason, and nothing changed -------------------------------------------------------------------
+fi
+if shard refusals; then
 R="$T/refuse"; fixture "$R"
 RL="$R/local/yggdrasil"
 snap "$RL" >"$T/rsnap.0"
@@ -435,6 +446,8 @@ check "  the reason says a fast-forward is not possible" has "fast-forward"
 check "  nothing changed" unchanged
 
 # --- A failure after the moves: everything is moved back -----------------------------------------------------------------
+fi
+if shard back; then
 B="$T/back"; fixture "$B"
 BL="$B/local/yggdrasil"
 for n in odin voluspa midgard-react; do leafstate "$BL/$n" >"$T/bback.$n"; done
@@ -476,6 +489,8 @@ run "$REGROUP" "$BL"
 check "  a rerun has nothing to move and verifies (exit 0)" rc_is 0
 
 # --- A failure in the middle of the moves: the leaves moved so far are moved back -------------------------------------
+fi
+if shard mid; then
 M="$T/mid"; fixture "$M"
 ML="$M/local/yggdrasil"
 mkdir -p "$ML/libraries" && chmod 555 "$ML/libraries" # odin moves, then voluspa's mv fails
@@ -493,6 +508,8 @@ check "  odin: rev-parse --show-toplevel is the old path" toplevel_is "$ML/odin"
 check "  odin: the outside worktree resolves" toplevel_is "$M/outside/odin-side"
 
 # --- An abnormal stop in the middle of the moves (test hook: after N moves) --------------------------------------------
+fi
+if shard kill; then
 K="$T/kill"; fixture "$K"
 KL="$K/local/yggdrasil"
 snap "$KL" >"$T/ksnap.0"
@@ -564,6 +581,8 @@ check "  then a run regroups the umbrella (exit 0)" rc_is 0
 check "  and verifies" has "verification passed"
 
 # --- All nine leaves, relative URLs, pins moved in the commits between, a leaf behind its pin ---------------------------
+fi
+if shard nine; then
 LEAVES=(gungnir odin gleipnir jormungandr voluspa havamal helheim-go midgard-react niflheim-local mimir)
 REL_URLS=1
 A="$T/nine"
@@ -593,6 +612,8 @@ LEAVES=(odin voluspa midgard-react mimir)
 REL_URLS=0
 
 # --- Full-clone leaves: a leaf whose .git is a folder, beside absorbed ones ---------------------------------------------
+fi
+if shard full; then
 F="$T/full"; fixture_full "$F" voluspa midgard-react
 FL="$F/local/yggdrasil"
 check "full clones: voluspa's .git is a folder" test -d "$FL/voluspa/.git"
@@ -654,6 +675,8 @@ run "$REGROUP" "$FL"
 check "  a second run says nothing to move" has "nothing to move"
 
 # Full clones: refusals, a SIGKILL in the moves and one in the rollback.
+fi
+if shard fullkill; then
 F2="$T/fullkill"; fixture_full "$F2" voluspa midgard-react
 F2L="$F2/local/yggdrasil"
 fresnap() { snap "$F2L" "$F2/outside" >"$T/fk.0"; }
@@ -756,6 +779,8 @@ for f in "$F2/outside/voluspa-out/.git.ygg-regroupX" "$F2/outside/odin-side/.git
 done
 
 # --- An umbrella that is itself a submodule (its leaves' git dirs are in the outer repo's .git/modules) --------------------
+fi
+if shard nested; then
 N="$T/nested"
 upstream "$N"
 git init -q -b main "$N/up/top"
@@ -777,5 +802,7 @@ check "  midgard-react: the nested worktree resolves" toplevel_is "$NL/realms/mi
 check "  the umbrella's status shows no deleted or untracked leaf folder" super_clean_of "$NL" \
   odin voluspa midgard-react engine/odin libraries/voluspa realms/midgard-react
 
+fi
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 exit "$fail"

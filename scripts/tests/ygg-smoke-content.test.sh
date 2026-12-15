@@ -2,6 +2,8 @@
 # Tests for ygg-smoke-content.sh (content smoke, CS-T02).   scripts/tests/ygg-smoke-content.test.sh
 # A stub `ygg` stands in for the factory and its engine: it logs its arguments and writes the ledger of a run in the
 # project it is given, with the faults a case asks for. No model, no engine, no network, no money.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: equal grouped verdicts one bound contract gitlib scenarios variant refusals.
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,6 +12,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERMETIC_TOOLS="git jq sed" hermetic_enter "$@"
 S="$HERE/.."
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -202,6 +209,18 @@ EOF
 chmod +x "$T/bin/fake-ygg"
 export YGG_CMD="$T/bin/fake-ygg"
 
+# Shared scaffold, made before any section so a section can run alone: the draft library the one-graph, bound,
+# contract, scenarios, variant and refusal sections read (its software-contract graph's contract node uses the
+# step jormungandr/contract, as the draft on the Voluspa branch does, so a run of it must bind a contract, and
+# the stub binds one only with FAKE_BOUND).
+LIB="$T/draft-voluspa"
+voluspa_lib "$LIB"
+mkdir -p "$LIB/graphs/software-contract"
+printf '%s\n' 'name: software-contract' 'nodes:' '  - id: spec' '    step: jormungandr/spec' '  - id: contract' \
+  '    step: jormungandr/contract  # the API contract' '  - id: contract-docs' '    kind: publish' '    from: contract' >"$LIB/graphs/software-contract/graph.yaml"
+one() { smoke --graph voluspa/software-contract --library "$LIB"; }
+
+if shard equal; then
 # --- two equal runs, the reviewers in another order in the second ---
 new_case; FAKE_LIBS_REVERSED=1 smoke
 check "equal runs: exit 0" [ "$rc" -eq 0 ]
@@ -229,6 +248,8 @@ check "both runs use that config" [ "$(grep -c -F -- "--config $W/factory.yaml" 
 check "the sandbox is built before the first run" bash -c 'head -n 1 "$1" | grep -q -F -- "sandbox build --config '"$W"'/factory.yaml --all"' _ "$C/args"
 check "the operator's factory.yaml is as it was" [ "$(wc -l <"$C/it/factory.yaml")" -eq 2 ]
 
+fi
+if shard grouped; then
 # --- a kit whose example has the grouped paths, on a flat umbrella: the config holds the flat folders
 cp "$K/factory.example.yaml" "$T/example.flat"
 sed -e 's|/home/OPERATOR/yggdrasil/odin|/home/OPERATOR/yggdrasil/engine/odin|g' \
@@ -256,6 +277,8 @@ check "realms example, grouped umbrella: no OPERATOR left" bash -c '! grep -q OP
 mv "$T/umbrella" "$T/grouped"; mv "$T/flat" "$T/umbrella"
 cp "$T/example.flat" "$K/factory.example.yaml"
 
+fi
+if shard verdicts; then
 new_case; smoke --no-build
 check "--no-build: exit 0" [ "$rc" -eq 0 ]
 check "--no-build builds nothing" bash -c '! grep -q "^sandbox" "$1"' _ "$C/args"
@@ -292,16 +315,12 @@ check "another gate: never approved" [ "$(grep -c '^approve ' "$FAKE_ARGS_LOG")"
 check "another gate: the run did not end done" fails "the software run did not end done \(exit 3"
 check "another gate: exit 1" [ "$rc" -eq 1 ]
 
+fi
+if shard one; then
 # --- one graph alone (--graph), from a draft library (--library): one run, no comparison ---
 # The draft library: the umbrella's graphs, and the draft graph software-contract, whose node contract uses the step
 # jormungandr/contract, as the draft on the Voluspa branch does. A run of it must bind a contract: the stub binds one
 # only with FAKE_BOUND.
-LIB="$T/draft-voluspa"
-voluspa_lib "$LIB"
-mkdir -p "$LIB/graphs/software-contract"
-printf '%s\n' 'name: software-contract' 'nodes:' '  - id: spec' '    step: jormungandr/spec' '  - id: contract' \
-  '    step: jormungandr/contract  # the API contract' '  - id: contract-docs' '    kind: publish' '    from: contract' >"$LIB/graphs/software-contract/graph.yaml"
-one() { smoke --graph voluspa/software-contract --library "$LIB"; }
 new_case; FAKE_BOUND=1 one
 W5="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
 check "one graph: exit 0" [ "$rc" -eq 0 ]
@@ -330,6 +349,8 @@ check "--library with two graphs: both run" [ "$(grep -c '^run ' "$C/args")" -eq
 check "--library with two graphs: the config's voluspa library is the draft" grep -q -F "voluspa: { dir: $LIB }" "$W6/factory.yaml"
 check "--library with two graphs: exit 0" [ "$rc" -eq 0 ]
 
+fi
+if shard bound; then
 # --- one graph that binds a contract: both leaves hold it, and a check refused a change to it ---
 new_case; FAKE_BOUND=1 one
 check "a bound run: exit 0" [ "$rc" -eq 0 ]
@@ -345,6 +366,8 @@ new_case; FAKE_BOUND=1 FAKE_BOUND_NO_REFUSAL=1 one
 check "no refusal: exit 1" [ "$rc" -eq 1 ]
 check "no refusal: FAIL" fails "no check refused a change to the binding contract"
 
+fi
+if shard contract; then
 # --- a graph with a contract node whose run left no binding contract: the smoke fails, and says so ---
 new_case; one
 check "a contract graph, no contract: exit 1" [ "$rc" -eq 1 ]
@@ -389,6 +412,8 @@ new_case; smoke --graph contract-pack --library "$LIB"
 check "a pack whose pack.yaml names its graph, no contract: exit 1" [ "$rc" -eq 1 ]
 check "a pack whose pack.yaml names its graph, no contract: FAIL" fails "the contract-pack run bound no contract"
 
+fi
+if shard gitlib; then
 # --- a library that is a git folder is read as the run reads it, at its HEAD, not its working tree ---
 GLIB="$T/git-voluspa"
 voluspa_lib "$GLIB"
@@ -409,6 +434,8 @@ new_case; smoke --graph voluspa/untracked --library "$GLIB"
 check "a graph not committed is refused: exit 2" [ "$rc" -eq 2 ]
 check "a graph not committed is refused: says HEAD" has "at HEAD"
 
+fi
+if shard scenarios; then
 # --- a run with scenarios: the scenarios rung's minutes of each task, and the scenarios that never ran ---
 new_case; FAKE_SCENARIOS=1 smoke --graph voluspa/software --library "$LIB"
 check "scenarios: exit 0" [ "$rc" -eq 0 ]
@@ -445,6 +472,8 @@ check "a scenario first run early: FAIL names it" fails "a scenario did not firs
 new_case; smoke --graph voluspa/software --library "$LIB"
 check "no scenarios: no line about them" hasnt "scenario"
 
+fi
+if shard variant; then
 # --- a variant of the kit's script: every role answers from script-NAME.yaml ---
 printf 'sessions: {}\n' >"$K/script-no-api-prefix.yaml"
 new_case; smoke --graph voluspa/software --library "$LIB" --variant no-api-prefix
@@ -499,6 +528,8 @@ check "--variant without --graph: exit 2" [ "$rc" -eq 2 ]
 check "--variant without --graph: says so" has "--variant needs --graph"
 check "--variant without --graph makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
 
+fi
+if shard refusals; then
 # --- the new options' refusals, before anything is made ---
 new_case; smoke --graph
 check "--graph with no graph: exit 2" [ "$rc" -eq 2 ]
@@ -562,6 +593,8 @@ done
 new_case; smoke --nonsense
 check "an unknown option: exit 2" [ "$rc" -eq 2 ]
 
+fi
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 if [ "$fail" -ne 0 ]; then echo "ygg-smoke-content.test: FAILED (the folder $T is left)"; exit 1; fi
 echo "ygg-smoke-content.test: ok"
