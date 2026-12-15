@@ -73,4 +73,4 @@ Mímir's page will move to `standards/mimir/` when the `mimir` repo becomes a su
 - The rules of [`hvergelmir/`](hvergelmir/README.md): `OU-HV-01` and `OU-HV-02`, and the baseline of guarded paths.
 - The [docs standard](docs.md): how every node lays out and checks its docs, and `OU-DO-01`.
 - The [writing styles](writing.md): which style each document uses.
-- The [one-way-in standard](one-way-in.md): how people, agents and the factory use software, `OU-WI-01` to `OU-WI-09`.
+- The [one-way-in standard](one-way-in.md): how people, agents and the factory use software, `OU-WI-01` to `OU-WI-10`.
