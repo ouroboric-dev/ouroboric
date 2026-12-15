@@ -308,4 +308,49 @@ mkrepo ci-dry Makefile "$MK_OK" "$WF/ci.yml" "$(wf '      - run: make -n lint\n'
 mkrepo ci-flag "$WF/ci.yml" "$(wf '      - run: make -f /dev/null lint\n')"
 check "ci, make -n lint (a flag that stops the check running): FAIL" [ "$(wcheck ci ci-dry | cut -d' ' -f1)" = FAIL ]
 check "ci, make -f /dev/null lint: FAIL" [ "$(wcheck ci ci-flag | cut -d' ' -f1)" = FAIL ]
+# blocks (OU-WI-10): a big shell suite needs a selector, and a documented `go test` needs `-run` documented beside it.
+# bigtest <path under $W> <guarded|plain>: a 305-line .test.sh; guarded carries a shard() selector.
+bigtest() { mkdir -p "$W/$1/scripts/tests"
+  { echo '#!/usr/bin/env bash'
+    # shellcheck disable=SC2016  # the generated snippet is data: ${SHARD:-} must not expand here
+    [ "$2" = plain ] || printf '%s\n' '# SHARD=<name> runs one section; unset runs all.' 'shard() { [ -z "${SHARD:-}" ]; }'
+    i=0; while [ $i -lt 305 ]; do echo "echo case$i"; i=$((i + 1)); done
+  } > "$W/$1/scripts/tests/big.test.sh"; }
+bigtest blk-shell-bad plain
+bigtest blk-shell-ok guarded
+mkdir -p "$W/blk-small/scripts/tests" && printf '#!/usr/bin/env bash\necho small\n' > "$W/blk-small/scripts/tests/small.test.sh"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-go-bad AGENTS.md '# Agents\n\n- Build and test: `go test ./...`. Lint: `go vet ./...`.\n' go.mod 'module example.com/x\n\ngo 1.25\n'
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-go-ok AGENTS.md '# Agents\n\n- Build and test: `go test ./...`. One test alone: `go test -run '"'"'^TestFoo$'"'"' ./pkg/`.\n' go.mod 'module example.com/x\n\ngo 1.25\n'
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-web templates/web/AGENTS.md '# Web\n\nRun `npm test`; one file: `vitest run <file>`, one spec: `playwright test <file> -g <name>`.\n'
+mkdir -p "$W/yggdrasil/helheim-go/templates/api" "$W/yggdrasil/midgard-react/templates/web"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+printf '%s\n' '# API template' '' '- Build, test, lint: `go test -race ./...`, `go vet ./...`.' > "$W/yggdrasil/helheim-go/templates/api/AGENTS.md"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+printf '%s\n' '# Web template' '' '- Test: `npm test` (Vitest).' > "$W/yggdrasil/midgard-react/templates/web/AGENTS.md"
+out="$(wcheck blocks blk-shell-bad)"; rc=$?
+check "blocks, a 305-line shell suite with no selector: FAIL naming OU-WI-10 and the file, exit 1" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && [ \$3 = 1 ] && grep -q 'OU-WI-10' <<<\"\$1\" && grep -q 'scripts/tests/big.test.sh' <<<\"\$1\"" _ "$out" x "$rc"
+out="$(wcheck blocks blk-shell-ok)"; rc=$?
+check "blocks, a 305-line shell suite with a shard() selector: PASS, exit 0" \
+  bash -c "[ \"\${1%% *}\" = PASS ] && [ \$3 = 0 ]" _ "$out" x "$rc"
+out="$(wcheck blocks blk-small)"
+check "blocks, a small shell suite is its own block: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-go-bad)"
+check "blocks, AGENTS.md documents go test but never -run: FAIL naming OU-WI-10 and AGENTS.md" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-10' <<<\"\$1\" && grep -q 'AGENTS.md' <<<\"\$1\" && grep -q -- '-run' <<<\"\$1\"" _ "$out"
+out="$(wcheck blocks blk-go-ok)"
+check "blocks, AGENTS.md documents go test -run: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-web)"
+check "blocks, a Vitest/Playwright doc has native filters: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks helheim-go)"
+check "blocks, a realm template documenting go test without -run: FAIL naming the template" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'templates/api/AGENTS.md' <<<\"\$1\"" _ "$out"
+out="$(wcheck blocks midgard-react)"
+check "blocks, a realm web template (Vitest): PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-absent)"
+check "blocks, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "blocks, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw blocks"
 exit $fail
