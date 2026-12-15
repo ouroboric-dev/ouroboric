@@ -1,0 +1,9 @@
+Both findings verified against the current tree (HEAD a46ca9e) and the captured suite run stamped at that HEAD. No new findings: the remaining raw interpolations in `write()` are all validated numbers (size/weight/leading/space/radius, guarded by `is_num`) or `plain()`-scrubbed strings; the refusal path writes nothing on any finding.
+
+---
+
+**quality-1 — closed:** `is_num()` (int/float, never bool) at `scripts/brand/designmd.py:38-40` now guards `space` (must be a list of numbers, `designmd.py:98-99`), every scale step (`:83-84`), every chosen weight (`:92-93`) and every radius (`:106-107`), each a named `is not a number` / `is not a list of numbers` finding, exit 2, nothing written. Tests carrying the hostile values exist and pass: `scripts/tests/brand.test.sh:835-838` (`space = "16"`), `:840-843` (`space = 16`), `:845-854` (dict scale step, dict weight, string radius — one finding each, exactly three lines, nothing written). Captured proof: `full-suite1.txt` stamped `HEAD a46ca9e43e898e5f9846fad5987c3b41c23ff99e` shows those checks `ok` at lines 453, 456, 459 and the whole `brand.test.sh` suite `exit=0` (line 1030); the pre-fix red capture (`fix-red1.txt`, 13 FAIL) and mid-round greens confirm the tests are new and were failing before the fix.
+
+**quality-2 — closed:** `plain()` (`scripts/brand/designmd.py:43-46`) replaces `|` and backticks with spaces for every markdown body cell — colours (`:147`), family/fallback (`:155`), elevation (`:162`) — while the front matter keeps `json.dumps` quoting via `q()`. The test `brand.test.sh:857-864` carries a hostile family `"Pipe|`tick`"` and accent `"#0B5FCC`x"` and asserts via the DMCELL checker that the typography row keeps 6 cells and the colour row 3 with the hostile characters gone. Captured proof: `full-suite1.txt` lines 465-466 `ok` at the current HEAD.
+
+No new findings.

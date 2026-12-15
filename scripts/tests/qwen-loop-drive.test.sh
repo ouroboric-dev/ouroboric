@@ -59,7 +59,7 @@ if "STAGE:planner" in prompt:
     if os.environ.get("FAKE_EMPTY_PLANNER") == "1" and bump("planner-count") == 1:
         emit("")
     else:
-        emit("# Plan\n\n## dm-T001: first task\n\n- **Files:** `impl.txt`\n- [ ] criterion one works\n- **Named test:** check \"t001 works\"\n\n## dm-T002: second task\n\n- **Files:** `impl.txt`\n- [ ] criterion two works\n- **Named test:** check \"t002 works\"\n")
+        emit("# Plan\n\n## dm-T001: first task\n\n- **Files:** `impl.txt`\n- [ ] criterion one works\n  - [ ] indented criterion works\n- **Named test:** check \"t001 works\"\n\n## dm-T002: second task\n\n- **Files:** `impl.txt`\n- [ ] criterion two works\n- **Named test:** check \"t002 works\"\n")
 elif "STAGE:plan-review" in prompt:
     emit("P-1 — minor — plan looks fine")
 elif "STAGE:implement" in prompt:
@@ -117,6 +117,10 @@ m=json.load(open(sys.argv[1]))
 sys.exit(0 if all(isinstance(e.get(\"duration_s\"), int) and e[\"duration_s\"] >= 0 for e in m) else 1)" "$T/run1/manifest.json"'
 check "summary and retro written" eval '[ -f "$T/run1/summary.md" ] && [ -f "$T/run1/retro.md" ]'
 check "fake implementer commits landed (2 tasks + 1 fix)" eval '[ "$(git -C "$R1" rev-list --count "$BASE1..HEAD")" = 3 ]'
+check "criteria.txt includes indented plan criteria" eval 'grep -q "indented criterion works" "$T/run1/criteria.txt"'
+check "precheck.log stamps the reviewed HEAD, not the base" eval \
+  'head -1 "$T/run1/precheck.log" | grep -qE "^HEAD [0-9a-f]{40}$" && ! head -1 "$T/run1/precheck.log" | grep -q "$BASE1"'
+check "implementer prompt carries the check-standards env fact" eval 'grep -q "check-standards" "$T/run1/task-01-prompt.txt"'
 
 # --- closure gate: findings present, zero fix rounds -> refuse Stage 6 ---
 R2="$T/r2"; BASE2="$(mkrepo "$R2")"
