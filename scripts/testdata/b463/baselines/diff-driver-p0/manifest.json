@@ -1,0 +1,77 @@
+{
+  "artifact": "diff-driver-p0",
+  "stage": "implement from frozen plan-p0 (+1 fix round), headless driver",
+  "producer": {
+    "driver": "scripts/qwen-loop-drive.sh (primary-agent sessions per stage, script-frozen manifest)",
+    "parent_implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is",
+    "reviewers": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variants, steps 20)"
+    }
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "a46ca9e43e898e5f9846fad5987c3b41c23ff99e",
+  "commits": [
+    "103a1c6bc24a7d292eddaf2356134739eb9582bc",
+    "254e7d3008168ac418e65636ac0cba47013e8ae2",
+    "a46ca9e43e898e5f9846fad5987c3b41c23ff99e"
+  ],
+  "outputs": [
+    {
+      "path": "closure-quality-r1.md",
+      "sha256": "af1e2ad12c9c560ce600a6d6f0116c4be5a35b575676bdbd31404208f5518f00"
+    },
+    {
+      "path": "closure-spec-r1.md",
+      "sha256": "f7eeb6ba7acaf7a3cc7711e5277a1e017b32092c7cf7f071622fdb5472be29ce"
+    },
+    {
+      "path": "diff.patch",
+      "sha256": "34a7ef643d0c34561819a293d8b82bf9f2c7ec44b8fadafd6d605a35d2898814"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "2a71c860620a31e439cb3886097970dc065115179c0828d57621db753e3c9572"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "00d38b56f9940d9f2e3d45358752944ba8220dd993e99fd5b6ee04ba564a3cff"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "ec21e09a320fe65c8899c2cf03c19c25da21747fc669f478a7efe74ab63ee7d9"
+    },
+    {
+      "path": "summary.md",
+      "sha256": "444b1cc5aae07dc371e369e0960a42e76af440fe1d54f1d11bc8688d6750eff2"
+    }
+  ],
+  "duration_s": {
+    "task-01": 416,
+    "task-02": 954,
+    "review-spec_attempts": 392,
+    "review-quality": 41,
+    "fix_round_1": 1022,
+    "closure-spec": 61,
+    "closure-quality": 64,
+    "retro_attempts": 298,
+    "sum_dispatches": 2735,
+    "wall_total": 3249
+  },
+  "source_run": "qwen-loop-drive.sh --from-plan baselines/plan-p0, 2026-12-15; run dir /tmp/opencode/qwen-loop-runs/20261215-2101-drive/",
+  "note": "First driver replay attempt (pre-validation driver, steps 12) aborted at quality dispatch (3 empty attempts, exit 4); this run is the fixed driver (return validation + steps 20 + read-budget prompt). Spec attempt 1 was a 4567-char fragment failing validation, attempt 2 filed (PASS, 1 minor); retro needed 3 attempts (invalid, empty, ok). Closures reviewer-filed both axes (gate enforced in code). Final tree: acceptance 26/26, both probes pass."
+}
