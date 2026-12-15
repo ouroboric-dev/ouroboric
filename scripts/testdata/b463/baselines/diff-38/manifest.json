@@ -1,0 +1,39 @@
+{
+  "artifact": "diff-38",
+  "stage": "implement (+fix rounds)",
+  "producer": {
+    "implementer": {
+      "model": "qwen3.8-27b",
+      "effort": "medium (server preset; session alias qwen3.8-27b)"
+    },
+    "planner_reviewers": "qwen4-35b-a3b, high (agent variants)"
+  },
+  "inputs": [
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "76fcd7c552fcd3d7e7202d6b0ae4b260a4a7acf2",
+  "commits": [
+    "ecb84c82a2cc4d974b90980f42cc4fd219c93dac",
+    "76fcd7c552fcd3d7e7202d6b0ae4b260a4a7acf2"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "4e3f157c10f85bb8c751d689c52422da91259c7042742dbfec69341d373a9f86"
+    }
+  ],
+  "duration_s": {
+    "implement": 2599,
+    "fix_round": "within reviews+fix (stage total 5281s agent time)"
+  },
+  "source_run": "implementer-swap loop via /qwen-loop (interactive parent)",
+  "note": "Generated with git diff <base>..<head> from the run clone; tree at head_commit is the scored state."
+}

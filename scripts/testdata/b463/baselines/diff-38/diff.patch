@@ -1,0 +1,563 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 57b9153..2d6035a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,8 +37,8 @@ This repo obeys these standards, merged from the top down. A lower one may add o
+   `scripts/tests/company-checks.test.sh`, and its brand checks (`.ouroboric/checks/brand.py`) by
+   `scripts/tests/brand-checks.test.sh`. CI (`.github/workflows/ci.yml`, the check `test`) runs every
+   `scripts/tests/*.test.sh` on each pull request.
+-- The brand tools of step 6: `scripts/brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]|saved] | palette-page DIR | type-page DIR CANDIDATES.json | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE | logo DIR | board [--check] DIR` (`scripts/brand/`: the
+-  pinned Python packages and resvg binaries, `logo.py`, `logoprep.py`, `proposals.py`, `choicepage.py`, `palettepage.py`, `typepage.py`, `foundationspage.py`, `playground.py`, `reference.py`, `recipes.py` (the component recipes and layout classes), `adopt.py` (adopt), `components.json` (the component variants), `foundations.json` (the default foundation candidates), `faces-source.json` and `faces.json` (the curated faces, by direction, and their pins), `pin_faces.py`, `icon-sets-source.json` and `icon-sets.json` (the curated icon sets, by style group, each pinned by its release archive), `pin_icon_sets.py`, `icons.py` (the icon sets' archives and their icons), `iconspage.py` (the icons pages), `iconfetch.py` (icons-fetch and icons-add), `serve.py`, `pagecheck.py`, `board.py`, `design.py`, `fonts.py`, `palette.py`), tested by `scripts/tests/brand.test.sh` with
++- The brand tools of step 6: `scripts/brand.sh setup | adopt DIR | design-md DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]|saved] | palette-page DIR | type-page DIR CANDIDATES.json | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE | logo DIR | board [--check] DIR` (`scripts/brand/`: the
++  pinned Python packages and resvg binaries, `logo.py`, `logoprep.py`, `proposals.py`, `choicepage.py`, `palettepage.py`, `typepage.py`, `foundationspage.py`, `playground.py`, `reference.py`, `recipes.py` (the component recipes and layout classes), `adopt.py` (adopt), `designmd.py` (design-md), `components.json` (the component variants), `foundations.json` (the default foundation candidates), `faces-source.json` and `faces.json` (the curated faces, by direction, and their pins), `pin_faces.py`, `icon-sets-source.json` and `icon-sets.json` (the curated icon sets, by style group, each pinned by its release archive), `pin_icon_sets.py`, `icons.py` (the icon sets' archives and their icons), `iconspage.py` (the icons pages), `iconfetch.py` (icons-fetch and icons-add), `serve.py`, `pagecheck.py`, `board.py`, `design.py`, `fonts.py`, `palette.py`), tested by `scripts/tests/brand.test.sh` with
+   fixtures drawn by `scripts/tests/brand_fixtures.py`. Spec: yggdrasil
+   `docs/2-engineering/specs/2026-10-26-brand-tools.md`.
+ - The kickstart guide, the journey as a procedure for the agent: `docs/3-using/kickstart-guide.md`, tested by `scripts/tests/guide.test.sh`
+diff --git a/docs/3-using/kickstart-guide.md b/docs/3-using/kickstart-guide.md
+index 87ee80e..7f75aaf 100644
+--- a/docs/3-using/kickstart-guide.md
++++ b/docs/3-using/kickstart-guide.md
+@@ -253,8 +253,9 @@ signature) are generated only from the saved settings.
+ 
+ **Run** `brand.sh board DIR`, then `brand.sh reference DIR`, which writes the design system as products will build it: a
+ stylesheet of the components and the layout classes, the final playground as one page without saving, and screenshots in
+-light and dark at three widths.
+-Then the company's checks (`brand.py check` runs the contrast, font, foundation, type, component and icon checks, the accepted
++light and dark at three widths. `brand.sh design-md DIR` writes the company's brand document,
++`docs/7-branding/DESIGN.md`, once, from the chosen tokens and the company's README, in the shape a product's brand copy
++reads. Then the company's checks (`brand.py check` runs the contrast, font, foundation, type, component and icon checks, the accepted
+ exceptions, and whether the generated files, the board and the reference are fresh).
+ 
+ **Approve** the board at the **`brand`** stop. The kept exceptions are on it, with her reasons.
+diff --git a/scripts/brand.sh b/scripts/brand.sh
+index afe7c5f..22996c1 100755
+--- a/scripts/brand.sh
++++ b/scripts/brand.sh
+@@ -177,5 +177,11 @@ case "$cmd" in
+     [ -n "$PY" ] || PY=python3
+     command -v "$PY" >/dev/null || die "adopt needs Python; install python3, python3.12 or python3.13"
+     exec "$PY" -I -B "$LIB/adopt.py" "$1" ;;
+-  *) die "usage: brand.sh setup | adopt DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | palette-page DIR | type-page DIR CANDIDATES.json [--stage S] | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE.html | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]] | logo DIR | board [--check] DIR" ;;
++  design-md)
++    [ $# -eq 1 ] || die "usage: brand.sh design-md DIR"
++    # designmd.py is stdlib-only: it runs on any python3, so a host outside the tools' 3.12/3.13 range is not refused.
++    [ -n "$PY" ] || PY=python3
++    command -v "$PY" >/dev/null || die "design-md needs Python; install python3, python3.12 or python3.13"
++    exec "$PY" -I -B "$LIB/designmd.py" "$1" ;;
++  *) die "usage: brand.sh setup | adopt DIR | design-md DIR | fonts DIR CANDIDATES.json | palette DIR ROUND.json | palette-page DIR | type-page DIR CANDIDATES.json [--stage S] | foundations-page DIR [CANDIDATES.json] | icons-page DIR [--stage S] | icons-fetch DIR SET | icons-add DIR NAME | playground DIR [CANDIDATES.json] | playground-apply DIR --by NAME | reference DIR | serve DIR [--port N] | check-page DIR PAGE.html | logo-prep [--mark] DIR IMAGE | logo-proposals DIR CANDIDATES.json [--choose ALT[:FACE]] | logo DIR | board [--check] DIR" ;;
+ esac
+diff --git a/scripts/brand/designmd.py b/scripts/brand/designmd.py
+new file mode 100644
+index 0000000..c44311c
+--- /dev/null
++++ b/scripts/brand/designmd.py
+@@ -0,0 +1,313 @@
++"""designmd.py -- DIR: the company's brand document, written once. From the chosen tokens
++(docs/7-branding/identity/tokens.json) and the company's README.md, it writes docs/7-branding/DESIGN.md in
++the shape brand-copy reads: front matter with name, description, colors, typography, rounded and spacing, and
++the body sections. It writes nothing else, never edits the tokens, opens no connection, and refuses what it
++cannot write honestly, naming every finding (exit 2). Standard library only: it runs on any python3, the way
++adopt.py does (no PIL; design.py imports PIL, so its SCALE_FOR is copied here by hand)."""
++import json
++import math
++import os
++import re
++import sys
++
++TOKENS_REL = os.path.join("docs", "7-branding", "identity", "tokens.json")
++DESIGN_REL = os.path.join("docs", "7-branding", "DESIGN.md")
++TK = "docs/7-branding/identity/tokens.json"
++COLOURS = ("bg", "surface", "border", "text", "muted", "accent", "accent-text", "on-accent", "ok", "warn", "crit")
++ROLES = ("wordmark", "display", "heading", "body", "ui")
++RADII = ("sm", "md", "lg", "button")
++LEVELS = ("card", "overlay")
++LIST_ITEM = re.compile(r"^(?:[-*+]\s|\d+[.)]\s)")
++HEADING = re.compile(r"^#{1,6}\s")
++# The scale step each type role is set at, and the line-height key it takes (design.py's SCALE_FOR, copied by
++# hand: design.py imports PIL, and this stays on the standard library only).
++SCALE_FOR = {"wordmark": ("display", "display"), "display": ("display", "display"), "heading": ("h2", "heading"),
++             "body": ("body", "body"), "ui": ("small", "body")}
++
++
++def refuse(message):
++    print(f"brand.sh design-md: {message}", file=sys.stderr)
++    return 2
++
++
++def number_of(value, path, findings):
++    """value as a finite float, or a finding that it is not a number; None if refused."""
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        findings.append(f"{path} is not a number")
++        return None
++    try:
++        out = float(value)
++    except (OverflowError, ValueError):
++        findings.append(f"{path} is not a number")
++        return None
++    if not math.isfinite(out):
++        findings.append(f"{path} is not a number")
++        return None
++    return out
++
++
++def chosen_number(where, key, path, findings):
++    """where[key] as a finite float: a missing or null value is 'is not chosen', a malformed or overflowing one
++    'is not a number'; None if refused."""
++    if not isinstance(where, dict) or where.get(key) is None:
++        findings.append(f"{path} is not chosen")
++        return None
++    return number_of(where[key], path, findings)
++
++
++def chosen_text(where, key, path, findings):
++    """where[key] as a non-empty string: a missing or null value is 'is not chosen', a malformed one
++    'is not a string'; None if refused."""
++    if not isinstance(where, dict) or where.get(key) is None:
++        findings.append(f"{path} is not chosen")
++        return None
++    value = where[key]
++    if not isinstance(value, str) or not value.strip():
++        findings.append(f"{path} is not a string")
++        return None
++    return value
++
++
++def fmt(value):
++    """The shortest honest form of a finite float: 400.0 -> 400, 1.25 -> 1.25."""
++    out = float(value)
++    return str(int(out)) if out.is_integer() else repr(out)
++
++
++def main(argv):
++    if len(argv) != 1:
++        return refuse("usage: brand.sh design-md DIR")
++    company = argv[0]
++    try:
++        with open(os.path.join(company, TOKENS_REL), encoding="utf-8") as fh:
++            tokens = json.load(fh)
++    except (OSError, ValueError):
++        return refuse(f"{company}: not a company folder (no {TOKENS_REL})")
++    if not isinstance(tokens, dict):
++        return refuse(f"{company}: not a company folder (no {TOKENS_REL})")
++
++    findings = []
++    if os.path.isfile(os.path.join(company, DESIGN_REL)):
++        findings.append(f"{DESIGN_REL}: already exists (written once, then edited by hand)")
++
++    for key in ("languages", "accepted"):
++        if key not in tokens:
++            findings.append(f"{TK}: no {key} key")
++
++    palettes = {}
++    for mode in ("light", "dark"):
++        table = tokens.get(mode)
++        if not isinstance(table, dict):
++            findings.append(f"{TK}: {mode} is not chosen")
++            continue
++        chosen = {}
++        for key in COLOURS:
++            value = chosen_text(table, key, f"{TK}: {mode}.{key}", findings)
++            if value is not None:
++                chosen[key] = value
++        palettes[mode] = chosen
++
++    type_ = tokens.get("type")
++    fonts = type_.get("fonts") if isinstance(type_, dict) else None
++    scale = type_.get("scale") if isinstance(type_, dict) else None
++    roles = {}
++    if not isinstance(fonts, dict):
++        findings.append(f"{TK}: type.fonts is not chosen")
++    else:
++        for role in ROLES:
++            table = fonts.get(role)
++            if not isinstance(table, dict):
++                findings.extend(f"{TK}: {role}.{f} is not chosen" for f in ("family", "fallback", "weight"))
++                continue
++            family = chosen_text(table, "family", f"{TK}: {role}.family", findings)
++            fallback = chosen_text(table, "fallback", f"{TK}: {role}.fallback", findings)
++            weight = chosen_number(table, "weight", f"{TK}: {role}.weight", findings)
++            roles[role] = (family, fallback, weight)
++
++    steps = {}
++    if isinstance(scale, dict) and scale and all(isinstance(v, dict) for v in scale.values()):
++        findings.append(f"{TK}: type.scale has the old per-role shape: the flat shape is base, ratio, sizes "
++                        "and lineHeight")
++    elif isinstance(scale, dict):
++        base = chosen_number(scale, "base", f"{TK}: type.scale.base", findings)
++        if base is not None and base <= 0:
++            findings.append(f"{TK}: type.scale.base is not positive")
++        sizes = scale.get("sizes")
++        line_heights = scale.get("lineHeight")
++        if not isinstance(sizes, dict) or not sizes:
++            findings.append(f"{TK}: type.scale.sizes is not chosen")
++            sizes = {}
++        if not isinstance(line_heights, dict) or not line_heights:
++            findings.append(f"{TK}: type.scale.lineHeight is not chosen")
++            line_heights = {}
++        for role in ROLES:
++            step, key = SCALE_FOR[role]
++            size = chosen_number(sizes, step, f"{TK}: type.scale.sizes.{step}", findings)
++            leading = chosen_number(line_heights, key, f"{TK}: type.scale.lineHeight.{key}", findings)
++            rem = None
++            if size is not None and base is not None and base > 0:
++                ratio = size / base
++                if math.isfinite(ratio):
++                    rem = round(ratio, 3)
++                else:
++                    findings.append(f"{TK}: type.scale.sizes.{step} is not a number")
++            steps[role] = (rem, leading)
++    else:
++        findings.append(f"{TK}: type.scale is not the flat shape (base, ratio, sizes and lineHeight)")
++
++    radii = {}
++    for key in RADII:
++        value = chosen_number(tokens.get("radius"), key, f"{TK}: radius.{key}", findings)
++        if value is not None:
++            radii[key] = value
++
++    space = tokens.get("space")
++    space_out = []
++    if not isinstance(space, list) or not space:
++        findings.append(f"{TK}: space is not chosen")
++    else:
++        for i, value in enumerate(space):
++            out = number_of(value, f"{TK}: space[{i}]", findings)
++            if out is not None:
++                space_out.append(out)
++
++    breakpoints = tokens.get("breakpoints")
++    bp_out = []
++    if not isinstance(breakpoints, list) or not breakpoints:
++        findings.append(f"{TK}: breakpoints is not chosen")
++    else:
++        for i, value in enumerate(breakpoints):
++            out = number_of(value, f"{TK}: breakpoints[{i}]", findings)
++            if out is not None:
++                bp_out.append(out)
++
++    elevation = {}
++    for key in LEVELS:
++        value = chosen_text(tokens.get("elevation"), key, f"{TK}: elevation.{key}", findings)
++        if value is not None:
++            elevation[key] = value
++
++    name = description = None
++    try:
++        with open(os.path.join(company, "README.md"), encoding="utf-8") as fh:
++            lines = fh.read().split("\n")
++    except (OSError, ValueError):
++        lines = None
++    if lines is None:
++        findings.append("README.md: no title")
++    else:
++        title_at = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
++        if title_at is None:
++            findings.append("README.md: no title")
++        else:
++            name = lines[title_at][2:].strip() or None
++            if name is None:
++                findings.append("README.md: no title")
++            else:
++                for line in lines[title_at + 1:]:
++                    stripped = line.strip()
++                    if not stripped or HEADING.match(stripped) or LIST_ITEM.match(stripped):
++                        continue
++                    description = stripped
++                    break
++                if description is None:
++                    findings.append("README.md: no prose line under the title")
++
++    if findings:
++        for finding in findings:
++            print(f"brand.sh design-md: {finding}", file=sys.stderr)
++        return 2
++
++    doc = ["---",
++           f"name: {json.dumps(name, ensure_ascii=False)}",
++           f"description: {json.dumps(description, ensure_ascii=False)}",
++           "colors:"]
++    for mode in ("light", "dark"):
++        doc.append(f"  {mode}:")
++        doc.extend(f"    {key}: {json.dumps(palettes[mode][key], ensure_ascii=False)}" for key in COLOURS)
++    doc.append("typography:")
++    for role in ROLES:
++        family, fallback, weight = roles[role]
++        rem, leading = steps[role]
++        doc.append(f"  {role}:")
++        doc.append(f"    family: {json.dumps(family, ensure_ascii=False)}")
++        doc.append(f"    fallback: {json.dumps(fallback, ensure_ascii=False)}")
++        doc.append(f"    size: {fmt(rem)}")
++        doc.append(f"    weight: {fmt(weight)}")
++        doc.append(f"    leading: {fmt(leading)}")
++    doc.append("rounded:")
++    doc.extend(f"  {key}: {fmt(radii[key])}" for key in RADII)
++    doc.append("spacing: [" + ", ".join(fmt(v) for v in space_out) + "]")
++    doc.append("---")
++    doc += ["",
++            "## Overview",
++            "",
++            f"{name}.",
++            "",
++            description,
++            "",
++            f"This document is generated from `{TOKENS_REL}` and written once: after that it is edited by hand, "
++            "and the tokens stay the source of truth.",
++            "",
++            "## Colors",
++            "",
++            "The palette, in both schemes. Use only these colours: the token name is the step, the hex is the value.",
++            ""]
++    for mode, label in (("light", "Light"), ("dark", "Dark")):
++        doc.append(f"### {label}")
++        doc.extend(f"- {key}: `{palettes[mode][key]}`" for key in COLOURS)
++        doc.append("")
++    doc += ["### Named Rules",
++            "",
++            "## Typography",
++            "",
++            "The five roles, each set on the type scale. Sizes are in rem of the scale's base; leading is a ratio.",
++            ""]
++    for role in ROLES:
++        family, fallback, weight = roles[role]
++        rem, leading = steps[role]
++        doc.append(f"- {role}: {family} (fallback: {fallback}), {fmt(rem)} rem, weight {fmt(weight)}, "
++                   f"leading {fmt(leading)}")
++    doc += ["",
++            "### Named Rules",
++            "",
++            "## Layout",
++            "",
++            "The spacing scale: " + ", ".join(fmt(v) for v in space_out) +
++            ". The breakpoints: " + ", ".join(fmt(v) for v in bp_out) + ".",
++            "",
++            "### Named Rules",
++            "",
++            "## Elevation & Depth",
++            "",
++            "Two levels, as shadows.",
++            ""]
++    doc.extend(f"- {key}: `{elevation[key]}`" for key in LEVELS)
++    doc += ["",
++            "### Named Rules",
++            "",
++            "## Shapes",
++            "",
++            "The four radii: " + ", ".join(f"{key} {fmt(radii[key])}" for key in RADII) + ".",
++            "",
++            "### Named Rules",
++            "",
++            "## Do's and Don'ts",
++            "",
++            "Do:",
++            "- use only the token scales for colour, type, spacing, radius and elevation;",
++            "- set type by role: wordmark, display, heading, body, ui.",
++            "",
++            "Don't:",
++            "- use values off the scales;",
++            "- add colours, sizes or radii that are not tokens."]
++    try:
++        with open(os.path.join(company, DESIGN_REL), "w", encoding="utf-8") as fh:
++            fh.write("\n".join(doc) + "\n")
++    except OSError:
++        return refuse(f"{DESIGN_REL}: could not be written")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+diff --git a/scripts/tests/brand.test.sh b/scripts/tests/brand.test.sh
+index ff0116f..0426928 100755
+--- a/scripts/tests/brand.test.sh
++++ b/scripts/tests/brand.test.sh
+@@ -583,6 +583,191 @@ check "a folder that is not a company is still refused, as before" [ "$(cat "$C.
+ check "with the same words" says "$C.ng2.out" "not inside the company's repository"
+ fi
+ 
++# design-md (B-463): writes docs/7-branding/DESIGN.md in the shape brand-copy reads, refusing what the brand has not
++# chosen. Its own copy and its own fixtures: it runs in the tools shard and in the fast dm shard alike.
++use dmd; TK="$C/$ID_REL/tokens.json"; DM="$C/docs/7-branding/DESIGN.md"
++dmrun() { "$BRAND" design-md "$C" >"$C.dm.out" 2>&1; echo $? >"$C.dm.code"; }
++# shellcheck disable=SC2329 # these run through check
++dm2() { [ "$(cat "$C.dm.code")" = 2 ]; }
++chosen() {
++  local tk="$1"
++  fx palette "$tk"
++  fx font "$tk" "$C/$ID_REL/fonts/test" "Test Serif" ttf
++  # fx font sets no chosen singular weight: the roles page writes it, so the test writes it too (G-3).
++  python3 - "$tk" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++for role in ("wordmark", "display", "heading", "body", "ui"):
++    t["type"]["fonts"][role]["weight"] = 400
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++  fx accepted "$tk" "target" "44" "The default touch target."
++}
++# shellcheck disable=SC2329 # these run through check
++dm_sections() {
++  local got want
++  got="$(grep -- '^## ' "$1" | sed 's/^## //')"
++  want="Overview
++Colors
++Typography
++Layout
++Elevation & Depth
++Shapes
++Do's and Don'ts"
++  [ "$got" = "$want" ]
++}
++# shellcheck disable=SC2329 # these run through check
++dm_no_motion() { ! grep -qE "^## Components|[Mm]otion" "$1"; }
++# shellcheck disable=SC2329 # these run through check
++dm_all_findings() {
++  [ "$(grep -c "is not chosen" "$1")" = 37 ] &&
++  grep -q "brand.sh design-md: docs/7-branding/identity/tokens.json: light.bg is not chosen" "$1" &&
++  grep -q "docs/7-branding/identity/tokens.json: dark.crit is not chosen" "$1" &&
++  grep -q "docs/7-branding/identity/tokens.json: wordmark.weight is not chosen" "$1" &&
++  grep -q "docs/7-branding/identity/tokens.json: ui.fallback is not chosen" "$1"
++}
++# shellcheck disable=SC2329 # these run through check
++dm_one_weight() {
++  grep -q "body.weight is not chosen" "$1" &&
++  [ "$(grep -c "weight is not chosen" "$1")" = 1 ]
++}
++chosen "$TK"
++cp "$TK" "$C.dm.tokens.orig"
++dmrun
++check "design-md writes the brand document" [ "$(cat "$C.dm.code")" = 0 ]
++check "and edits no tokens" cmp -s "$TK" "$C.dm.tokens.orig"
++check "the six top-level front matter keys, in order" python3 - "$DM" <<'PY'
++import sys
++lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
++assert lines[0] == "---"
++front = lines[1:lines.index("---", 1)]
++top = [line.split(":", 1)[0] for line in front if line and not line[0].isspace()]
++assert top == ["name", "description", "colors", "typography", "rounded", "spacing"], top
++PY
++check "name is the README's title" says "$DM" 'name: "Example Studio"'
++check "description is the first prose line under the title" says "$DM" 'description: "This repository holds the company'
++check "the seven sections, in order" dm_sections "$DM"
++check "and five Named Rules, one under each token section" [ "$(grep -c -- '^### Named Rules$' "$DM")" = 5 ]
++check "and nothing under them" [ -z "$(grep -A1 -- '^### Named Rules$' "$DM" | grep -vE '^(### Named Rules$|--$)' | grep -v '^[[:space:]]*$')" ]
++check "no ## Brand wrapper" lacks_text "$DM" '^## Brand'
++check "no Components section and no motion" dm_no_motion "$DM"
++use dmd2; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++XDG_CACHE_HOME="$T/empty" "$BRAND" design-md "$C" >"$C.dm.out" 2>&1; echo $? >"$C.dm.code"
++check "and it runs without the tools environment" [ "$(cat "$C.dm.code")" = 0 ]
++use dmu; TK="$C/$ID_REL/tokens.json"
++dmrun
++check "design-md refuses what the brand has not chosen" dm2
++check "and names every finding" dm_all_findings "$C.dm.out"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dmn; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++python3 - "$TK" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++del t["languages"]
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++dmrun
++check "design-md refuses tokens that are not canonical" dm2
++check "and names the missing key" says "$C.dm.out" "no languages key"
++check "and names only that finding" [ "$(grep -c "brand.sh design-md: " "$C.dm.out")" = 1 ]
++python3 - "$TK" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++t["languages"] = ["en"]
++del t["accepted"]
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++dmrun
++check "and a missing accepted key" says "$C.dm.out" "no accepted key"
++check "and names only that finding, again" [ "$(grep -c "brand.sh design-md: " "$C.dm.out")" = 1 ]
++python3 - "$TK" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++t["accepted"] = []
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++fx role "$TK"
++dmrun
++check "and the old per-role scale" says "$C.dm.out" "per-role shape"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dmt; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++python3 - "$TK" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++t["type"]["fonts"]["body"]["weight"] = None
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++dmrun
++check "design-md refuses a role without a chosen weight" dm2
++check "and names that role, and only that role" dm_one_weight "$C.dm.out"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dmnc; rm -rf "$C/$ID_REL/tokens.json"
++dmrun
++check "design-md refuses a folder that is not a company" dm2
++check "and says why" says "$C.dm.out" "not a company folder"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dmrt; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++printf 'A paragraph with no title anywhere.\n' >"$C/README.md"
++dmrun
++check "a README without a title" dm2
++check "and says the words" says "$C.dm.out" "README.md: no title"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dmrp; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++printf '# Example Studio\n\n- only a list item\n* and one more\n1. and a numbered one\n' >"$C/README.md"
++dmrun
++check "a README with no prose line under the title" dm2
++check "and says the words" says "$C.dm.out" "no prose line under the title"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++use dme; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++printf 'edited by hand\n' >"$C/docs/7-branding/DESIGN.md"
++dmrun
++check "an existing DESIGN.md" dm2
++check "and says it is written once" says "$C.dm.out" "already exists"
++"$BRAND" design-md "$C" one-more >"$C.dm.out" 2>&1; echo $? >"$C.dm.code"
++check "and a second argument" dm2
++check "with the usage line" says "$C.dm.out" "usage: brand.sh design-md DIR"
++
++# The interpreter refusal (B-463, Q-1): design-md runs before setup, on the system python brand.sh finds, the way
++# adopt does; a host with no Python at all is refused instead of dying with the shell's 127.
++mkdir -p "$T/nopydm"
++for b in bash dirname cat sha256sum cut; do ln -sf "$(command -v "$b")" "$T/nopydm/$b"; done
++env -i PATH="$T/nopydm" HOME="$HOME" "$BRAND" design-md "$C" >"$C.dmpy.out" 2>&1; echo $? >"$C.dmpy.code"
++check "design-md refuses on a host with no Python 3.12 or 3.13, instead of dying with 127" [ "$(cat "$C.dmpy.code")" = 2 ]
++check "and says what it needs" says "$C.dmpy.out" "Python"
++
++# A README.md that is not valid UTF-8 is refused, named, and not a crash (B-463, D-1).
++use dmrb; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++printf '# Example Studio\n\xff\n' >"$C/README.md"
++dmrun
++check "a README with invalid UTF-8" dm2
++check "and says the words" says "$C.dm.out" "README.md: no title"
++check "and names only that finding" [ "$(grep -c "brand.sh design-md: " "$C.dm.out")" = 1 ]
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++
++# A destination that cannot be written is refused, named, and not a crash (B-463, Q-2).
++use dmro; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++chmod a-w "$C/docs/7-branding"
++dmrun
++check "a DESIGN.md that cannot be written" dm2
++check "and says it could not be written" says "$C.dm.out" "could not be written"
++check "with no traceback" lacks_text "$C.dm.out" "Traceback"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++chmod u+w "$C/docs/7-branding"
++
++# A space value that overflows to a non-finite number — a huge integer — is named, and nothing is written
++# (B-463, D-2: coverage for the non-finite path of number_of).
++use dmbig; TK="$C/$ID_REL/tokens.json"; chosen "$TK"
++python3 - "$TK" <<'PY'
++import json, sys
++t = json.load(open(sys.argv[1]))
++t["space"] = [10**400]
++json.dump(t, open(sys.argv[1], "w"), indent=2)
++PY
++dmrun
++check "a huge integer in space" dm2
++check "and names the space value" says "$C.dm.out" "space\[0\] is not a number"
++check "and writes no file" [ ! -e "$C/docs/7-branding/DESIGN.md" ]
++
+ fi
+ if shard fonts; then
+ # files. The library is a folder here, reached through file://; nothing is fetched from the network.
