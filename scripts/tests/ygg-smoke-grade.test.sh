@@ -2,6 +2,8 @@
 # Tests for ygg-smoke-grade.sh, ygg-smoke-real.sh and ygg-cost.sh.   scripts/tests/ygg-smoke-grade.test.sh
 # A fake `ygg`, a fake `podman` and a fake `devcontainer` stand in for the real tools: no model, no engine, no
 # network, no money. The task folder is a small made-up mimir with a made-up public suite.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: cost grade suite real.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,6 +11,11 @@ S="$HERE/.."
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -130,6 +137,11 @@ D="$T/it"
 newest() { find "$D" -maxdepth 1 -type d -name "$1" | sort | tail -n 1; } # the newest folder the script made
 gargs=(--folder "$D" --tasks "$M" --odin "$T/odin")
 
+# Shared scaffold, made before any section so a section can run alone: the folder's factory.yaml the grade,
+# suite and real sections need (the grade section's missing-file case removes it first).
+printf 'sandbox:\n  engine: unix:///run/ygg-test.sock\n' >"$D/factory.yaml"
+
+if shard cost; then
 # --- ygg-cost.sh.
 L="$T/ledger.jsonl"
 {
@@ -162,9 +174,13 @@ check "and the good fields still count" has "1 session line(s): 0 tokens in, 7 o
 run "$S/ygg-cost.sh" "$T/nope.jsonl"
 check "a missing ledger is refused" test "$rc" -eq 2
 
+fi
+
+if shard grade; then
 # --- ygg-smoke-grade.sh.
 run "$S/ygg-smoke-grade.sh" --nope
 check "an unknown flag is refused" test "$rc" -eq 2
+rm -f "$D/factory.yaml"
 run "$S/ygg-smoke-grade.sh" "${gargs[@]}"
 check "a missing factory.yaml is refused" test "$rc" -eq 2
 printf 'sandbox:\n  engine: unix:///run/ygg-test.sock\n' >"$D/factory.yaml"
@@ -231,6 +247,9 @@ wait "$gpid" 2>/dev/null
 sleep 3
 check "a smoke that is killed leaves no poller of the engine behind" test -z "$(pgrep -f "ygg-smoke-grade.sh --folder $D" || true)"
 
+fi
+
+if shard suite; then
 # --- ygg-smoke-grade.sh against a suite folder that is not the script's (--suite-dir, --reference).
 # Stand-ins: a task, a suite store with a recognisable scenario id, a reference solution and a fake npm.
 mkdir -p "$M/client-gallery-lite"
@@ -341,6 +360,9 @@ run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir
 check "a suite folder under the folder of --folder needs no --suite-engine" test "$rc" -eq 0
 check "and adds no mount" test "$(grep -c 'host:' "$(newest "smoke-grade-*")/reference/factory.yaml")" -eq 1
 
+fi
+
+if shard real; then
 # --- ygg-smoke-real.sh. The credentials are made-up values; none may appear anywhere in the output.
 MARK_A='sekret-claude-0123456789'
 MARK_B='sekret-openrouter-9876543210'
@@ -421,4 +443,7 @@ check "the only uses of the credentials file are the existence test, grep -c on 
 check "exactly two lines source the credentials file, both in subshells" test "$(grep -c '^[[:space:]]*\. "\$envfile"' "$S/ygg-smoke-real.sh")" -eq 2
 check "the credentials file is not read by cat, head, tail, sed or awk" test -z "$(grep -E '(cat|head|tail|sed|awk|cut) [^|]*envfile' "$S/ygg-smoke-real.sh")"
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit "$fail"

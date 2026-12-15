@@ -5,6 +5,8 @@
 # asks for. It is a fake engine too: its run waits for the script to stop the database, as a stub `podman` records
 # it, and stops at check-unavailable only then. A stub `oasdiff` is the host's. No model, no engine, no network, no
 # money. The test's folder is left in TMPDIR.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: good faults refusals fixtures.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +17,11 @@ HERMETIC_TOOLS="git jq python3" hermetic_enter "$@"
 S="$(cd "$HERE/.." && pwd)"
 F="$S/testdata/smoke-review-loop"
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -298,6 +305,7 @@ chmod +x "$T/bin/fake-ygg"
 export YGG_CMD="$T/bin/fake-ygg"
 printf '#!/bin/sh\necho 0.89.0\n' >"$T/bin/devcontainer"; chmod +x "$T/bin/devcontainer"
 
+if shard good; then
 # --- the three proofs on a run that behaves ---
 new_case; smoke
 check "a good proof: exit 0" [ "$rc" -eq 0 ]
@@ -347,6 +355,9 @@ check "no image is built unless asked" bash -c '! grep -q "^sandbox build" "$1"'
 new_case; smoke --build
 check "--build builds the images of the two build realms and of the runtime realm first" bash -c 'head -n 1 "$1" | grep -q "^sandbox build .*--realm helheim-go --realm midgard-react --realm niflheim-local$"' _ "$C/args"
 
+fi
+
+if shard faults; then
 # --- each fault is a failed check ---
 new_case; FAKE_ONE_REVIEW=1 smoke
 check "a loop whose first reviewer alone looks: exit 1" [ "$rc" -eq 1 ]
@@ -397,6 +408,9 @@ new_case; FAKE_DNS_FAULT=1 smoke
 check "a service that did not answer another check once: the proof still passes" [ "$rc" -eq 0 ]
 check "and the script counts it" has "NOTE  1 other check(s) met a service that did not answer"
 
+fi
+
+if shard refusals; then
 # --- refusals, before anything is made ---
 made() { [ -n "$(find "$C/it" -maxdepth 1 -name 'smoke-review-loop-*')" ]; }
 nothing_made() { ! made && [ ! -s "$C/args" ] && [ ! -s "$C/engine/calls" ]; }
@@ -448,6 +462,9 @@ check "an engine that is not rootless stops the smoke: exit 2" [ "$rc" -eq 2 ]
 check "and says so" has "not rootless"
 check "and makes nothing" bash -c '[ -z "$(find "$1/it" -maxdepth 1 -name "smoke-review-loop-*")" ] && [ ! -s "$1/args" ]' _ "$C"
 
+fi
+
+if shard fixtures; then
 # --- the fixtures ---
 steps() { awk -v k="  $1:" '$0 == k {on=1; next} on && /^  [a-z]/ {exit} on && /^    - / {n++} END {print n+0}' "$F/script.yaml"; }
 check "the first task's implementer has two sessions" [ "$(steps studio-t001-implement)" -eq 2 ]
@@ -463,6 +480,9 @@ check "the spec names a leaf of each build realm, and the runtime realm" bash -c
 check "the scripted answers hold no real company's name" bash -c 'grep -q "Example Studio" "$1/script.yaml" && grep -q "Example Studio" "$1/brief.md"' _ "$F"
 check "every scripted session is there" bash -c 'for k in design spec conformance ui-outline ui-recipes ui-screen-status plan reuse-review studio-t002-implement studio-t004-implement retro; do grep -q "^  $k:$" "$1" || exit 1; done' _ "$F/script.yaml"
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 if [ "$fail" -ne 0 ]; then echo "ygg-smoke-review-loop.test: FAILED (the folder $T is left)"; exit 1; fi
 echo "ygg-smoke-review-loop.test: ok"
