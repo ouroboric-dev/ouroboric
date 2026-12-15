@@ -99,9 +99,15 @@ Extracted reports: `baselines/cells-2026-12-15/`.
   (reproduces and widens the untested-refusals major in ~2m) but carries one false-positive major
   and misjudges the numeric-crash defects as merely untested. Not a sole gate in either role; an
   implementer cell is not justified until packet discipline improves (backlog B-473).
-- **JSON-format bench**: in progress in a parallel session per the prep packet in
-  `/tmp/opencode/json-findings/` (12 dispatches on the post-fix frozen diff, production agents).
-  Recorded here on completion per its pre-registered decision rule; no partial numbers yet.
+- **JSON-format bench (B-474, completed 2026-12-15): retain free text.** 12 dispatches (3 repeats ×
+  both reviewers × free/JSON arms, production shell-denied agents, post-fix frozen diff, blind-coded).
+  JSON passed parse (6/6 strict-valid first try), empties (0/6 both arms) and cost (median 129s vs
+  169s free, 2 vs 4.5 steps) but **failed substance**: matched+unique-true JSON 4 < free 8, and JSON
+  lost the named major Q-major-2 (values unasserted) that quality-free recovered. Two JSON returns
+  were valid empty-findings passes on a diff containing defects. Per the pre-registered rule: no
+  adoption; a retest requires a new bench, not a repair. Frozen record:
+  `baselines/cells-2026-12-15/json-{summary.md,metrics.json,schema.json,bench-packet.md,recording-sheet.tsv}`;
+  raw event streams (2.9M) remain on the operator machine under `/tmp/opencode/json-findings/results/raw/`.
 
 ## Confounds (read before quoting any number)
 
