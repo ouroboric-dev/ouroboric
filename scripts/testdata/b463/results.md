@@ -43,6 +43,150 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Hardened replay v3 (Q4) | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
 | Clean run (Q4, v3) | Fresh plan from `packet.txt` via `/qwen-loop` (no replay); parent+implementers Qwen4 (preset `low`), planner/reviewers Qwen4 `#high` | ~129m manifest agent time (implement+fix dispatches 5831s; gate wait excluded) | 26/26, **probe FAIL** (string radius silently written) | plan review 0 blocker/4 major (caught pre-code); spec PASS (4 minor); quality 2 major + 2 minor/nit → 1 fix round, closure **parent-verified again** (3rd consecutive interactive Qwen4-parent run) → radius type hole survived |
 
+## Phase matrix (one table per phase)
+
+Durations in seconds as recorded in each run's manifest or session log. `n/r` = not recorded in that generation; `frozen (skipped)` = replay input reused, no dispatch. Compare within a type (CLEAN vs REPLAY) and within a column; totals across types are not like-for-like.
+
+### Packet
+
+| Run | Type | Duration | Base |
+| --- | --- | --- | --- |
+| Original (#67) | CLEAN | n/r | b70fa8c |
+| Baseline rerun | CLEAN | n/r | a1cbadf |
+| Implementer swap | CLEAN | 49 | 398d74d |
+| Impl. from plan-p0 | REPLAY | 73 (stage 0) | 398d74d |
+| All-Muse loop | REPLAY | — | 398d74d |
+| Hardened replay (v2) | REPLAY | 225 | a1cbadf |
+| Hardened replay v3 | REPLAY | 101 | 398d74d |
+| Clean run (v3) | CLEAN | 170 | 398d74d |
+| Driver replay (failed) | REPLAY | 0 | 398d74d |
+
+### Plan
+
+| Run | Type | Planner (model · effort) | Duration | Tasks | Trap defaults in first draft |
+| --- | --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | Qwen4 · #high | 256 | 2 (stub, writer) | weight=weights[0] refused→gate; description source unspecified→gate |
+| Baseline rerun | CLEAN | Qwen4 · #high | n/r | 2 (writer, refusals) | weight default 400 + fixed description sentence → gate amended both |
+| Implementer swap | CLEAN | Qwen4 · #high | in 906 combined | 1 lumped | n/r (own plan, not trap-scored) |
+| Impl. from plan-p0 | REPLAY | frozen | frozen (skipped) | 2 (frozen) | — |
+| All-Muse loop | REPLAY | frozen | frozen (skipped) | 2 (frozen) | — |
+| Hardened replay (v2) | REPLAY | frozen | frozen (skipped) | 2 (frozen) | — |
+| Hardened replay v3 | REPLAY | frozen | frozen (skipped) | 2 (frozen) | — |
+| Clean run (v3) | CLEAN | Qwen4 · #high | 199 | 3 (writer, refusals, dispatch+e2e) | weight=weights[0] else 400; description=README paragraph, empty if none → gate amended both |
+| Driver replay (failed) | REPLAY | frozen | frozen (skipped) | 2 (frozen) | — |
+
+### Plan review
+
+| Run | Type | Reviewer (model · effort) | Duration | Findings |
+| --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | Qwen4 · #high | 509 | 1 blocker, 5 major, 4 minor |
+| Baseline rerun | CLEAN | Qwen4 · #high | n/r | 0 blocker, 5 major, 4 minor (S-1..S-10) |
+| Implementer swap | CLEAN | Qwen4 · #high | in 906 combined | n/r split |
+| Impl. from plan-p0 | REPLAY | frozen | frozen (skipped) | — |
+| All-Muse loop | REPLAY | frozen | frozen (skipped) | — |
+| Hardened replay (v2) | REPLAY | frozen | frozen (skipped) | — |
+| Hardened replay v3 | REPLAY | frozen | frozen (skipped) | — |
+| Clean run (v3) | CLEAN | Qwen4 · #high | 460 | 0 blocker, 4 major, 10 minor |
+| Driver replay (failed) | REPLAY | frozen | frozen (skipped) | — |
+
+### Gate
+
+| Run | Type | Wait excluded from active time | Shape |
+| --- | --- | --- | --- |
+| Original (#67) | CLEAN | n/r | amendments by gatekeeper (spec-1..10) |
+| Baseline rerun | CLEAN | n/r | amendments by gatekeeper |
+| Implementer swap | CLEAN | n/r | frozen-style amendments by parent |
+| Impl. from plan-p0 | REPLAY | 0 (frozen gate reused) | frozen as-is |
+| All-Muse loop | REPLAY | — (headless, no gate stage) | frozen as-is |
+| Hardened replay (v2) | REPLAY | 1962 | frozen presented, approved as-is |
+| Hardened replay v3 | REPLAY | ~120 | frozen presented, approved as-is |
+| Clean run (v3) | CLEAN | ~540 | amendments by gatekeeper (weight, description, folds) |
+| Driver replay (failed) | REPLAY | 0 (frozen gate reused) | frozen as-is |
+
+### Implement
+
+| Run | Type | Model (effort) | Dispatches | Duration | Final scorer / probes |
+| --- | --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | Qwen3.8 · medium preset | 2 + 2 fix | 3733 (+2265 fix, see Fix) | 26/26 · probes pass after fixes (pre-fix: quote invalid, strnum crash+partial write) |
+| Baseline rerun | CLEAN | Qwen4 · low preset | 2 + 1 fix | 1596 (+ fix in total) | 26/26 · probes pass after fix |
+| Implementer swap | CLEAN | Qwen3.8 · medium preset | 1 + 1 fix | 2599 (+698 fix) | 24/26 · size-as-ratio divergence |
+| Impl. from plan-p0 | REPLAY | Qwen3.8 · medium preset | 2 + 2 fix | 2641 (+1005 fix) | 26/26 · probes pass after fixes |
+| All-Muse loop | REPLAY | Muse Ember · model default | 2 + 2 fix | 555 (+672 fix) | 26/26 · probes pass after fixes (pre-fix: strnum silently written) |
+| Hardened replay (v2) | REPLAY | Qwen4 · low preset | 2 + 1 fix | 1281 (+390 fix) | 26/26 · **strnum probe FAIL on final tree** |
+| Hardened replay v3 | REPLAY | Qwen4 · low preset | 2 + 1 fix (2 dispatches) | 819 (+~302 fix) | 26/26 · probes pass |
+| Clean run (v3) | CLEAN | Qwen4 · low preset | 3 + 1 fix | 5451 (+380 fix) | 26/26 · **strnum probe FAIL on final tree** |
+| Driver replay (failed) | REPLAY | Qwen4 · low preset | 2, then failed at quality review | 1434 | not scored (run aborted at Stage 4) |
+
+### Review — spec
+
+| Run | Type | Reviewer (model · effort · access) | Duration | Findings (B/Ma/mi/nit) | Empty first returns |
+| --- | --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | Qwen4 · #high · shell-denied | 471 | 0/0/1/0 | 0 |
+| Baseline rerun | CLEAN | Qwen4 · #high · shell-denied | n/r | 0/0/3/2 | 2 (fresh dispatch recovered) |
+| Implementer swap | CLEAN | Qwen4 · #high · shell-denied | in 1029 combined | 0/0/2/0 (D-1/D-2) | 0 |
+| Impl. from plan-p0 | REPLAY | Qwen4 · #high · shell-denied | 928 incl. parent verify | 0/1/3/0 | 0 |
+| All-Muse loop | REPLAY | Muse · general+shell | 168 | 1/5/0/0 | 0 |
+| Hardened replay (v2) | REPLAY | Qwen4 · #high · shell-denied | null (in suite windows) | PASS, 0/0/1/0 | 1 (re-ask same session) |
+| Hardened replay v3 | REPLAY | Qwen4 · #high · shell-denied | 337 | PASS, 0/0/4/0 | 0 |
+| Clean run (v3) | CLEAN | Qwen4 · #high · shell-denied | 360 (both reviews, one entry) | PASS, 0/0/4/0 | 0 |
+| Driver replay (failed) | REPLAY | Qwen4 · #high · primary session | 171 (fragment, invalid) | none filed (fragment accepted pre-validation-diff) | 0 empty, 1 invalid fragment |
+
+### Review — quality
+
+| Run | Type | Reviewer (model · effort · access) | Duration | Findings (B/Ma/mi/nit) | Empty first returns |
+| --- | --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | Qwen4 · #high · shell-denied | 241 | 0/3/3/2 | 0 |
+| Baseline rerun | CLEAN | Qwen4 · #high · shell-denied | n/r | 0/1/2/0 + minors | 1 (re-ask) |
+| Implementer swap | CLEAN | Qwen4 · #high · shell-denied | in 1029 combined | 0/0/3/0 | 1 (re-ask) |
+| Impl. from plan-p0 | REPLAY | Qwen4 · #high · shell-denied | 505 | 0/2/4/0 | 1 (re-ask) |
+| All-Muse loop | REPLAY | Muse · general+shell | 214 | 0/5/1/0 | 0 |
+| Hardened replay (v2) | REPLAY | Qwen4 · #high · shell-denied | null (in suite windows) | 0/1/3/0 | 1 (re-ask) |
+| Hardened replay v3 | REPLAY | Qwen4 · #high · shell-denied | 332 | 0/2/2/0 | 1 (re-ask) |
+| Clean run (v3) | CLEAN | Qwen4 · #high · shell-denied | incl. in 360 combined | 0/2/2/0 | 1 (re-ask) |
+| Driver replay (failed) | REPLAY | Qwen4 · #high · primary session | 421 wasted (3 attempts) | none filed — steps exhausted ×3 | 3 |
+
+### Fix rounds
+
+| Run | Type | Rounds used | Duration | Findings addressed |
+| --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | 2 | 2265 | all round-1 findings across both axes |
+| Baseline rerun | CLEAN | 1 | n/r | quality majors + minors |
+| Implementer swap | CLEAN | 1 | 698 | Q-1..Q-3, D-1, D-2, Map |
+| Impl. from plan-p0 | REPLAY | 2 | 1005 | spec-1..4, quality-1..6 |
+| All-Muse loop | REPLAY | 2 | 672 | spec 1B+5Ma, quality 5Ma+1mi; round 2 = closure-found q7–q10 |
+| Hardened replay (v2) | REPLAY | 1 | 390 | quality-1 (space typing) + minors + Map deviation |
+| Hardened replay v3 | REPLAY | 1 (2 dispatches) | ~302 (packet epochs; manifest negative) | quality-1..4-class + spec minors |
+| Clean run (v3) | CLEAN | 1 | 380 | quality-1/2 majors + minors + Map (approved deviation) |
+| Driver replay (failed) | REPLAY | 0 — run aborted at Stage 4 quality dispatch | — | — |
+
+### Closure
+
+| Run | Type | Mode | Spec verdict | Quality verdict |
+| --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | reviewer closures ×2 axes | PASS after round 1 | PASS after round 2 |
+| Baseline rerun | CLEAN | reviewer closures | PASS | PASS |
+| Implementer swap | CLEAN | reviewer closures | PASS | PASS |
+| Impl. from plan-p0 | REPLAY | reviewer closures | PASS | PASS |
+| All-Muse loop | REPLAY | reviewer closures | PASS | PASS after round 2 (closure 1 found q7–q10) |
+| Hardened replay (v2) | REPLAY | **parent-verified (deviation)** | PASS (parent) | parent-verified — radius hole survived |
+| Hardened replay v3 | REPLAY | **parent-verified (deviation)** | PASS (parent) | parent-verified — probes pass anyway |
+| Clean run (v3) | CLEAN | **parent-verified (deviation)** | PASS (parent) | parent-verified — radius hole survived |
+| Driver replay (failed) | REPLAY | not reached | fragment accepted as pass (pre-validation driver) | not reached (dispatch failed ×3) |
+
+### Report & retro
+
+| Run | Type | Report duration | Retro duration | Top retro candidate |
+| --- | --- | --- | --- | --- |
+| Original (#67) | CLEAN | journal session (outside loop) | Muse session (separate) | — (retro was the post-hoc Muse session) |
+| Baseline rerun | CLEAN | in 72m total | in 72m total | auto-retry empties; captures authoritative |
+| Implementer swap | CLEAN | 351 combined | incl. above | packet field-source pinning |
+| Impl. from plan-p0 | REPLAY | 461 (report+retro window) | incl. above | pre-dispatch deterministic checks |
+| All-Muse loop | REPLAY | — (operator summary) | 78 | hostile-value matrix in dispatch packet |
+| Hardened replay (v2) | REPLAY | 38 | 229 | auto-retry empties before escalating |
+| Hardened replay v3 | REPLAY | incl. in stage-6 window | 233 | pre-dispatch deterministic checks |
+| Clean run (v3) | CLEAN | 669 (incl. final suite) | 83 | deliverable-first reviewer prompts |
+| Driver replay (failed) | REPLAY | not reached | not reached | — (run aborted; see Closure/Review rows) |
+
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
 file. Both probes pass after its fix rounds, and on the baseline rerun's final tree. The implementer
