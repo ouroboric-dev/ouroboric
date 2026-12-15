@@ -2,12 +2,19 @@
 # Tests for the plan-* scripts, which author and execute implementation plans.   scripts/tests/plan-tools.test.sh
 # Needs git, python3 and go on PATH. A tiny Go module (no dependencies, so no network) stands in for a
 # plan's component repo, and a stub stands in for the reuse linter.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: generate files replay blocks task land states red defences.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$HERE/.."
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -84,6 +91,23 @@ go test ./...
 ```
 EOF
 
+# Shared scaffold, made before any section so a section can run alone: the plan generated from part1.md (the
+# replay and executor sections read it; the generate section regenerates it for its own checks), a plan whose
+# code holds a heading-looking line, and the SDD workspace the executor sections run in.
+run python3 -I "$S/plan-generate.py" "$REF" "$T/plan.md" "$T/part1.md"
+# A heading-looking line inside a code block is the code's, not a new task (a test of a plan reader has them).
+# shellcheck disable=SC2016  # the printf format holds literal backticks and $, not expansions
+printf '### Task fx-T031: a task whose code holds a heading\n\n**Files (in `app`):**\n- Create: `inner.txt`\n\nWrite `inner.txt`:\n\n````text\nfirst\n### Task fx-T032: not a task\nlast\n````\n\n### Task fx-T033: the next task\n\n**Files (in `app`):**\n- Create: `next.txt`\n\nWrite `next.txt`:\n\n```text\nnext\n```\n' > "$T/fenced-heading.md"
+# --- An SDD workspace for the executor scripts: <root>/.superpowers/sdd/<slug>/plan-path names the plan.
+U="$T/umbrella"
+WS="$U/.superpowers/sdd/tasks-p"
+mkdir -p "$WS" "$U/docs/plans/p"
+cp "$T/plan.md" "$U/docs/plans/p/tasks.md"
+printf 'docs/plans/p/tasks.md\n' > "$WS/plan-path"
+fresh_app() { rm -rf -- "$U/app"; git clone -q "$REF/app" "$U/app" && git -C "$U/app" checkout -q "$B0"; }
+fresh_app
+
+if shard generate; then
 # --- plan-generate.py
 run python3 -I "$S/plan-generate.py" "$REF" "$T/plan.md" "$T/part1.md"
 check "generate expands file and diff directives from the task commits" \
@@ -99,6 +123,8 @@ run python3 -I "$S/plan-generate.py" "$REF" "$T/unknown-plan.md" "$T/unknown.md"
 check "generate names an unknown task id instead of crashing" \
   bash -c "[ $rc != 0 ] && grep -q 'unknown task zz-T009' '$T/out' && ! grep -q Traceback '$T/out'"
 
+fi
+if shard files; then
 # --- plan-generate.py: the files, size and steps directives
 mkdir -p "$REF/big" && git init -q "$REF/big"
 printf 'module example.test/big\n\ngo 1.21\n' > "$REF/big/go.mod"
@@ -176,7 +202,10 @@ check "replay sets the executable bit the marker asks for, and only that" \
 printf 'app %s fx-T001\napp %s fx-T002\n' "$C1" "$C2" > "$REF/tasks.map"
 rm -f "$REF/red.txt"
 
+fi
+if shard replay; then
 # --- plan-replay.py
+run python3 -I "$S/plan-generate.py" "$REF" "$T/plan.md" "$T/part1.md" # the plan the generate section would have made
 WORK="$T/work"; mkdir "$WORK"
 git clone -q "$REF/app" "$WORK/app" && git -C "$WORK/app" checkout -q "$B0"
 run python3 -I "$S/plan-replay.py" "$T/plan.md" "$WORK"
@@ -188,24 +217,14 @@ check "replay leaves the code the task commits left" \
 printf '### Task zz-T001: elsewhere\n\n**Files (in `other`):**\n- Create: `x.go`\n' > "$T/other.md"
 run python3 -I "$S/plan-replay.py" "$T/other.md" "$WORK"
 check "replay skips a task whose repo is not in the work directory" bash -c "[ $rc = 0 ] && grep -q 'zz-T001: skipped' '$T/out'"
-# A heading-looking line inside a code block is the code's, not a new task (a test of a plan reader has them).
-# shellcheck disable=SC2016  # the printf format holds literal backticks and $, not expansions
-printf '### Task fx-T031: a task whose code holds a heading\n\n**Files (in `app`):**\n- Create: `inner.txt`\n\nWrite `inner.txt`:\n\n````text\nfirst\n### Task fx-T032: not a task\nlast\n````\n\n### Task fx-T033: the next task\n\n**Files (in `app`):**\n- Create: `next.txt`\n\nWrite `next.txt`:\n\n```text\nnext\n```\n' > "$T/fenced-heading.md"
 WORK3="$T/work3"; mkdir "$WORK3"
 git clone -q "$REF/app" "$WORK3/app" && git -C "$WORK3/app" checkout -q "$B0"
 run python3 -I "$S/plan-replay.py" "$T/fenced-heading.md" "$WORK3"
 check "replay keeps a heading inside a code block with its task" \
   bash -c "[ $rc = 0 ] && grep -q 'fx-T031: 1 blocks applied' '$T/out' && grep -q 'fx-T033: 1 blocks applied' '$T/out' && ! grep -q 'fx-T032' '$T/out' && grep -q '^### Task fx-T032: not a task\$' '$WORK3/app/inner.txt' && grep -q '^last\$' '$WORK3/app/inner.txt'"
 
-# --- An SDD workspace for the executor scripts: <root>/.superpowers/sdd/<slug>/plan-path names the plan.
-U="$T/umbrella"
-WS="$U/.superpowers/sdd/tasks-p"
-mkdir -p "$WS" "$U/docs/plans/p"
-cp "$T/plan.md" "$U/docs/plans/p/tasks.md"
-printf 'docs/plans/p/tasks.md\n' > "$WS/plan-path"
-fresh_app() { rm -rf -- "$U/app"; git clone -q "$REF/app" "$U/app" && git -C "$U/app" checkout -q "$B0"; }
-fresh_app
-
+fi
+if shard blocks; then
 # --- plan-blocks.py
 run python3 -I "$S/plan-blocks.py" "$WS" fx-T001
 check "blocks lists a task's blocks with kind and target" \
@@ -241,6 +260,8 @@ run python3 -I "$S/plan-blocks.py" "$WS4" fx-T033 0 1
 check "blocks makes a file executable when the plan marks it, and no other" \
   bash -c "[ $rc = 0 ] && [ -x '$U/app/run.sh' ] && [ ! -x '$U/app/plain.txt' ]"
 
+fi
+if shard task; then
 # --- plan-task-start.sh
 fresh_app
 run "$S/plan-task-start.sh" "$WS" fx-T001 app
@@ -268,6 +289,8 @@ check "task-done records nothing and passes the exit code on when the command fa
 run "$S/plan-task-done.sh" "$WS" fx-T002 app "$B0" echo oops
 check "task-done wants -- before the command" bash -c "[ $rc = 2 ]"
 
+fi
+if shard land; then
 # --- plan-task-land.sh
 mkdir -p "$T/bin"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/uvx"; chmod +x "$T/bin/uvx"
@@ -291,6 +314,8 @@ run env PATH="$T/bin:$PATH" "$S/plan-task-land.sh" "$WS" fx-T002 app
 check "task-land exits 1 when the licence check fails" bash -c "[ $rc = 1 ] && grep -q 'reuse: FAIL' '$T/out'"
 unset PLAN_REFERENCE
 
+fi
+if shard states; then
 # --- plan-states.sh
 run "$S/plan-states.sh" "$REF" app "$B0" good
 check "states tests every task commit on its own" \
@@ -300,6 +325,8 @@ check "states reports a commit that fails and exits 1" bash -c "[ $rc = 1 ] && g
 check "states leaves no worktree behind in the reference repo" \
   bash -c "[ \$(git -C '$REF/app' worktree list | wc -l) = 1 ]"
 
+fi
+if shard red; then
 # --- plan-red.sh
 run "$S/plan-red.sh" "$REF"
 check "red shows the first failure of each task's tests against its parent commit" \
@@ -307,6 +334,8 @@ check "red shows the first failure of each task's tests against its parent commi
 check "red leaves no worktree behind in the reference repo" \
   bash -c "[ \$(git -C '$REF/app' worktree list | wc -l) = 1 ]"
 
+fi
+if shard defences; then
 # --- plan-defences.py: remove a defence, run the test that should catch it, put the code back
 DW="$T/defw"; mkdir "$DW"
 git clone -q "$REF/app" "$DW/app" && git -C "$DW/app" checkout -q "$C2"
@@ -331,5 +360,6 @@ run python3 -I "$S/plan-defences.py" "$DW" "$T/rows.json" fx-T001
 check "defences refuses a file with changes that aren't committed, and leaves it as it is" \
   bash -c "[ $rc != 0 ] && grep -q \"aren't committed\" '$T/out' && grep -q 'edited by hand' '$DW/app/greet.go'"
 git -C "$DW/app" checkout -q -- greet.go
-
+fi
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit $fail

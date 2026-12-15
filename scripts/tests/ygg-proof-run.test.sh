@@ -5,6 +5,9 @@
 # tiny suites folder and a fake credentials file: no engine, no model, no network. v0-T291: the fake ygg also
 # answers run, grade, metrics, report and status, and logs the credential names of its environment. The ouroboric
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
+# continue reject decisions score retry.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +19,11 @@ S="$HERE/.."
 SCRIPT="$S/ygg-proof-run.sh"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -136,6 +144,41 @@ refuses() { [ "$rc" -eq 2 ] && has "$1" && [ -z "$(made)" ]; }
 check "the script is executable" test -x "$SCRIPT"
 check "the example is there" test -f "$S/testdata/proof/factory.proof.example.yaml"
 
+# Shared scaffold, made before any section so a section can run alone: the credential files and role arrays the
+# creds, local and retry sections share, the run helpers, the shim readers, the continuation helpers, the
+# baseline planter and the decisions file.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\n' >"$T/env-claude"
+printf 'OPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-router"
+printf 'models: []\n' >"$T/models.yaml"; : >"$T/env-none"
+printf 'decisions: []\n' >"$T/dec.yaml"
+AC=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer claude-code:opus)
+AO=(--planner opencode:openrouter/a/b --implementer opencode:openrouter/c/d --reviewer opencode:openrouter/e/f --retro-agent opencode --retro-model openrouter/g/h)
+LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b)
+calls() { grep -v '^status ' "$T/ygg.calls" | cut -d' ' -f1 | paste -sd, -; }
+fresh() { rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"; }
+runit() { fresh; FAKE_RUN_RC="$1" run proof --name go "${@:2}"; }
+RUND() { find "$D" -maxdepth 1 -name 'proof-go-*' | head -n 1; }
+# A baseline is a run of an earlier proof run, in its own proof folder and so its own project.
+OLD=20200101-000000-abcdef
+plant_base() { # [ID [FOLDER]]: a finished run in another proof folder
+  local b="$D/${2:-proof-old-20200101-000000}/project/.factory/runs/${1:-$OLD}"
+  mkdir -p "$b"
+  echo '{"pending":"","marker":"BASELINE-MARK"}' >"$b/run.json"
+  echo '{"event": "run_started"}' >"$b/ledger.jsonl"
+}
+SH="$T/shims"; mkdir -p "$SH"; : >"$T/shim.log"
+for tool in ls find cat head tail grep sed awk du stat; do
+  real="$(command -v "$tool")"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\nexec "%s" "$@"\n' "$T/shim.log" "$real" >"$SH/$tool"
+  chmod +x "$SH/$tool"
+done
+CBASE=(--folder "$D" --env "$ENVF" --any-ygg)
+cont() { "$SCRIPT" "${CBASE[@]}" "$@"; }
+runc() { pathok; "$@" >"$T/out" 2>&1; rc=$?; } # a continuation makes no folder: no wait
+clearlogs() { rm -f "$T/ygg.calls" "$T/ygg.env" "$T/timeout.args"; }
+refusesc() { [ "$rc" -eq 2 ] && has "$1" && [ ! -s "$T/ygg.calls" ]; } # exit 2, the reason, nothing started
+
+if shard refusals; then
 # --- refusals: exit 2, a reason, no project made
 runq "$SCRIPT" "${BASE[@]}";                          check "no --name is refused" refuses "--name"
 runq "$SCRIPT" --folder "$D" --env "$ENVF" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --any-ygg --name ok
@@ -196,11 +239,10 @@ check "a model that ends in a colon is refused" refuses "--planner"
 check "the script never enters the suites folder with cd" bash -c '! grep -E "(^|[^a-z_])cd[^#]*suites" "$1"' _ "$SCRIPT"
 check "the script never evals" bash -c '! grep -E "^[^#]*\beval \"\$ygg" "$1"' _ "$SCRIPT"
 
+fi
+
+if shard creds; then
 # --- B-130: only the names the roles need
-printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\n' >"$T/env-claude"
-printf 'OPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-router"
-AC=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer claude-code:opus)
-AO=(--planner opencode:openrouter/a/b --implementer opencode:openrouter/c/d --reviewer opencode:openrouter/e/f --retro-agent opencode --retro-model openrouter/g/h)
 run proof --name allclaude --dry-run --env "$T/env-claude" "${AC[@]}"
 check "all-Claude without the OpenRouter key goes through" test "$rc" -eq 0
 check "all-Claude does not ask for OPENROUTER_API_KEY" hasnt OPENROUTER_API_KEY
@@ -210,6 +252,9 @@ check "all-OpenCode does not ask for CLAUDE_CODE_OAUTH_TOKEN" hasnt CLAUDE_CODE_
 runq proof --name mixed --env "$T/env-claude"
 check "the default mix without the OpenRouter key is refused" refuses "OPENROUTER_API_KEY"
 
+fi
+
+if shard config; then
 # --- the filled factory.yaml: defaults (mixed roles, so a usd line), then all-Claude (no usd line)
 rm -rf "$D"/proof-*
 run proof --name first --dry-run
@@ -253,6 +298,9 @@ check "the day caps asked for are in the config" grep -q 'per_day: { tokens: 40,
 check "no usd line when no role is paid" bash -c '! grep -q "usd:" "$1"' _ "$FY"
 check "the reviewer asked for is in the config" grep -q 'reviewer: { agent: claude-code, model: opus, reasoning: medium }' "$FY"
 
+fi
+
+if shard reasoning; then
 # --- gallery-runtime T28: the reviewer's reasoning effort (F2)
 rm -rf "$D"/proof-* "$T/ygg.calls"
 run proof --name reason --dry-run
@@ -287,6 +335,9 @@ done
 runq proof --name ok --reviewer-reasoning extreme;    check "a reasoning outside low, medium, high and off is refused" refuses "--reviewer-reasoning"
 runq proof --name ok --reviewer-reasoning 'low }';    check "a reasoning with YAML characters is refused" refuses "--reviewer-reasoning"
 
+fi
+
+if shard images; then
 # --- reviewer-screenshots RS-T16: --reviewer-images writes the reviewer's images line
 rm -rf "$D"/proof-*
 run proof --name noimg --dry-run
@@ -305,9 +356,10 @@ check "--reviewer-images with a claude-code reviewer is refused" refuses "--revi
 runq proof --name img --dry-run --env "$T/env-claude" --models "$T/models.yaml" --reviewer-images --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b
 check "--reviewer-images with a local reviewer is refused" refuses "--reviewer-images"
 
+fi
+
+if shard local; then
 # --- local-models LM-T13: opencode:local/<name> with --models FILE
-printf 'models: []\n' >"$T/models.yaml"; : >"$T/env-none"
-LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b)
 run proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml" "${LR[@]}"
 P="$(made)"
 check "a local reviewer with --models: exit 0" test "$rc" -eq 0
@@ -352,6 +404,9 @@ check "and nothing was made" bash -c '! ls "$1"/proof-twolocal-* >/dev/null 2>&1
 runq proof --name twolocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a --reviewer opencode:local/a --retro-agent opencode --retro-model local/b
 check "the retrospective role counts too" refuses "two different local models"
 
+fi
+
+if shard dry; then
 # --- the dry run
 rm -rf "$D"/proof-* "$T/ygg.calls"
 run proof --name dry --dry-run
@@ -360,6 +415,9 @@ check "ygg run never ran" bash -c '! grep -q "^run" "$1"' _ "$T/ygg.calls"
 check "the dry run says nothing was started and the credentials were not loaded" has "nothing was started and the credentials were not loaded"
 check "doctor was given the project and the config" grep -q -- "--project .*/project --config .*/factory.yaml" "$T/ygg.calls"
 
+fi
+
+if shard guard; then
 # --- the stale-binary guard: a ygg from PATH (not YGG_CMD) must have build facts (ygg-build.sh) that name the HEAD of
 # the umbrella's odin
 mkdir -p "$YG/odin"; git -C "$YG/odin" init -q -b main; printf 'x\n' >"$YG/odin/f"; git -C "$YG/odin" add f
@@ -411,13 +469,10 @@ YGG_CMD="$FB/ygg --extra" runq "$SCRIPT" "${GBASE[@]}" --name guard --dry-run
 check "guard: a YGG_CMD of several words is used unchecked, and the script says so" bash -c '[ "$1" -eq 0 ] && grep -q -F "proof-run: ygg guard: YGG_CMD ($2/ygg --extra) is not one executable file: it is used without checking" "$3"' _ "$rc" "$FB" "$T/out"
 rm -f "$FB/ygg.build.txt"; rm -rf "$D"/proof-* "$YG/odin"
 
+fi
+
+if shard suites; then
 # --- the suites folder is never listed or read
-SH="$T/shims"; mkdir -p "$SH"; : >"$T/shim.log"
-for tool in ls find cat head tail grep sed awk du stat; do
-  real="$(command -v "$tool")"
-  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\nexec "%s" "$@"\n' "$T/shim.log" "$real" >"$SH/$tool"
-  chmod +x "$SH/$tool"
-done
 rm -rf "$D"/proof-*
 PATH="$SH:$PATH" run proof --name shims --dry-run
 check "the shimmed dry run exits 0" test "$rc" -eq 0
@@ -425,11 +480,10 @@ check "the shims were called" test -s "$T/shim.log"
 check "no reader was called with the suites folder" bash -c '! grep -q -F -- "$1" "$2"' _ "$SU" "$T/shim.log"
 check "no reader was called with a folder inside the suites folder" bash -c '! grep -q -F -- "tiny-task/v7" "$1"' _ "$T/shim.log"
 
+fi
+
+if shard run; then
 # --- v0-T291: the run, the grade and the evidence
-calls() { grep -v '^status ' "$T/ygg.calls" | cut -d' ' -f1 | paste -sd, -; }
-fresh() { rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"; }
-runit() { fresh; FAKE_RUN_RC="$1" run proof --name go "${@:2}"; }
-RUND() { find "$D" -maxdepth 1 -name 'proof-go-*' | head -n 1; }
 runit 0
 check "exit 0: the script exits 0" test "$rc" -eq 0
 check "exit 0: doctor, run, metrics, report in that order" test "$(calls)" = "doctor,run,metrics,report,record"
@@ -466,14 +520,6 @@ check "run gets the filled config and the project" bash -c 'grep -q -E -- "--con
 check "no credential value is in any argument" bash -c '! grep -q VALUE "$1"' _ "$T/ygg.calls"
 check "run has both credentials in its environment" grep -q -x 'run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY ' "$T/ygg.env"
 check "doctor (the script's own shell) has no credential" grep -q -x 'doctor: ' "$T/ygg.env"
-# A baseline is a run of an earlier proof run, in its own proof folder and so its own project.
-OLD=20200101-000000-abcdef
-plant_base() { # [ID [FOLDER]]: a finished run in another proof folder
-  local b="$D/${2:-proof-old-20200101-000000}/project/.factory/runs/${1:-$OLD}"
-  mkdir -p "$b"
-  echo '{"pending":"","marker":"BASELINE-MARK"}' >"$b/run.json"
-  echo '{"event": "run_started"}' >"$b/ledger.jsonl"
-}
 fresh; plant_base; FAKE_RUN_RC=0 run proof --name go --baseline "$OLD"
 check "--baseline: metrics --compare follows metrics, on a project that holds both runs" test "$(grep -E '^metrics' "$T/ygg.calls" | paste -sd'|' -)" = "metrics RUN-1 --project $(RUND)/project|metrics --compare $OLD RUN-1 --project $(RUND)/compare"
 check "--baseline: the baseline in another proof folder is found and compared" grep -q -F "compare $OLD to RUN-1: {\"pending\":\"\",\"marker\":\"BASELINE-MARK\"}" "$(RUND)/report.txt"
@@ -500,6 +546,9 @@ check "the shimmed full run called the readers" test -s "$T/shim.log"
 check "the full run called no reader with the suites folder" bash -c '! grep -q -F -- "$1" "$2"' _ "$SU" "$T/shim.log"
 check "the full run called no reader with a folder inside the suites folder" bash -c '! grep -q -F -- "tiny-task/v7" "$1"' _ "$T/shim.log"
 
+fi
+
+if shard filter; then
 # --- v0-T291 review: least privilege, any byte, the run's exit code, signals, umask
 runit 0
 check "least privilege: only run has the credentials" bash -c 'grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && ! grep -E "^(grade|metrics|report|status|doctor): ." "$1"' _ "$T/ygg.env"
@@ -544,6 +593,9 @@ check "umask: the project's git files follow it (644)" mode_is 644 "$(RUND)/proj
 for f in proof.meta run.txt report.txt run.rc; do check "umask: the script's own $f is private (600)" mode_is 600 "$(RUND)/$f"; done
 check "the exit line labels 137 and 141" bash -c 'grep -q "137" "$1" && grep -q "141" "$1"' _ "$SCRIPT"
 
+fi
+
+if shard signals; then
 # --- v0-T291 review round 2: the process group, a stop before the run, a filter that fails closed
 rm -f "$T/timeout.args"; fresh
 FAKE_RUN_RC=0 run proof --name go --dry-run
@@ -610,6 +662,9 @@ check "INT during the build: the output says the run was not started" has "not s
 check "INT during the build: the build is gone" bash -c '! kill -0 "$1" 2>/dev/null' _ "$bpid"
 kill -KILL "$spid" "$bpid" 2>/dev/null
 
+fi
+
+if shard procgroup; then
 # --- the ouroboric review (C1): a terminal's Ctrl-C and hang-up reach the script's whole process group
 # The script is started as a terminal starts it: in its own process group, with SIGINT and SIGHUP at their defaults.
 startg() { # ARGS...: the script in the background; spid is its pid and its process group
@@ -710,6 +765,9 @@ check "--wall 2s: the fake run is gone" bash -c '[ "$1" != 0 ] && ! kill -0 "$1"
 check "--wall 2s: the child the run started is gone" bash -c '[ "$1" != 0 ] && ! kill -0 "$1" 2>/dev/null' _ "$cpid"
 kill -KILL "$rpid" "$cpid" 2>/dev/null
 
+fi
+
+if shard baseline; then
 # --- the ouroboric review (I2): after an abnormal end, ygg doctor stops what the run left
 runit 137
 check "exit 137: the script exits 137" test "$rc" -eq 137
@@ -731,11 +789,10 @@ check "a baseline two proof folders hold: it says so" has "2 proof folders under
 fresh; plant_base; run proof --name go --dry-run --baseline "$OLD"
 check "the dry run names the baseline it found and its folder" bash -c 'grep -F "baseline run $2" "$1" | grep -q -F "proof-old-20200101-000000"' _ "$T/out" "$OLD"
 
+fi
+
+if shard continue; then
 # --- the ouroboric review (I1): --continue continues a stopped or paused run inside the script
-CBASE=(--folder "$D" --env "$ENVF" --any-ygg)
-cont() { "$SCRIPT" "${CBASE[@]}" "$@"; }
-runc() { pathok; "$@" >"$T/out" 2>&1; rc=$?; } # a continuation makes no folder: no wait
-clearlogs() { rm -f "$T/ygg.calls" "$T/ygg.env" "$T/timeout.args"; }
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"; W="$(RUND)"; clearlogs
 FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --approve ship-gate --note 'looks right'
 check "--continue --approve after 3: exit 0, the continuation's code" test "$rc" -eq 0
@@ -760,7 +817,6 @@ check "--continue --resume ending 0: doctor, resume, metrics, report" test "$(ca
 clearlogs; runc cont --continue RUN-1 --approve ship-gate --dry-run
 check "--continue --dry-run: exit 0, approve never called" bash -c '[ "$1" -eq 0 ] && ! grep -q "^approve" "$2"' _ "$rc" "$T/ygg.calls"
 check "--continue --dry-run: it shows the command under the timeout" bash -c 'grep "would run: timeout --signal=INT --kill-after=2m 8h" "$1" | grep -q -F "approve RUN-1 ship-gate --project"' _ "$T/out"
-refusesc() { [ "$rc" -eq 2 ] && has "$1" && [ ! -s "$T/ygg.calls" ]; } # exit 2, the reason, nothing started
 clearlogs; runc cont --continue NOPE-RUN --resume;                  check "--continue with no such run: refused before anything starts" refusesc "no proof folder under"
 clearlogs; runc cont --continue RUN-1 --approve ship-gate --resume; check "--continue with --approve and --resume: refused" refusesc "only one"
 clearlogs; runc cont --continue RUN-1;                              check "--continue with no action: refused" refusesc "--approve GATE, --reject GATE --reason TEXT, --resume or --retry TASK"
@@ -775,6 +831,9 @@ clearlogs; LC_ALL=C runc cont --continue RUN-1 --approve ship-gate --note $'a\xc
 clearlogs; LC_ALL=C runc cont --continue RUN-1 --approve ship-gate --note $'a\xc2\xa0b'; check "--note with U+00A0 (not a control): kept" bash -c "! grep -q 'control character' '$T/out'"
 clearlogs; runc cont --continue .. --resume;                        check "--continue .. is not a run id" refusesc "not a run id"
 clearlogs; runc cont --continue RUN-1 --resume --reviewer-reasoning low; check "--continue refuses --reviewer-reasoning as a setup flag" refusesc "keeps the config"
+fi
+
+if shard reject; then
 # --- gallery-runtime T29: --reject (F3), run as --approve is run
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"; W="$(RUND)"; clearlogs
 FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --reject ship-gate --reason 'the gallery has no empty state'
@@ -820,8 +879,10 @@ clearlogs; runc cont --continue RUN-1 --resume --dry-run
 check "--continue on a proof.meta with a bad reviewer_reasoning is refused" refusesc "reviewer reasoning"
 cp "$T/meta.keep" "$W/proof.meta"
 
+fi
+
+if shard decisions; then
 # --- typed-boundaries T29: decisions files, the retrospective role, `ygg score`
-printf 'decisions: []\n' >"$T/dec.yaml"
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"; W="$(RUND)"; clearlogs
 runc cont --continue RUN-1 --approve ship-gate --decisions "$T/dec.yaml"
 check "--approve --decisions: exit 0" test "$rc" -eq 0
@@ -875,6 +936,9 @@ clearlogs; runc cont --continue RUN-1 --resume --retro-model sonnet; check "--co
 grep -v '^retrospective ' "$W/proof.meta" >"$T/meta.old"; cp "$T/meta.old" "$W/proof.meta"
 clearlogs; runc cont --continue RUN-1 --resume --dry-run;  check "--continue on a proof.meta without a retrospective goes on" test "$rc" -eq 0
 
+fi
+
+if shard score; then
 fresh; run proof --name go; W="$(RUND)"
 check "exit 0: the script never calls ygg grade: the run graded itself" bash -c '! grep -q "^grade" "$1"' _ "$T/ygg.calls"
 check "exit 0: ygg record runs after the report" test "$(calls)" = "doctor,run,metrics,report,record"
@@ -896,6 +960,9 @@ check "--continue ending 5: record, the score line and the record path" bash -c 
 clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --approve ship-gate
 check "--continue ending 3: no score line" bash -c '! grep -q "ygg score" "$1"' _ "$T/out"
 
+fi
+
+if shard retry; then
 # --- given-up-tasks GU-T07: --escalation-stop writes the override; --continue --retry takes up a given-up task
 fresh; run proof --name noesc --dry-run --mode unattended
 check "no gates line unless the operator asks for it" bash -c '! grep -q "^gates:" "$1"' _ "$(made)/factory.yaml"
@@ -959,6 +1026,9 @@ clearlogs; runc cont --continue RUN-1 --retry;                                  
 clearlogs; runc cont --continue RUN-1;                                                       check "--continue with no action: the refusal names --retry" refusesc "--resume or --retry TASK"
 clearlogs; runc cont --continue RUN-1 --resume --escalation-stop;                            check "--continue refuses --escalation-stop as a setup flag" refusesc "keeps the config"
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 [ "$fail" -eq 0 ] && echo "all ok"
 exit "$fail"
