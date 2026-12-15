@@ -40,6 +40,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Implementer from plan-p0 | Frozen plan-p0 replayed; parent+implementers Qwen3.8 (`medium`), reviewers Qwen4 `#high` | ~121m total (implementer stages ~44m vs baseline 26.6m) | 26/26 | spec 1 major/3 minor → closure PASS; quality 2 major/4 minor → closure PASS; residuals: fence-skip unpinned, new `is_number` OverflowError on huge ints |
 | All-Muse loop | Frozen plan-p0 replayed headlessly; parent+implementers+reviewers+retro Muse Ember 1.1 Free via OpenCode (hosted, no GPU) | ~35m agent wall (implement 555s, reviews 381s, fixes 671s, closures 499s) | 26/26 | spec 1 blocker+5 major, quality 5 major+1 minor → 2 fix rounds → closures PASS (quality closure 1 added 2 new majors); pre-fix probe: string number silently written |
 | Hardened replay (Q4) | Frozen plan-p0 replayed via `/qwen-loop --from`; parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~60m active (gate wait 1962s excluded; parent full-suite runs 1441s included) | 26/26, **probe FAIL** (string radius silently written) | spec PASS (1 minor); quality 1 major (space typing + build-before-open) + 3 minor → parent-verified closure (no reviewer closure dispatch — protocol deviation) → radius type hole survived to final tree |
+| Hardened replay v3 (Q4) | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -149,6 +150,8 @@ durations, source run):
   OpenCode; planner frozen), with both reviews, both closures, and its retro frozen alongside.
 - `diff-q4-p0/` — hardened-harness all-Qwen4 replay from frozen `plan-p0` vs `398d74d`, with both
   reviews, report and retro frozen alongside (see the probe regression note in its manifest).
+- `diff-q4-v3/` — v3-harness all-Qwen4 replay from frozen `plan-p0` vs `398d74d`, with both
+  reviews, report and retro frozen alongside (see the closure note in its manifest).
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
@@ -196,6 +199,16 @@ agents + `/qwen-loop` command; verified via `debug agents` and probes, no repo d
 Not done, deliberately: vacuous-assertion test lint (speculative infra, no proven winner — backlog
 candidate); headless driver script (only if the bench matrix grows); Inkling implementer cell
 (B-473, gated on packet discipline its planner cell did not show).
+
+**Measured on the v3 replay** (the row above): ~38m active vs the v2 replay's ~60m — implementer
+stages 819s combined (dm cycles 7.7s), reviews 669s, one empty return (retro, re-ask recovered, no
+escalation). The parent stopped one pre-fix full-suite run mid-flight and re-ran once after fixes:
+the suite diet works when followed. Closure was *again* parent-verified (the parent's Stage-6 menu
+omitted closure dispatches and the operator approved the menu as presented) — but this time the fix
+dispatches swept the type class wider than the findings scoped, so both probes pass on the final
+tree. Manifest durations for the fix/report entries went negative (parent epoch arithmetic; packet
+epochs remain authoritative). Enforcement of the closure checklist, not its wording, is the
+remaining gap.
 
 ## Rerunning
 
