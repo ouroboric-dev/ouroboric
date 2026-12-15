@@ -106,7 +106,7 @@ GATE="$T/gate.txt"; echo "Gate decisions: go as proposed." > "$GATE"
 # --- full mode, happy path with one empty planner return ---
 R1="$T/r1"; BASE1="$(mkrepo "$R1")"
 FAKE_EMPTY_PLANNER=1 run bash "$S/qwen-loop-drive.sh" --repo "$R1" --base "$BASE1" --packet "$GOAL" --gate-file "$GATE" \
-  --out "$T/run1" --fast-check true --guide-check true
+  --out "$T/run1" --fast-check true --guide-check true --tools-check true
 check "full mode exits 0 after planner empty retry" eval '[ $rc -eq 0 ]'
 check "manifest records planner attempts=2" eval '[ "$(manifest_field "$T/run1/manifest.json" 1-plan attempts)" = "2" ]'
 check "manifest has implementation, reviews, closure and retro stages" eval \
@@ -120,7 +120,12 @@ check "fake implementer commits landed (2 tasks + 1 fix)" eval '[ "$(git -C "$R1
 check "criteria.txt includes indented plan criteria" eval 'grep -q "indented criterion works" "$T/run1/criteria.txt"'
 check "precheck.log stamps the reviewed HEAD, not the base" eval \
   'head -1 "$T/run1/precheck.log" | grep -qE "^HEAD [0-9a-f]{40}$" && ! head -1 "$T/run1/precheck.log" | grep -q "$BASE1"'
-check "implementer prompt carries the check-standards env fact" eval 'grep -q "check-standards" "$T/run1/task-01-prompt.txt"'
+check "implementer prompt carries the check-standards env fact" eval 'grep -q "check-standards" "$T/run1/task-01-prompt.txt" && grep -q "pre-commit run --files" "$T/run1/task-01-prompt.txt"'
+check "implementer prompt forbids the full suite inside the dispatch" eval 'grep -q "Do NOT run the full suite" "$T/run1/task-01-prompt.txt"'
+check "review prompts state the shell boundary" eval 'grep -q "Shell is denied" "$T/run1/stage4-spec-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage4-quality-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage7-prompt.txt"'
+check "precheck.log includes the harness tools check" eval 'grep -q "tools check" "$T/run1/precheck.log" && grep -q "tools-check exit=0" "$T/run1/precheck.log"'
+check "fix round recaptures harness checks at the fixed HEAD" eval '[ -f "$T/run1/fix1-precheck.log" ] && head -1 "$T/run1/fix1-precheck.log" | grep -q "$(git -C "$R1" rev-parse HEAD)" && grep -q "fix1-precheck.log" "$T/run1/closure-spec-prompt.txt"'
+check "summary reports tier and final harness checks" eval 'grep -q "Tier: m" "$T/run1/summary.md" && grep -q "Latest checks:" "$T/run1/summary.md" && grep -q "tools=0" "$T/run1/summary.md"'
 
 # --- closure gate: findings present, zero fix rounds -> refuse Stage 6 ---
 R2="$T/r2"; BASE2="$(mkrepo "$R2")"
@@ -158,6 +163,7 @@ check "replay-from-plan exits 0" eval '[ $rc -eq 0 ]'
 check "replay made no planner or plan-review dispatch" eval \
   '! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:planner" && ! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:plan-review"'
 check "replay manifest records the reuse" eval 'manifest_has "$T/run4/manifest.json" replay-plan'
+check "plain M replay skips retro when no anomaly occurred" eval '[ "$(manifest_field "$T/run4/manifest.json" 7-retro verdict)" = "verdict=skipped-tier-m" ]'
 
 # --- fragmentary spec return retries instead of passing as success ---
 R6="$T/r6"; BASE6="$(mkrepo "$R6")"
@@ -165,6 +171,39 @@ FAKE_FRAGMENT_SPEC=1 run bash "$S/qwen-loop-drive.sh" --repo "$R6" --base "$BASE
   --out "$T/run6" --fast-check true
 check "fragment spec return retries and records attempts=2" eval '[ $rc -eq 0 ] && [ "$(manifest_field "$T/run6/manifest.json" 4-review-spec attempts)" = "2" ]'
 check "attempt log marks the fragment invalid" eval 'grep -q "4-review-spec | attempt 1" "$T/run6/attempt-log.md" && grep -q "invalid" "$T/run6/attempt-log.md"'
+
+# --- empty criteria extraction falls back to the plan explicitly ---
+B2="$T/baseline-no-criteria"; mkdir -p "$B2"
+cat > "$B2/plan.md" <<'EOF'
+# Frozen plan without checkbox criteria
+
+## Gate decisions (operator)
+
+Go as proposed.
+
+## dm-T001: only task
+
+- **Files:** `impl.txt`
+- Acceptance is described in prose in this task section.
+EOF
+echo '{}' > "$B2/manifest.json"
+echo "old review" > "$B2/plan-review.md"
+R7="$T/r7"; BASE7="$(mkrepo "$R7")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R7" --base "$BASE7" --from-plan "$B2" \
+  --out "$T/run7" --fast-check true
+check "empty criteria run completes with an explicit plan fallback" eval '[ $rc -eq 0 ] && [ ! -s "$T/run7/criteria.txt" ] && grep -q "criteria.*empty" "$T/run7/stage4-spec-prompt.txt" && grep -q "plan.md" "$T/run7/stage4-spec-prompt.txt"'
+
+# --- scope x risk: high risk bumps S to M, so quality review runs ---
+R8="$T/r8"; BASE8="$(mkrepo "$R8")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R8" --base "$BASE8" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run8" --fast-check true --tools-check true --tier s --risk high
+check "high risk bumps tier S to M and runs quality review" eval '[ $rc -eq 0 ] && [ -f "$T/run8/quality-review.md" ] && grep -q "Tier: m (requested s, risk high)" "$T/run8/summary.md"'
+
+# --- tier S: plan/quality reviews and retro skipped; tools failure stays visible ---
+R9="$T/r9"; BASE9="$(mkrepo "$R9")"
+run bash "$S/qwen-loop-drive.sh" --repo "$R9" --base "$BASE9" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run9" --fast-check true --tools-check false --tier s
+check "tier S skips plan and quality reviews but reports tools failure" eval '[ $rc -eq 0 ] && [ ! -f "$T/run9/plan-review.md" ] && [ ! -f "$T/run9/quality-review.md" ] && grep -q "tools=1" "$T/run9/summary.md" && grep -q "tools-check" "$T/run9/summary.md"'
 
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"
