@@ -37,6 +37,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Original (#67) | Planner/reviewers Qwen4 `#high`; parent+implementer Qwen3.8 (launcher alias default then, preset `medium` — see Provenance correction); headless stages; no `SHARD=dm` yet | ~147m | 26/26 | spec 0 major/1 minor; quality 0 blocker/3 major/3 minor/2 nit → 2 fix rounds |
 | Baseline rerun | All Qwen4 via `/qwen-loop` (interactive parent), `SHARD=dm` live | ~72m | 26/26 | spec 0 major (3 minor, 2 nit); quality 1 major (overflow guard missing), 2 minor, then minors/nits → 1 fix round |
 | Implementer swap | Parent + implementers Qwen3.8 (`medium` preset), planner/reviewers Qwen4 | ~92m (implementer stage 43m vs baseline 26.6m) | 24/26 | spec 0 major/2 minor; quality 0 major/3 minor → 1 fix round |
+| Implementer from plan-p0 | Frozen plan-p0 replayed; parent+implementers Qwen3.8 (`medium`), reviewers Qwen4 `#high` | ~121m total (implementer stages ~44m vs baseline 26.6m) | 26/26 | spec 1 major/3 minor → closure PASS; quality 2 major/4 minor → closure PASS; residuals: fence-skip unpinned, new `is_number` OverflowError on huge ints |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -93,6 +94,10 @@ Extracted reports: `baselines/cells-2026-12-15/`.
 - **Quality reviewer, Qwen4 preset-low** (3m57s): majors on the overflow/`isfinite` crash and the
   unasserted test block; minors on the AGENTS.md Map and a missing trailing newline. Same classes
   as the `#high` production review — no quality loss visible at low effort on this diff.
+- **Reviewer steps cell (12 vs 20)**: at `steps: 20` the spec reviewer verified more deeply but
+  exhausted its budget *before filing findings* (candidates left unfiled in prose); quality completed
+  with the same classes in 2m14s. Production `steps: 12` stands — the binding constraint is
+  work-per-step allocation (whole-file reads, verification breadth), not the cap size.
 - **Inkling 2 Mini isolated cells** (full report in the folder): planner **fails 5 of 6 traps** —
   walks into the shipped-list weight trap unaided, leaves description/missing-groups/values/shard
   placement unpinned, though fast (~8m) and well-shaped; reviewer-spec is a useful second reviewer
@@ -135,6 +140,9 @@ durations, source run):
 - `diff-orig/` — asgard#67's tree vs `b70fa8c` (implementer Qwen3.8, see Provenance correction).
 - `diff-q4-rerun/` — baseline rerun tree vs its base `a1cbadf` (implementer Qwen4).
 - `diff-38/` — implementer-swap tree vs `398d74d` (implementer Qwen3.8).
+- `diff-38-p0/` — clean implementer cell from frozen `plan-p0` vs `398d74d` (parent+implementer
+  Qwen3.8, reviewers Qwen4), with both review rounds, closures, report and retro frozen alongside
+  the diff.
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
