@@ -1,0 +1,33 @@
+# B-463 quality review — `brand.sh design-md` (a4c38d9, a5f10a8 on base 398d74d)
+
+Reviewer: reviewer-quality (local Qwen), session ses_d85a25cecffe7Qg94I6pXeDUna, attempt 2 (attempt 1 returned empty).
+
+Read: full `git diff 398d74d..a5f10a8`, `scripts/brand/designmd.py` (whole), `scripts/brand.sh` (whole), the design-md test block and suite helpers (`scripts/tests/brand.test.sh:1–120, 555–599` + diff), `scripts/brand/adopt.py` (house style), `design.py:1–60` (SCALE_FOR cross-check), `board.py` front-matter precedent, the template `tokens.json`/`README.md`, `.pre-commit-config.yaml`, and the recorded spec-review findings (not re-litigated).
+
+## Findings
+
+**quality-1 — major — `scripts/brand/designmd.py:87, 91, 100–101`**
+Front-matter scalars are hand-quoted in f-strings (`f'name: "{title}"'`, `f'description: "{description}"'`, same for `family`/`fallback`). README text is user-controlled and reaches this silently. A README whose title or first prose line contains a double quote — `# Acme — "tools for makers"`, or a tagline `We make "calm" software.` — produces `name: "Acme — "tools for makers""`, which is not a valid YAML double-quoted scalar: a YAML parser rejects the document outright, and even a regex reader gets a truncated/wrong `name`. A trailing backslash is worse (`\"` swallows the closing quote and the scalar runs on). Note `title.strip('"')` (line 172) only trims the *ends* of the title, so `# "Example" Studio` still carries an inner quote. Same class, milder: palette values and font families interpolate into backtick code spans and `|` table cells unescaped in `render_body` (lines 126, 135). This is exactly the repo's generated-format rule: escape for the format (`json.dumps` yields a valid YAML double-quoted scalar), never hand-quote in an f-string — and the fix needs a test carrying a hostile value (a README title/description with a quote), which no current test has. Smallest fix: `f"name: {json.dumps(title)}"` etc. for the four string scalars, plus one dm test whose README description contains `"`.
+
+**quality-2 — major — `scripts/brand/designmd.py:59–62, 109–110, 183–184`**
+`space` is validated for presence and non-null only. With a malformed `"space": 8` (or `true`) in tokens.json — hand-edited tokens are reachable — validate passes, then `main` opens DESIGN.md with `"w"` (creating an empty file) and only then calls `render`, which does `for step in tokens["space"]` → unhandled `TypeError`: traceback, exit 1 (the convention is exit 2 refusals), and an **empty DESIGN.md left behind**. The next run refuses with `docs/7-branding/DESIGN.md: exists; it is written once` — the company is stuck with a half-valid document, the exact outcome the tool promises never to produce. Two independent bugs here: (a) no type check on `space`; (b) render runs after the file is truncated. Smallest fix: in `validate`, refuse unless `isinstance(tokens["space"], list)` (and each step an int/float); in `main`, `doc = render(...)` before `with open(...)`. Add one dm test with `"space": 8` asserting exit 2 and no DESIGN.md.
+
+**quality-3 — minor — `scripts/brand/designmd.py:44–48, 54–58, 65–76, 77–81`**
+Validation checks presence and non-null but never type, so a non-string where a string is expected writes a dishonest-but-parseable document instead of refusing: `light.bg = {"x": 1}` passes and renders `bg: "{'x': 1}"`; a dict `family` renders `family: "{'a': 1}"`; a dict/string `space` iterates keys/characters into the spacing list (`- 1`, `- 6` for `"16"`). The tool's stated purpose is to refuse rather than write a dishonest document; these cases slip through. tokens.json values are mostly machine-generated, which is why this is minor rather than major. Smallest fix: `isinstance(..., str)` findings for palette/font fields and numeric checks for sizes/radius/steps, with one test carrying a dict value.
+
+**quality-4 — nit — `scripts/brand/designmd.py:189`**
+The file has no trailing newline (diff shows `\ No newline at end of file`); every other file in `scripts/brand/` ends with one, and it will show as a noise marker in future diffs. No hook enforces it (`.pre-commit-config.yaml` has no end-of-file-fixer). Smallest fix: add the newline.
+
+## Checked and clear (no finding)
+
+- **The python-side usage guard (designmd.py:150–152)** the spec reviewer noted as a deviation is house style, not dead code to delete: `adopt.py:22–23` carries the identical guard for direct invocation. Its unprefixed message is consistent with designmd's own unprefixed `path: what is wrong` findings.
+- **Ordering is deterministic**: `render`/`render_body` iterate the explicit `KEYS`/`ROLES`/`RADIUS`/`SCALE_FOR` tuples, never dict order; `spacing` intentionally follows the tokens list order. The `SCALE_FOR` comment (line 14) is truthful — identical to `design.py:17–18`.
+- **No write on refusal**: every check (tokens parse, README, exists, validate) precedes the `open(..., "w")`; `dm_refused` asserts `[ ! -e DESIGN.md ]` in all 11 refusal tests, and `dm_design_kept` cmp's the pre-existing file.
+- **No traversal or execution**: paths are `abspath` of the user's own DIR joined with fixed constants; nothing is subprocessed; no secrets; trailing-slash/relative DIR handled by `abspath`.
+- **brand.sh case** (180–185) mirrors adopt verbatim (three stdlib-python lines, no `need_env`, quoted `"$1"`), usage string updated in both the case and the `*` line.
+- **Tests are strong and non-flaky**: `dm_write_doc` asserts exact front-matter keys/order, every written value against the fixtures (accent `#0B5FCC`/`#6EA8FE`, sizes 39/25/16/14, chosen weight 700 vs shipped `weights:[400]`), body heading order and the 5 Named Rules; `dm_write_only` pins that porcelain shows DESIGN.md alone. No timing/order/locale dependencies. The design-md block sits outside the `if ! dm_only` guards and inside `if shard tools || dm_only` (brand.test.sh:200), so SHARD=dm and the CI tools shard both run the whole block — dm exercises everything tools does for it.
+- Spec-2 (description extraction grabs a badge/non-prose line) is already recorded in the spec review; I did not re-file it.
+
+## Verdict
+
+**PASS** — no blockers, and the command is correct for every input the tools themselves produce. But quality-1 and quality-2 break the feature's own refusal contract ("never a dishonest or half-valid document", "exit 2, one line per finding") on reachable malformed input, and neither has a test; both should be fixed (each is a few lines plus one hostile-value test) before this ships as the once-only writer of a company's DESIGN.md.
