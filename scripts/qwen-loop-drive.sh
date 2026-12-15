@@ -111,9 +111,9 @@ PY
 
 attempts_log="$out/attempt-log.md"
 : > "$attempts_log"
-dispatch() { # stage agent model promptfile outfile ; sets DUR, ATTEMPTS ; returns 0 if text obtained
-  local stage="$1" agent="$2" model="$3" prompt_file="$4" outfile="$5"
-  local start attempt=1 text=""
+dispatch() { # stage agent model promptfile outfile [validate-regex] ; sets DUR, ATTEMPTS ; 0 iff a valid text return
+  local stage="$1" agent="$2" model="$3" prompt_file="$4" outfile="$5" validate="${6:-}"
+  local start attempt=1 text="" valid=""
   DUR=0; ATTEMPTS=0
   while [ "$attempt" -le 3 ]; do
     ATTEMPTS="$attempt"
@@ -123,14 +123,21 @@ dispatch() { # stage agent model promptfile outfile ; sets DUR, ATTEMPTS ; retur
     timeout "$TIMEOUT_S" "$OPENCODE_BIN" run --standalone --auto --format json --agent "$agent" --model "$model" "$(cat "$prompt_file")" >"$rawf" 2>"$out/$stage.attempt$attempt.stderr.txt" || rc=$?
     DUR=$(( $(now) - start ))
     text="$(extract_text "$rawf")"
-    printf '%s | %s | attempt %s | rc=%s | dur=%ss | text_chars=%s\n' "$(date +%H:%M:%S)" "$stage" "$attempt" "$rc" "$DUR" "${#text}" >> "$attempts_log"
-    if [ -n "$(printf '%s' "$text" | tr -d '[:space:]')" ]; then
+    valid="ok"
+    if [ -z "$(printf '%s' "$text" | tr -d '[:space:]')" ]; then
+      valid="empty"
+    elif [ -n "$validate" ] && ! printf '%s' "$text" | grep -qE "$validate"; then
+      valid="invalid"
+    fi
+    printf '%s | %s | attempt %s | rc=%s | dur=%ss | text_chars=%s | %s\n' "$(date +%H:%M:%S)" "$stage" "$attempt" "$rc" "$DUR" "${#text}" "$valid" >> "$attempts_log"
+    if [ "$valid" = "ok" ]; then
       printf '%s' "$text" > "$outfile"
       export ATTEMPTS
       return 0
     fi
     attempt=$((attempt+1))
   done
+  export ATTEMPTS
   return 4
 }
 
@@ -177,7 +184,7 @@ if [ "$mode" = "full" ]; then
 STAGE:planner
 You are the planner. Plan the work described in $out/packet.txt (read it first, and explore this repo read-only as the plan needs). Return the plan as your final text message in the format your system prompt prescribes. Do not edit any file.
 EOF
-  dispatch "1-plan" "planner" "$planner_model" "$out/stage1-prompt.txt" "$out/plan.md" || { echo "planner dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+  dispatch "1-plan" "planner" "$planner_model" "$out/stage1-prompt.txt" "$out/plan.md" '^## .*T[0-9]+' || { echo "planner dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
   IN_FILES="$out/packet.txt" OUT_FILES="$out/plan.md" \
     manifest_add "1-plan" "planner" "$planner_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "plan written verbatim from dispatch return"
 
@@ -185,7 +192,7 @@ EOF
 STAGE:plan-review
 Review the plan at $out/plan.md against the goal and contract in $out/packet.txt, read-only. Explore this repo as needed to verify the plan's claims. Return your findings as your final text message, each with an id (P-1, P-2, ...), a severity (blocker, major, minor, nit), a location, a claim, and the smallest fix. Do not edit any file.
 EOF
-  dispatch "2-plan-review" "reviewer-spec" "$reviewer_model" "$out/stage2-prompt.txt" "$out/plan-review.md" || { echo "plan review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+  dispatch "2-plan-review" "reviewer-spec" "$reviewer_model" "$out/stage2-prompt.txt" "$out/plan-review.md" '(spec|P)-[0-9]+ — (blocker|major|minor|nit)|no blockers' || { echo "plan review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
   IN_FILES="$out/packet.txt:$out/plan.md" OUT_FILES="$out/plan-review.md" \
     manifest_add "2-plan-review" "reviewer-spec" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "plan review verbatim from dispatch return"
 fi
@@ -280,7 +287,7 @@ cat > "$out/stage4-spec-prompt.txt" <<EOF
 STAGE:review-spec
 Review the change in this repo (HEAD $(git rev-parse HEAD), base $base_sha) against the acceptance criteria in $criteria_file and the gate block in $out/gate-preamble.md if present. The diff is at $out/diff.patch; read it first, then the code and tests it touches. Current execution evidence is $out/precheck.log (stamped with HEAD); cite it. Return findings as your final text message: each with an id (spec-1, ...), severity (blocker, major, minor, nit), file:line, claim, and smallest fix. Read-only: do not edit any file, do not run anything beyond the fast check named in precheck.log if a capture is missing.
 EOF
-dispatch "4-review-spec" "reviewer-spec" "$reviewer_model" "$out/stage4-spec-prompt.txt" "$out/spec-review.md" || { echo "spec review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+dispatch "4-review-spec" "reviewer-spec" "$reviewer_model" "$out/stage4-spec-prompt.txt" "$out/spec-review.md" 'spec-[0-9]+ — (blocker|major|minor|nit)|no findings' || { echo "spec review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
 IN_FILES="$criteria_file:$out/diff.patch:$out/precheck.log" OUT_FILES="$out/spec-review.md" \
   manifest_add "4-review-spec" "reviewer-spec" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "spec review verbatim from dispatch return"
 
@@ -288,7 +295,7 @@ cat > "$out/stage4-quality-prompt.txt" <<EOF
 STAGE:review-quality
 Review the change in this repo (HEAD $(git rev-parse HEAD), base $base_sha) for quality. The diff is at $out/diff.patch; read it first, then the code it touches, its callers and tests. Current execution evidence is $out/precheck.log (stamped with HEAD); cite it. Return findings as your final text message: each with an id (quality-1, ...), severity (blocker, major, minor, nit), file:line, claim, and smallest fix. Read-only: do not edit any file, do not run anything beyond the fast check named in precheck.log if a capture is missing.
 EOF
-dispatch "4-review-quality" "reviewer-quality" "$reviewer_model" "$out/stage4-quality-prompt.txt" "$out/quality-review.md" || { echo "quality review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+dispatch "4-review-quality" "reviewer-quality" "$reviewer_model" "$out/stage4-quality-prompt.txt" "$out/quality-review.md" 'quality-[0-9]+ — (blocker|major|minor|nit)|no findings' || { echo "quality review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
 IN_FILES="$out/diff.patch:$out/precheck.log" OUT_FILES="$out/quality-review.md" \
   manifest_add "4-review-quality" "reviewer-quality" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "quality review verbatim from dispatch return"
 
@@ -333,7 +340,7 @@ STAGE:closure-$axis
 Re-review the fix for these previously reported $axis findings in this repo (HEAD $(git rev-parse HEAD)): $ids
 The updated diff is at $out/diff.patch; read it, then the code/tests it touches. For each id, verify against the current tree and say closed (with proof: file:line or test) or still open. Return your closure verdicts as your final text message, one line per id: "<id> — closed: <proof>" or "<id> — still open: <what remains>". Then report any new finding with a fresh id. Read-only.
 EOF
-    dispatch "closure-$axis-r$round" "reviewer-$axis" "$reviewer_model" "$out/closure-$axis-prompt.txt" "$out/closure-$axis-r$round.md" || { echo "closure $axis dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+    dispatch "closure-$axis-r$round" "reviewer-$axis" "$reviewer_model" "$out/closure-$axis-prompt.txt" "$out/closure-$axis-r$round.md" '[a-z]+-[0-9]+ — (closed|still open)' || { echo "closure $axis dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
     IN_FILES="$out/$axis-review.md:$out/diff.patch" OUT_FILES="$out/closure-$axis-r$round.md" \
       manifest_add "closure-$axis-r$round" "reviewer-$axis" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "closure verdicts verbatim from dispatch return"
   done
@@ -418,7 +425,7 @@ cat > "$out/stage7-prompt.txt" <<EOF
 STAGE:retro
 Write the retrospective for the loop run packed in $out/retro-input.md and $out/summary.md (read both, plus the review reports they name). Return the report as your final text message. Read-only.
 EOF
-if dispatch "7-retro" "retro" "$retro_model" "$out/stage7-prompt.txt" "$out/retro.md"; then
+if dispatch "7-retro" "retro" "$retro_model" "$out/stage7-prompt.txt" "$out/retro.md" '[Cc]andidate'; then
   IN_FILES="$out/retro-input.md:$out/summary.md" OUT_FILES="$out/retro.md" \
     manifest_add "7-retro" "retro" "$retro_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "retro verbatim from dispatch return"
 else

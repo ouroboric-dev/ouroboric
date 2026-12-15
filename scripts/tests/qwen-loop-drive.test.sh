@@ -69,13 +69,20 @@ elif "STAGE:implement" in prompt:
 elif "STAGE:fix-round" in prompt:
     commit("fake fix")
     emit("fixed and committed")
-elif "STAGE:closure-spec" in prompt:
-    if os.environ.get("FAKE_CLOSURE_STILL_OPEN") == "1":
-        emit("spec-1 — still open: nope\nspec-2 — closed: proof")
-    else:
-        emit("spec-1 — closed: impl.txt line\nspec-2 — closed: impl.txt line")
+elif "STAGE:closure-" in prompt:
+    ids = list(dict.fromkeys(re.findall(r"\b(?:spec|quality)-\d+\b", prompt)))
+    lines = []
+    for i in ids:
+        if os.environ.get("FAKE_CLOSURE_STILL_OPEN") == "1" and i == "spec-1":
+            lines.append(f"{i} — still open: nope")
+        else:
+            lines.append(f"{i} — closed: impl.txt proof")
+    emit("\n".join(lines) if lines else "no ids to close")
 elif "STAGE:review-spec" in prompt:
-    emit("spec-1 — major — thing is wrong\nspec-2 — minor — other thing")
+    if os.environ.get("FAKE_FRAGMENT_SPEC") == "1" and bump("spec-frag-count") == 1:
+        emit("working on it — more checks to run before filing")
+    else:
+        emit("spec-1 — major — thing is wrong\nspec-2 — minor — other thing")
 elif "STAGE:review-quality" in prompt:
     emit("quality-1 — minor — nit-ish")
 elif "STAGE:retro" in prompt:
@@ -147,6 +154,13 @@ check "replay-from-plan exits 0" eval '[ $rc -eq 0 ]'
 check "replay made no planner or plan-review dispatch" eval \
   '! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:planner" && ! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:plan-review"'
 check "replay manifest records the reuse" eval 'manifest_has "$T/run4/manifest.json" replay-plan'
+
+# --- fragmentary spec return retries instead of passing as success ---
+R6="$T/r6"; BASE6="$(mkrepo "$R6")"
+FAKE_FRAGMENT_SPEC=1 run bash "$S/qwen-loop-drive.sh" --repo "$R6" --base "$BASE6" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run6" --fast-check true
+check "fragment spec return retries and records attempts=2" eval '[ $rc -eq 0 ] && [ "$(manifest_field "$T/run6/manifest.json" 4-review-spec attempts)" = "2" ]'
+check "attempt log marks the fragment invalid" eval 'grep -q "4-review-spec | attempt 1" "$T/run6/attempt-log.md" && grep -q "invalid" "$T/run6/attempt-log.md"'
 
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"
