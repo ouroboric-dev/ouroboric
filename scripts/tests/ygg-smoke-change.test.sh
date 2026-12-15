@@ -3,6 +3,8 @@
 # A stub `ygg` stands in for the factory and its engine: it logs its arguments and does to the project what a run of
 # voluspa/change does (the change folder, the task landed in the leaf, the pointer moved, the proposal planner's
 # copy, the ledger), with the faults a case asks for. No model, no engine, no network, no money.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: success failures library grouped build refusals.
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +13,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERMETIC_TOOLS="git jq sed" hermetic_enter "$@"
 S="$HERE/.."
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -144,6 +151,7 @@ EOF
 chmod +x "$T/bin/fake-ygg"
 export YGG_CMD="$T/bin/fake-ygg"
 
+if shard success; then
 # --- a done run: every check passes ---
 new_case; smoke
 W="$(work)"
@@ -183,6 +191,9 @@ new_case; smoke --no-build
 check "--no-build: exit 0" [ "$rc" -eq 0 ]
 check "--no-build builds nothing" bash -c '! grep -q "^sandbox" "$1"' _ "$C/args"
 
+fi
+
+if shard failures; then
 # --- each way a run can fail the smoke ---
 new_case; FAKE_RC=1 smoke
 check "a run not done: exit 1" [ "$rc" -eq 1 ]
@@ -218,6 +229,9 @@ new_case; FAKE_GRADED=1 smoke
 check "a grade that ran: exit 1" [ "$rc" -eq 1 ]
 check "a grade that ran: FAIL" fails "the grade was not skipped"
 
+fi
+
+if shard library; then
 # --- --library: the Voluspa the run reads ---
 LIB="$T/draft-voluspa"
 voluspa_lib "$LIB"
@@ -228,6 +242,9 @@ check "--library: the config's voluspa library is the draft" grep -q -F "voluspa
 check "--library: jormungandr is still the umbrella's" grep -q -F "jormungandr: { dir: $U/jormungandr }" "$W2/factory.yaml"
 check "--library: the umbrella's voluspa is named nowhere" bash -c '! grep -q -F "$1/voluspa" "$2"' _ "$U" "$W2/factory.yaml"
 
+fi
+
+if shard grouped; then
 # --- a grouped umbrella (engine/, libraries/, realms/): the leaves are where its .gitmodules says ---
 mv "$T/umbrella" "$T/flat"
 # shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
@@ -240,12 +257,18 @@ check "grouped umbrella: the script is engine/odin's" grep -q -F "script: $U/eng
 check "grouped umbrella: the library voluspa is libraries/voluspa" grep -q -F "voluspa: { dir: $U/libraries/voluspa }" "$W3/factory.yaml"
 mv "$T/umbrella" "$T/grouped"; mv "$T/flat" "$T/umbrella"
 
+fi
+
+if shard build; then
 # --- a failed sandbox build ---
 new_case; FAKE_BUILD_RC=1 smoke
 check "a failed build: exit 1" [ "$rc" -eq 1 ]
 check "a failed build: the verdict says so" has "smoke-change: FAIL (the sandbox build failed)"
 check "a failed build starts no run" bash -c '! grep -q "^run " "$1"' _ "$C/args"
 
+fi
+
+if shard refusals; then
 # --- refusals, before anything is made ---
 new_case; rm "$C/it/factory.yaml"; smoke
 check "no DIR/factory.yaml: exit 2, nothing made" bash -c '[ "$1" -eq 2 ]' _ "$rc"
@@ -313,6 +336,9 @@ for opt in --graph --design --nonsense; do
   check "an option the smoke does not take ($opt): the usage" has "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--no-build] [--any-ygg]"
 done
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 if [ "$fail" -ne 0 ]; then echo "ygg-smoke-change.test: FAILED (the folder $T is left)"; exit 1; fi
 echo "ygg-smoke-change.test: ok"
