@@ -3,6 +3,8 @@
 # Stand-ins for ygg, make, docker, podman and curl record their calls and answer like a product that starts; a
 # stand-in ygg-engine.sh and ygg-build.sh sit beside the script, as in the tree. FAKE_* switches break one thing.
 # No engine, no network, no key: the "keys" are made-up strings that must never be printed. Example Studio only.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: refusals healthy options down broken grouped fixtures.
 # shellcheck disable=SC2329,SC2016 # check calls helpers by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +14,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERMETIC_TOOLS="git python3" hermetic_enter "$@"
 S="$HERE/.."
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -180,6 +187,7 @@ smoke() { run "$SCRIPT" --folder "$C/it" --yggdrasil "$U" --any-ygg "$@"; }
 made() { [ -n "$(find "$C/it" -mindepth 1 -maxdepth 1)" ]; }
 ports() { grep -oE '^make .*ENGINE=docker up project=.* port=[0-9]+' "$C/calls" | sed 's/.*port=//'; }
 
+if shard refusals; then
 # --- refusals, before anything is made ---
 new_case; smoke --nope
 check "an unknown option is refused (exit 2)" test "$rc" = 2
@@ -198,6 +206,9 @@ check "a YGG_CMD of one file without build facts is refused (exit 2)" test "$rc"
 check "... and says why" has "no build facts"
 check "... and makes nothing" bash -c '! [ -n "$(ls -A "$1")" ]' _ "$C/it"
 
+fi
+
+if shard healthy; then
 # --- a run where everything works, on both engines ---
 new_case; smoke
 check "a healthy run on both engines exits 0" test "$rc" = 0
@@ -229,6 +240,9 @@ check "the work folder is gone" bash -c '[ -z "$(ls -A "$1")" ]' _ "$C/it"
 check "the keys are never printed (.env, compose config)" bash -c '! grep -q "FAKESECRET\|AKIAFAKEKEY" "$1"' _ "$T/out"
 check "no ygg is built unless asked" notinlog "ygg-build"
 
+fi
+
+if shard options; then
 # --- the options ---
 new_case; smoke --engine docker
 check "--engine docker: exit 0" test "$rc" = 0
@@ -240,6 +254,9 @@ check "--engine podman: exit 0, docker never called" bash -c '[ "$1" = 0 ] && ! 
 new_case; smoke --engine docker --build
 check "--build builds ygg with ygg-build.sh from the umbrella, before ygg starter" bash -c 'grep -n "" "$1" | grep -E "ygg-build --yggdrasil $2\$|^[0-9]+:ygg starter" | head -n 1 | grep -q ygg-build' _ "$C/calls" "$U"
 
+fi
+
+if shard down; then
 # --- engines that do not answer ---
 new_case; FAKE_ENGINE_FAIL=1 smoke
 check "podman's engine environment fails: a SKIP line with its reason" bash -c 'grep -q "^SKIP  podman: .*socket /run/x is not there" "$1"' _ "$T/out"
@@ -249,6 +266,9 @@ new_case; FAKE_DOWN="docker podman" smoke
 check "no engine answers: a SKIP line each" bash -c 'grep -q "^SKIP  docker" "$1" && grep -q "^SKIP  podman" "$1"' _ "$T/out"
 check "no engine answers: a FAIL that no engine ran, exit 1" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  engines: no engine ran" "$2"' _ "$rc" "$T/out"
 
+fi
+
+if shard broken; then
 # --- one thing broken at a time ---
 new_case; FAKE_COMPOSE_VERSION=2.29.1 smoke --engine docker
 check "compose 2.29.1: make up fails with the version message, not a crash (exit 1)" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  docker up: .*make up needs Docker Compose 2.40.3 or later; docker compose is 2.29.1" "$2"' _ "$rc" "$T/out"
@@ -281,6 +301,9 @@ check "a ygg starter that fails: FAIL starter, with its message, exit 1" bash -c
 check "... and no engine is tried" bash -c '! grep -qE "^(make|docker|podman) " "$1"' _ "$C/calls"
 check "... and the work folder is gone" bash -c '[ -z "$(ls -A "$1")" ]' _ "$C/it"
 
+fi
+
+if shard grouped; then
 # --- a grouped umbrella (realms/, engine/): realms.dir is <umbrella>/realms ---
 # shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
 . "$HERE/grouped-umbrella.sh"
@@ -289,12 +312,18 @@ new_case; run "$SCRIPT" --folder "$C/it" --yggdrasil "$T/grouped" --any-ygg --en
 check "grouped umbrella: exit 0" test "$rc" = 0
 check "grouped umbrella: realms.dir is the realms folder" grep -qx "  dir: $T/grouped/realms" "$C/state/factory.yaml"
 
+fi
+
+if shard fixtures; then
 # --- the fixtures ---
 F="$S/testdata/starter"
 check "the fixtures are Example Studio's" bash -c 'grep -q "example-studio" "$1/umbrella.yaml" && grep -qi "Example Studio" "$1/umbrella.yaml"' _ "$F"
 check "the fixture umbrella has the Go leaf repos/api and the web leaf repos/web" bash -c 'grep -q "^  repos/api:" "$1" && grep -q "^  repos/web:" "$1" && grep -q "realm: helheim-go" "$1" && grep -q "realm: midgard-react" "$1" && grep -q "^runtime: niflheim-local" "$1"' _ "$F/umbrella.yaml"
 check "the script never names hidden suites or a credentials file" bash -c '[ -f "$1" ] && ! grep -qi "hidden-suites\|factory.env\|huldra" "$1"' _ "$S/ygg-smoke-starter.sh"
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 if [ "$fail" -ne 0 ]; then echo "ygg-smoke-starter.test: FAILED (the folder $T is left)"; exit 1; fi
 rm -rf -- "$T"
