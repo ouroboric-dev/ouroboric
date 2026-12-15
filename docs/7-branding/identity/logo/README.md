@@ -21,6 +21,7 @@ tail is International Orange, and it carries a gate. The wordmark is `OUROBORIC.
 | File | Use |
 | --- | --- |
 | `ouroboric-logo-horizontal.svg`, `-dark.svg` | the full logo: icon and wordmark side by side |
+| `logo.svg`, `logo-dark.svg` | the same full logo under the names Asgard's readiness check expects |
 | `ouroboric-icon.svg`, `-dark.svg` | the icon alone, from 48 px up |
 | `ouroboric-wordmark.svg`, `-dark.svg` | the wordmark alone |
 | `ouroboric-banner-dark.svg` | a 1280×320 banner, always dark: the logo on Midnight with the runic ornament, for profile pages and README headers |
