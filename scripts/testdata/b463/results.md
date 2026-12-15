@@ -153,6 +153,40 @@ lived only in the shared `/tmp/opencode/qwen-loop/` and were overwritten by the 
 before freezing existed — its diff is intact in git, its prose reports survive only in session logs
 outside this kit. Freeze-on-complete (plan slice 2) prevents recurrence.
 
+## Harness hardening (2026-12-15, after the cells above)
+
+The retrospective items that changed the harness itself (operator-local `~/.config/opencode/`
+agents + `/qwen-loop` command; verified via `debug agents` and probes, no repo diff):
+
+- **Empty-return auto-retry** (command): re-ask same session once, then fresh dispatch ≤2 attempts,
+  attempts logged; escalate only after. Exercised in the impl38p0 run (quality reviewer empty →
+  re-ask delivered, no human intervention).
+- **Captures authoritative** (reviewer prompts): packet captures are cited as execution evidence;
+  commands-to-run lists only for genuinely unrun checks.
+- **Field-source pinning** (Stage 0 packet + planner prompt): every written field names its exact
+  source path; derived fields name source file + extraction rule.
+- **Fast-cycle discipline** (Stage 3 dispatch): targeted shard (`SHARD=dm`) for TDD cycles, full
+  suite once at task end, outputs captured to files.
+- **Exact pre-commit incantation** (Stage 0): slug derived from origin, `--repo <slug>` appended
+  for local-path origins (smoke-proved in the replay run's packet).
+- **Freeze/replay** (command): per-run directory with append-only `manifest.json` (prompt/input/
+  output hashes, model+effort, durations computed from packet epochs — required, null only when
+  no timestamps exist); `--from=<baseline-dir>` replays a frozen plan (skips to gate) or diff
+  (skips to Stage 4). Smoke-verified against `baselines/plan-p0`: skipped Stages 1–2, presented
+  the gate, stopped; manifest hashes matched the frozen artifacts.
+- **Reviewer fast-shard execution**: parent prechecks at review time (fast shard + guide +
+  named-test greps, commit-stamped `precheck.log`) are primary evidence; reviewers additionally
+  may run exactly `SHARD=dm bash scripts/tests/brand.test.sh` (pattern
+  `SHARD=dm *bash scripts/tests/brand.test.sh`) when no capture answers — probe-verified: exact
+  invocation allowed (53 ok), suffix-chaining, prefix-injection and plain `echo` all denied.
+  Reviewers also carry the file-before-verify clause (file candidates before optional checks).
+- **Steps cap**: `steps: 20` cell rejected (spec reviewer exhausted budget before filing);
+  production `steps: 12` stands.
+
+Not done, deliberately: vacuous-assertion test lint (speculative infra, no proven winner — backlog
+candidate); headless driver script (only if the bench matrix grows); Inkling implementer cell
+(B-473, gated on packet discipline its planner cell did not show).
+
 ## Rerunning
 
 Clone asgard at `b70fa8c`, cherry-pick the `SHARD=dm` commit from asgard#68's branch, branch from
