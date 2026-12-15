@@ -1,0 +1,72 @@
+{
+  "artifact": "diff-38-p0",
+  "stage": "implement from frozen plan-p0 (+2 fix rounds)",
+  "producer": {
+    "parent": {
+      "model": "qwen3.8-27b",
+      "effort": "medium (server preset, session alias qwen3.8-27b)"
+    },
+    "implementer": {
+      "model": "qwen3.8-27b",
+      "effort": "medium (server preset, inherited)"
+    },
+    "planner_reviewers": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); stage reviewers Qwen4 --high"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "3a6ee7479a39e9218eaef2c55968b127e0501084",
+  "commits": [
+    "e257592",
+    "8258377",
+    "f479d12",
+    "3a6ee74"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "5b79c95d599464af0e4e0e89d0a7421aedaa79a8b1bca677c93cbaf22accf28d"
+    },
+    {
+      "path": "quality-review-r2.md",
+      "sha256": "0f85200bf4af85cf82bff139e13808804b4ab3b2d8062bf2a2369c7fbbf85ce2"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "6da0575e0e4107fe2a7876480946cf7888c143c381fe1cca9a03d41af45ab51f"
+    },
+    {
+      "path": "report.md",
+      "sha256": "8ffbcf81557e4be5a4c3ac1851b11d0b8873499a4ab8d09eb112ed148a442815"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "2cc8292c75928a0e61c284e18df8c45a9ad406f9d9305e684ec8b0cbd926dd80"
+    },
+    {
+      "path": "spec-review-r1.md",
+      "sha256": "00be869492ce63f1c76bf62ed30638c86b492b71738abc37cf815c886df3d907"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "71a15c32822a87566fd6e711ddfa7c800681787c6cc50413566cd8c2a173de84"
+    }
+  ],
+  "duration_s": {
+    "total_wall_incl_gate": 7249,
+    "implement_stages": {
+      "T001_incl_stage0_gate": 804,
+      "T002": 1837
+    }
+  },
+  "source_run": "clean implementer cell via /qwen-loop --from=baselines/plan-p0 (interactive parent Qwen3.8), 2026-12-15",
+  "note": "Run dir /tmp/opencode/qwen-loop-runs/20261215-0850-b463-design-md/ holds prompts, captures and the 12-entry manifest. Residuals R1 (fence-skip unpinned) and R2 (is_number OverflowError on huge ints) documented in report.md."
+}
