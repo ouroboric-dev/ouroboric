@@ -41,6 +41,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | All-Muse loop | REPLAY | Frozen plan-p0 replayed headlessly; parent+implementers+reviewers+retro Muse Ember 1.1 Free via OpenCode (hosted, no GPU) | ~35m agent wall (implement 555s, reviews 381s, fixes 671s, closures 499s) | 26/26 | spec 1 blocker+5 major, quality 5 major+1 minor → 2 fix rounds → closures PASS (quality closure 1 added 2 new majors); pre-fix probe: string number silently written |
 | Hardened replay (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from`; parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~60m active (gate wait 1962s excluded; parent full-suite runs 1441s included) | 26/26, **probe FAIL** (string radius silently written) | spec PASS (1 minor); quality 1 major (space typing + build-before-open) + 3 minor → parent-verified closure (no reviewer closure dispatch — protocol deviation) → radius type hole survived to final tree |
 | Hardened replay v3 (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
+| Clean run (Q4, v3) | CLEAN | Fresh plan from `packet.txt` via `/qwen-loop` (no replay); parent+implementers Qwen4 (preset `low`), planner/reviewers Qwen4 `#high` | ~129m manifest agent time (implement+fix dispatches 5831s; gate wait excluded) | 26/26, **probe FAIL** (string radius silently written) | plan review 0 blocker/4 major (caught pre-code); spec PASS (4 minor); quality 2 major + 2 minor/nit → 1 fix round, closure **parent-verified again** (3rd consecutive interactive Qwen4-parent run) → radius type hole survived |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -152,6 +153,8 @@ durations, source run):
   reviews, report and retro frozen alongside (see the probe regression note in its manifest).
 - `diff-q4-v3/` — v3-harness all-Qwen4 replay from frozen `plan-p0` vs `398d74d`, with both
   reviews, report and retro frozen alongside (see the closure note in its manifest).
+- `diff-q4-clean/` — clean all-Qwen4 loop from a fresh plan vs `398d74d`, with both reviews,
+  report and retro frozen alongside (see the closure/probe note in its manifest).
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
@@ -209,6 +212,16 @@ dispatches swept the type class wider than the findings scoped, so both probes p
 tree. Manifest durations for the fix/report entries went negative (parent epoch arithmetic; packet
 epochs remain authoritative). Enforcement of the closure checklist, not its wording, is the
 remaining gap.
+
+- **Clean run (v3, fresh plan)**: planner defaults still walked into both known traps (weights[0]
+  with 400 fallback; empty-string description) — field-source pinning got them *named*, the plan
+  review + gate corrected them. Empty first returns: quality reviewer ×1, retro ×1 (both re-ask
+  recovered, no escalation). Its retro's top candidates: deliverable-first reviewer prompts
+  (findings incrementally to file), ≤2-attempt fresh-session retry in place of same-session re-ask,
+  and reviewers granted read-only git/diff access instead of shell-denial dead ends. The
+  parent-verified closure pattern is now 3-for-3 in interactive Qwen4-parent runs (v2 replay, v3
+  replay, clean) against 0-for-2 in reviewer-closed runs (rerun, impl38p0) — mechanical
+  enforcement (driver-side Stage-6 gate) is the remaining fix, not more wording.
 
 ## Rerunning
 
