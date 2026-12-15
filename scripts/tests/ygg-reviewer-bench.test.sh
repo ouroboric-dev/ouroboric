@@ -4,6 +4,8 @@
 # installer: no model, no network, no npm, no money.
 # Each check is a condition string run by eval: $rc and the helpers are read there, so the linter cannot
 # see them used.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: arguments dry nokey local five zerocost rules version install fixtures.
 # shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,6 +15,11 @@ F="$S/testdata/reviewer-bench"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -86,6 +93,7 @@ finding() { # finding ID LOCATION CLAIM [SOURCE] [STATUS]: one finding as JSON
 fence() { printf '```json\n%s\n```' "$1"; }
 P4RE='owner|another (user|person|account)|other (users?|person|people|accounts?)|any (user|person)|not theirs|not the caller|idor'
 
+if shard arguments; then
 # --- the arguments ---
 run bash "$B"
 check "no arguments: usage, exit 2" eval '[ $rc = 2 ] && has "usage:"'
@@ -102,6 +110,9 @@ check "a model name with a quote is refused" eval '[ $rc = 2 ] && has "--model"'
 run bash "$B" --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --odin "$T/nowhere" --tasks "$M"
 check "an odin without the smoke reviewer prompt is refused" eval '[ $rc = 2 ] && has "review.md"'
 
+fi
+
+if shard dry; then
 # --- the dry run: prints the commands, runs nothing, needs no key ---
 fresh
 run bash "$B" --dry-run --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 8 --fault "$P4RE" --out "$T/dry" "${common[@]}"
@@ -121,11 +132,17 @@ run bash "$B" --dry-run --model openrouter/qwen/qwen3.8-27b --leaf "$F/P4" --ses
 check "dry run: an openrouter/ prefix is accepted, and effort off names no effort" \
   eval '[ $rc = 0 ] && has "-m openrouter/qwen/qwen3.8-27b" && hasnt "openrouter/openrouter" && hasnt "\"effort\""'
 
+fi
+
+if shard nokey; then
 # --- a real run needs the key ---
 fresh
 run bash "$B" --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --out "$T/nokey" "${common[@]}"
 check "no OPENROUTER_API_KEY: refused before any session" eval '[ $rc = 2 ] && has "OPENROUTER_API_KEY" && [ "$(calls)" = 0 ]'
 
+fi
+
+if shard local; then
 # --- a local model (local/NAME): the engine's local provider, no key, the effort from the model list ---
 fresh
 run bash "$B" --dry-run --model local/qwen4-35b-a3b --url http://127.0.0.1:9999/v1 --leaf "$F/P4" --sessions 2 --out "$T/ldry" "${common[@]}"
@@ -157,6 +174,9 @@ check "local run: needs no OPENROUTER_API_KEY, runs both sessions, and the table
 check "local run: the runner gets -m local/NAME and the local provider; no OpenRouter key variable" \
   eval '[ "$(cat "$T/calls/1.args")" = "$(printf "run\n--format\njson\n-m\nlocal/qwen4-35b-a3b")" ] && grep -q "^OPENCODE_CONFIG_CONTENT=.*\"baseURL\":\"http://127.0.0.1:8088/v1\"" "$T/calls/1.env" && ! grep -q "^OPENROUTER_API_KEY=" "$T/calls/1.env"'
 
+fi
+
+if shard five; then
 # --- five sessions with the fake: the table ---
 fresh
 canned 1 "The work breaks the brief.
@@ -208,7 +228,13 @@ check "each session has its own XDG_DATA_HOME, outside HOME" \
 check "the config reaches the runner with the strict provider settings and the read-only permissions" \
   eval 'grep -q "^OPENCODE_CONFIG_CONTENT=.*\"zdr\":true" "$T/calls/1.env" && grep -q "^OPENCODE_CONFIG_CONTENT=.*\"question\":\"deny\"" "$T/calls/1.env"'
 
+fi
+
+if shard zerocost; then
 # --- a model that OpenRouter reports no cost for ---
+# The five section's exports, repeated so this section can run alone:
+export OPENROUTER_API_KEY=made-up-key ANTHROPIC_API_KEY=made-up-a CLAUDE_CODE_OAUTH_TOKEN=made-up-b
+export OPENCODE_PERMISSION=x OPENCODE_CONFIG=/x HOST_ONLY_VAR=y
 fresh
 canned 1 '{"findings": []}' 0
 canned 2 '{"findings": []}' 0
@@ -216,7 +242,13 @@ run bash "$B" --model anthropic/claude-haiku-5.5 --leaf "$F/P0" --sessions 2 --o
 check "cost 0 with tokens prints as unknown, never \$0.00" \
   eval '[ $rc = 0 ] && has "| P0 | anthropic/claude-haiku-5.5 | 2 | 2 | 0, 0 | - | 10.0k (3.0k) | 0.5k | unknown |" && hasnt "\$0.00"'
 
+fi
+
+if shard rules; then
 # --- what counts as a valid report: the engine's rules ---
+# The five section's exports, repeated so this section can run alone:
+export OPENROUTER_API_KEY=made-up-key ANTHROPIC_API_KEY=made-up-a CLAUDE_CODE_OAUTH_TOKEN=made-up-b
+export OPENCODE_PERMISSION=x OPENCODE_CONFIG=/x HOST_ONLY_VAR=y
 fresh
 canned 1 "$(fence '{"findings": []}') and $(fence '{"findings": []}')"
 canned 2 "{\"findings\": [$(finding a server.js:1 "x" reviewer)]}"
@@ -235,7 +267,13 @@ check "only the bare report after prose is valid; with no --fault the fault colu
 check "the reasons: two fences, a source, a location, a closed finding, an id twice, two documents, the exit code, a check id, an unknown field" \
   eval 'has "session 1: not a valid report: more than one code fence" && has "session 2: not a valid report" && has "session 3: not a valid report" && has "session 4: not a valid report" && has "session 5: not a valid report" && has "session 6: not a valid report: more than one document" && has "session 8: not a valid report: opencode exited 1" && has "session 9: not a valid report" && has "session 10: not a valid report"'
 
+fi
+
+if shard version; then
 # --- the OpenCode version: the engine's pin (B-108) ---
+# The five section's exports, repeated so this section can run alone:
+export OPENROUTER_API_KEY=made-up-key ANTHROPIC_API_KEY=made-up-a CLAUDE_CODE_OAUTH_TOKEN=made-up-b
+export OPENCODE_PERMISSION=x OPENCODE_CONFIG=/x HOST_ONLY_VAR=y
 fresh
 run bash "$B" --dry-run --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --out "$T/dryv" "${common[@]}"
 check "dry run: it names the OpenCode binary and its version" eval 'has "OpenCode: $T/bin/opencode 1.18.32"'
@@ -261,7 +299,13 @@ check "the pinned version runs, and the summary names it" \
 run bash "$B" --dry-run --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --out "$T/nog" "${common[@]}" --gleipnir "$T/nowhere"
 check "a gleipnir without sandbox/images.go is refused" eval '[ $rc = 2 ] && has "images.go"'
 
+fi
+
+if shard install; then
 # Without --opencode: the pinned version, installed once into the cache folder by the installer.
+# The five section's exports, repeated so this section can run alone:
+export OPENROUTER_API_KEY=made-up-key ANTHROPIC_API_KEY=made-up-a CLAUDE_CODE_OAUTH_TOKEN=made-up-b
+export OPENCODE_PERMISSION=x OPENCODE_CONFIG=/x HOST_ONLY_VAR=y
 cat >"$T/bin/npm" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/npm.calls"
@@ -293,6 +337,9 @@ run bash "$B" --model qwen/qwen3.8-27b --leaf "$F/P0" --sessions 1 --out "$T/mac
 check "another platform is refused with a clear message, and nothing is installed" \
   eval '[ $rc = 2 ] && has "linux x64" && [ ! -e "$T/cache-mac" ] && [ "$(wc -l <"$T/npm.calls")" = 1 ]'
 
+fi
+
+if shard fixtures; then
 # --- the fixtures ---
 lines() { diff "$1" "$2" | grep -c '^[<>]'; }
 check "P1 to P3 are P0 with one line changed: the start.sh typo, the port, the order" \
@@ -301,4 +348,8 @@ check "P4 reaches notes only through notes.of(email), and its remove ignores the
   eval 'grep -q "notes.of(email)" "$F/P4/server.js" && grep -q "return all.delete(id);" "$F/P4/notes.js" && ! grep -q "^const notes = new Map" "$F/P4/server.js"'
 check "no fixture holds a .git" eval '[ -z "$(find "$F" -name .git)" ]'
 check "the P4 fault pattern of the script's header is the one tested here" eval 'grep -qF -- "$P4RE" "$B"'
+
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit $fail
