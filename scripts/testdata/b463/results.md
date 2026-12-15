@@ -34,7 +34,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 
 | Run | Setup | Wall (model time) | Acceptance | Round-1 review findings |
 | --- | --- | --- | --- | --- |
-| Original (#67) | All Qwen4, headless stages orchestrated by the parent session; no `SHARD=dm` yet | ~147m | 26/26 | spec 0 major/1 minor; quality 0 blocker/3 major/3 minor/2 nit → 2 fix rounds |
+| Original (#67) | Planner/reviewers Qwen4 `#high`; parent+implementer Qwen3.8 (launcher alias default then, preset `medium` — see Provenance correction); headless stages; no `SHARD=dm` yet | ~147m | 26/26 | spec 0 major/1 minor; quality 0 blocker/3 major/3 minor/2 nit → 2 fix rounds |
 | Baseline rerun | All Qwen4 via `/qwen-loop` (interactive parent), `SHARD=dm` live | ~72m | 26/26 | spec 0 major (3 minor, 2 nit); quality 1 major (overflow guard missing), 2 minor, then minors/nits → 1 fix round |
 | Implementer swap | Parent + implementers Qwen3.8 (`medium` preset), planner/reviewers Qwen4 | ~92m (implementer stage 43m vs baseline 26.6m) | 24/26 | spec 0 major/2 minor; quality 0 major/3 minor → 1 fix round |
 
@@ -50,6 +50,20 @@ Factory baseline for scale: #66 round 1 drew 7 bot-review comments (3 blocking i
 conflict, 1 chosen-weight bug, low/minor rest) and scores 21/26 (`e79aaa2`) / 23/26 (`da736a1`) on
 the same scorer. Three of its misses are choices the proposal leaves open — fixed-sentence
 `description`, no refusal when a role has no chosen weight — where the loop runs refuse instead.
+
+### Provenance correction (2026-12-15)
+
+The original run's table row and the journal originally described all 11 sessions as Qwen4. Freezing
+the baselines surfaced the truth from the model server's logs: during the T001/T002 window the gate
+spawned each model 12 times in strict alternation — parent/implementer turns requested the launcher's
+alias default of the time (`qwen3.8-27b`, preset `medium`), while the pinned planner/reviewers
+requested Qwen4 — so per dispatch the loaded model switched. The merged asgard#67 was therefore
+**implemented by Qwen3.8 under Qwen4 planning and review**, orchestrated headlessly by the parent
+session. The baseline rerun (session alias explicitly Qwen4) and the implementer-swap loop (alias
+Qwen3.8) are unaffected: their implementer models are as labelled. Comparisons that used the original
+run as "Qwen4 implementer" evidence should re-read it as a second Qwen3.8-implementer sample (under a
+strong orchestrator, without `SHARD=dm`). The manifests in `baselines/` record the actual producer
+per stage.
 
 ## Isolated benches (same task, one role swapped)
 
@@ -78,6 +92,24 @@ the same scorer. Three of its misses are choices the proposal leaves open — fi
   cost a re-ask or a fresh dispatch. Both retros proposed auto-retry before escalation.
 - One slot, one model at a time: mixed-model runs pay gate load-switches (~30–47s) at every
   parent↔reviewer dispatch. All-Qwen4 runs pay none.
+
+## Frozen baselines
+
+`baselines/` freezes the inputs later benches replay from, one directory per artifact with a
+`manifest.json` (producer model/effort per stage, input hashes, base/head commits, patch sha256,
+durations, source run):
+
+- `plan-p0/` — the original run's amended plan (gate block included) and its plan review. The shared
+  input for future implementer cells: one plan, many implementers.
+- `diff-orig/` — asgard#67's tree vs `b70fa8c` (implementer Qwen3.8, see Provenance correction).
+- `diff-q4-rerun/` — baseline rerun tree vs its base `a1cbadf` (implementer Qwen4).
+- `diff-38/` — implementer-swap tree vs `398d74d` (implementer Qwen3.8).
+
+Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
+manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
+lived only in the shared `/tmp/opencode/qwen-loop/` and were overwritten by the implementer-swap run
+before freezing existed — its diff is intact in git, its prose reports survive only in session logs
+outside this kit. Freeze-on-complete (plan slice 2) prevents recurrence.
 
 ## Rerunning
 

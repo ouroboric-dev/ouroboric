@@ -57,7 +57,8 @@ branches.
 
 ## Result
 
-The loop ran in 11 local sessions, all Qwen4, about 2h27m of model time:
+The loop ran in 11 local sessions, about 2h27m of model time (planner and reviewers on Qwen4; the
+parent and implementer turns — corrected 2026-12-15, see Provenance correction below — on Qwen3.8):
 
 | Stage | Time | Outcome |
 | --- | --- | --- |
@@ -109,6 +110,17 @@ dense 27B; both entries carry MTP, Qwen4's sets draft depth 2, and the effort pr
 ideal setup for this task class is therefore all-Qwen4, with a second-model spec review worth its
 model-switch cost only on larger tasks. The frozen kit — packet, scorer, probes, every run's numbers
 and rerun recipes — is `scripts/testdata/b463/results.md`.
+
+### Provenance correction (2026-12-15)
+
+Freezing the bench baselines (`scripts/testdata/b463/baselines/`) surfaced an error in this entry's
+framing: the original run's parent and implementer turns requested the launcher's alias default of
+the time (`qwen3.8-27b`, preset `medium`), while only the pinned planner/reviewers ran Qwen4 — the
+model server's logs show the two ids spawning in strict alternation, 12 each, through the
+implementer sessions. Asgard#67 was therefore implemented by Qwen3.8 under Qwen4 planning and
+review, and the table above is a Qwen3.8-implementer sample under a strong orchestrator, not an
+all-Qwen4 run. The rerun and the implementer-swap loop that followed were launched with explicit
+session aliases and are unaffected. The kit's manifests record the actual producer per stage.
 
 The criterion was met: zero round-1 code blockers (gate: at most two), clean after two fix rounds.
 The founder merged the experiment (asgard#67) and closed #66 on 2026-12-14, accepting the three open

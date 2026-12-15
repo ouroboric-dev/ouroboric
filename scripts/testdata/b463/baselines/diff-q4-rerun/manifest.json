@@ -1,0 +1,41 @@
+{
+  "artifact": "diff-q4-rerun",
+  "stage": "implement (+fix rounds)",
+  "producer": {
+    "implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset; session alias qwen4-35b-a3b)"
+    },
+    "planner_reviewers": "qwen4-35b-a3b, high (agent variants)"
+  },
+  "inputs": [
+    {
+      "repo": "asgard",
+      "commit": "a1cbadfb9af58465e923549da5d21d142e508605"
+    },
+    {
+      "repo": "asgard",
+      "commit": "a1cbadfb9af58465e923549da5d21d142e508605"
+    }
+  ],
+  "base_commit": "a1cbadfb9af58465e923549da5d21d142e508605",
+  "head_commit": "3eef77da788eda02ddc61582a3ca00dac372abfc",
+  "commits": [
+    "a148df06012d8c68a47babd9315c726baf4a8f9d",
+    "89f02010c98061157015ae7f4a71efb5447ccfdc",
+    "3eef77da788eda02ddc61582a3ca00dac372abfc"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "642f0c4008bea89346f81c7a642f229166ad61786b5992d61097dad0d7815bee"
+    }
+  ],
+  "duration_s": {
+    "T001": 1141,
+    "T002": 455,
+    "fix_round_1": "within reviews+fix window 1466s (stage boundary ambiguous)"
+  },
+  "source_run": "baseline rerun via /qwen-loop (interactive parent)",
+  "note": "Generated with git diff <base>..<head> from the run clone; tree at head_commit is the scored state."
+}
