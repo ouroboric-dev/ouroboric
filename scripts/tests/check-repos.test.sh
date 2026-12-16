@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check-repos.sh's ruleset check against a fake gh.   scripts/tests/check-repos.test.sh
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks.
+# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks images.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
@@ -407,6 +407,55 @@ check "blocks, a realm web template (Vitest): PASS" [ "${out%% *}" = PASS ]
 out="$(wcheck blocks blk-absent)"
 check "blocks, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "blocks, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw blocks"
+
+fi
+
+if shard images; then
+# images (OU-WI-05): a workflow's job container image must not come from Docker Hub; a compose.yaml one is a note.
+wfc() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n%s    steps:\n      - run: make lint\n' "$1"; }
+mkrepo img-hub "$WF/ci.yml" "$(wfc '    container:\n      image: docker.io/library/golang:1.26@sha256:aa\n')"
+mkrepo img-bare "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+mkrepo img-lib "$WF/ci.yml" "$(wfc '    container:\n      image: library/golang:1.26\n')"
+mkrepo img-str "$WF/ci.yml" "$(wfc '    container: golang:1.26\n')"
+mkrepo img-ecr "$WF/ci.yml" "$(wfc '    container:\n      image: public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+mkrepo img-ghcr "$WF/ci.yml" "$(wfc '    container:\n      image: ghcr.io/acme/tool:1\n')"
+mkrepo img-fold "$WF/ci.yml" "$(wfc '    container:\n      image: >-\n        golang:1.26@sha256:aa\n')"
+mkrepo img-fold-ok "$WF/ci.yml" "$(wfc '    container:\n      image: >-\n        public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+mkrepo img-svc "$WF/ci.yml" "$(wfc '    services:\n      postgres:\n        image: postgres:18\n')"
+mkrepo img-yaml "$WF/extra.yaml" "$(wfc '    container:\n      image: node:22\n')"
+mkrepo img-compose compose.yaml 'services:\n  db:\n    image: docker.io/library/postgres:18@sha256:aa\n  s3:\n    image: chrislusf/seaweedfs:4\n  ok:\n    image: public.ecr.aws/docker/library/redis:8\n'
+mkrepo img-tpl templates/api/.github/workflows/ci.yml "$(wfc '    container:\n      image: golang:1.26\n')" docs/x.md 'image: golang:1\n' Containerfile 'FROM golang:1.26\n' .devcontainer/devcontainer.json '{"image":"golang:1.26"}\n'
+mkrepo img-none Makefile "$MK_OK"
+mkrepo img-exc "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+mkdir -p "$W/ouroboric/standards/urd"
+printf -- '- id: EX-T-1\n  rule: OU-WI-05\n  scope: ["img-exc"]\n  expires: 2999-01-01\n- id: EX-T-2\n  rule: OU-WI-05\n  scope: ["img-old"]\n  expires: 2020-01-01\n- id: EX-T-3\n  rule: OU-WI-01\n  scope: ["img-hub"]\n  expires: 2999-01-01\n' > "$W/ouroboric/standards/urd/exceptions.yaml"
+mkrepo img-old "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+# shellcheck disable=SC2329  # run by name through check
+isfail() { [ "${1%% *}" = FAIL ]; }
+out="$(wcheck images img-hub)"; rc=$?
+check "images, job container on docker.io: FAIL naming repo, file and line 7, exit 1" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'img-hub' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\" && grep -q 'OU-WI-05' <<<\"\$1\" && [ \"\$2\" = 1 ]" _ "$out" "$rc"
+check "images, unqualified golang:1.26: FAIL" isfail "$(wcheck images img-bare)"
+check "images, library/golang (no host): FAIL" isfail "$(wcheck images img-lib)"
+out="$(wcheck images img-str)"
+check "images, container: golang:1.26 as a string: FAIL line 6" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'ci.yml:6' <<<\"\$1\"" _ "$out"
+out="$(wcheck images img-ecr)"; rc=$?
+check "images, public.ecr.aws: PASS, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, ghcr.io: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-ghcr)"
+out="$(wcheck images img-fold)"
+check "images, image: >-  with golang on the next line: FAIL naming line 8" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'ci.yml:8' <<<\"\$1\"" _ "$out"
+check "images, image: >-  with public.ecr.aws on the next line: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-fold-ok)"
+check "images, a service image in a workflow is not a job container: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-svc)"
+check "images, a .yaml workflow: FAIL naming extra.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'extra.yaml' <<<\"\$1\"" _ "$(wcheck images img-yaml)"
+out="$(wcheck images img-compose)"; rc=$?
+check "images, compose.yaml with docker.io and an unqualified image: PASS with NOTE lines 3 and 5, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'NOTE' <<<\"\$1\" && grep -q 'compose.yaml:3' <<<\"\$1\" && grep -q 'compose.yaml:5' <<<\"\$1\" && ! grep -q 'compose.yaml:7' <<<\"\$1\" && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, templates, docs, Containerfile and devcontainer.json are not scanned: PASS" bash -c "[ \"\${1%% *}\" = PASS ] && ! grep -q NOTE <<<\"\$1\"" _ "$(wcheck images img-tpl)"
+check "images, no workflows: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-none)"
+out="$(wcheck images img-exc)"; rc=$?
+check "images, an unexpired OU-WI-05 exception for the repo: PASS naming EX-T-1, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'EX-T-1' <<<\"\$1\" && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, an expired exception does not cover: FAIL" isfail "$(wcheck images img-old)"
+check "images, an exception for another rule does not cover: FAIL" isfail "$(wcheck images img-hub)"
+check "images, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$(wcheck images img-absent)"
+check "images, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw images"
 
 fi
 
