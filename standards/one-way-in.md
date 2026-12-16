@@ -76,10 +76,21 @@ Every image that a `compose.yaml` or a container file names MUST carry its diges
 service is the one that the runtime realm names, digest included. A product that needs another version records an
 exception (`OU-UR-01`).
 
+A CI job's own image (the `container: image:` of a workflow) MUST NOT come from Docker Hub. Docker Hub refuses
+anonymous pulls from the shared addresses of the CI runners (`toomanyreq`), the job never starts, and a re-run does
+not help for long. The image of a service in a `compose.yaml` SHOULD come from a registry that has no such limit. For
+Docker's official images the recommended source is the AWS public registry, `public.ecr.aws/docker/library/<name>`.
+It serves the same image at the same digest, so the pin stays the same: only the host in front of it changes. A
+repo does not log in to Docker Hub to get around the limit. A CI job or service that needs Docker Hub records an
+exception (`OU-UR-01`).
+
 Check (not built yet): in Ouroboric's repos, `scripts/check-repos.sh --check services` will read every
 `compose.yaml` against the runtime realm's pack. Today it compares three copies of the services' versions. For a
 product outside Ouroboric's organisation, `check-standards` will check the rule, and Odin will check it when a
-pointer moves.
+pointer moves. A further check will fail any workflow `image:` line that names `docker.io`, and report
+(without failing) each `compose.yaml` image that does. The runtime realm's service images (postgres and seaweedfs) are
+on `docker.io` today; moving them to the AWS copy is a separate change in that realm, once the registry is checked to
+carry both digests.
 
 ## OU-WI-06 (MUST) make check runs every check the factory judges the repo by
 
