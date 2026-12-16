@@ -380,7 +380,8 @@ project folder (by default under `$TMPDIR`, with `mktemp -d`):
 
 - **The template**, `standards/urd/impeccable-brief.md`, with a version in its front matter. It says what is
   served and where, that the judge reads nothing outside the folder (no memory, no `.impeccable/` history, no
-  other checkout), that the assessors set the scores, and that the report follows Impeccable's own format.
+  other checkout), that the assessors set the scores, and that the report follows Impeccable's own format, is written in
+  `build/.impeccable/<kind>/` and names no absolute path.
 - **The scope**, `testdata/impeccable/scopes/<id>/<version>.md` in odin: the page, the operator it serves, and
   what to look at, in fixed words. The first is `graph-editor-returning-operator/1`, from the scope words of the
   last critiques ("the graph editor page, in run mode and out of it, the returning operator").

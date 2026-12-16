@@ -36,7 +36,7 @@ Version 2 moved this explanation, once a paragraph the judge saw, into this comm
 starts (`build/`) and that the judging folder is its parent. Version 4 says how to set the value: from the state's
 origin, in the tab that loads the URL, again before every load (the page writes the key itself when it is hidden),
 and lets the judge read Impeccable's own skill files. Version 5 says where the report is written
-(`.impeccable/{{kind}}/` in `build/`, as Impeccable does) and that it names no scratchpad or judging-folder path. -->
+(`build/.impeccable/{{kind}}/`, as Impeccable does) and that it names no absolute path. -->
 
 {{states}}
 
@@ -49,8 +49,9 @@ Do not set anything else.
 - Read nothing outside the judging folder. That means no memory, no `.impeccable/` history, and no other checkout.
   The one exception is Impeccable's own skill files, which running Impeccable reads.
 - The assessors set the scores. Do not choose a score to match a number you expect.
-- Write the report in Impeccable's own format, in `.impeccable/{{kind}}/` in `build/`, under the file name that
-  Impeccable's own storage command gives. Write it nowhere else.
-- Name no scratchpad path and no path of the judging folder in the report. Say what a screenshot
-  shows, not where it is.
+- Write the report in Impeccable's own format, in `build/.impeccable/{{kind}}/`, under the file name that
+  Impeccable's own storage command gives. Write it nowhere else. That folder holds no history for you to read: you
+  only write your report there.
+- Name no absolute path in the report: no scratchpad path, and none that starts with the judging folder. Paths
+  relative to `build/` are fine. Say what a screenshot shows, not where it is.
 - Do not open a Since Last Run comparison.

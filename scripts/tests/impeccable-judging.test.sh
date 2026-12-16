@@ -145,7 +145,7 @@ c_folder() {
   [ "$(head -n 1 "$b")" = '# Brief for an Impeccable critique' ] && ! grep -q '^---$' "$b" && ! grep -q '^version:' "$b" \
     && ! grep -q '<!--' "$b" && ! grep -q 'this template' "$b" \
     && grep -qF 'Your session starts in `build/`' "$b" && grep -qF 'Read nothing outside the judging folder' "$b" \
-    && grep -qF 'in `.impeccable/critique/` in `build/`' "$b" && grep -qF 'Name no scratchpad path' "$b" \
+    && grep -qF 'in `build/.impeccable/critique/`' "$b" && grep -qF 'Name no absolute path' "$b" && grep -qF 'Write it nowhere else' "$b" \
     && ! grep -qF 'this folder' "$b" \
     && grep -qx 'The test page, in run mode (the returning operator).' "$b" && grep -qx 'Look at the gate.' "$b" \
     && grep -qF "$C1" "$b" && grep -qF "$TR1" "$b" && grep -qF 'x/1' "$b" && grep -qF "$C2" "$b" \
