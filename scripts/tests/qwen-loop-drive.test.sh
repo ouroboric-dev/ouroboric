@@ -81,6 +81,8 @@ elif "STAGE:closure-" in prompt:
 elif "STAGE:review-spec" in prompt:
     if os.environ.get("FAKE_FRAGMENT_SPEC") == "1" and bump("spec-frag-count") == 1:
         emit("working on it — more checks to run before filing")
+    elif os.environ.get("FAKE_BOLD_SPEC") == "1":
+        emit("**spec-1** — **major** — bold thing is wrong")
     else:
         emit("spec-1 — major — thing is wrong\nspec-2 — minor — other thing")
 elif "STAGE:review-quality" in prompt:
@@ -204,6 +206,12 @@ R9="$T/r9"; BASE9="$(mkrepo "$R9")"
 run bash "$S/qwen-loop-drive.sh" --repo "$R9" --base "$BASE9" --packet "$GOAL" --gate-file "$GATE" \
   --out "$T/run9" --fast-check true --tools-check false --tier s
 check "tier S skips plan and quality reviews but reports tools failure" eval '[ $rc -eq 0 ] && [ ! -f "$T/run9/plan-review.md" ] && [ ! -f "$T/run9/quality-review.md" ] && grep -q "tools=1" "$T/run9/summary.md" && grep -q "tools-check" "$T/run9/summary.md"'
+
+# --- bold markdown finding ids/severities validate and parse ---
+R10="$T/r10"; BASE10="$(mkrepo "$R10")"
+FAKE_BOLD_SPEC=1 run bash "$S/qwen-loop-drive.sh" --repo "$R10" --base "$BASE10" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run10" --fast-check true
+check "bold spec findings pass validation, trigger fix and closure" eval '[ $rc -eq 0 ] && manifest_has "$T/run10/manifest.json" closure-spec-r1 && grep -q "5-fix1-precheck" "$T/run10/summary.md"'
 
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"
