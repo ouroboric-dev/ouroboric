@@ -34,9 +34,14 @@
 # --commit X that resolves in REPO is stored as its full hash and gives build.tree (X^{tree}); with --tree too, the
 # two must agree. A commit that does not resolve must be a full 40-hex hash and needs --tree.
 # --judging DIR reads DIR/judging.yaml (the sidecar's fields, plus kind and brief, which is not kept; kind must be
-# the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; several new reports
-# share its context. With flags alone, more than one new report needs --report NAME (a report's file name): else
-# every new report is "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
+# the report's folder) and the reports in DIR/build/.impeccable/, with --from-root DIR/build; a path elsewhere under
+# DIR (such as DIR/fixture/<state>/) becomes relative to DIR, so the record holds no absolute path of the folder
+# (the longest root wins; each root also by its real path, as when /tmp is a link). A root counts only where a path
+# starts, and alone it becomes "." ("./" before a full stop); file://ROOT/x becomes file:x. A report that, cleaned,
+# still holds DIR (given or real) or a scratchpad path (/tmp/claude-) is "REFUSED <path>: the record would name the
+# judging folder" and is not written. Several new reports share its context. With flags alone, more than one new
+# report needs --report NAME (a report's file name): else every new report is
+# "NO CONTEXT ...: more than one new report: name one with --report" and nothing is written.
 # --judging DIR whose judging.yaml is missing or does not parse prints "MISSING <DIR>/judging.yaml" or
 # "BAD CONTEXT <DIR>/judging.yaml: <why>" and exits 1, writing nothing.
 # --check and --index together are a usage error (exit 2, nothing written).
@@ -48,9 +53,11 @@
 # A report whose context breaks a rule is "BAD CONTEXT <path>: <problem>"; one that holds a session id, claude.ai, a
 # scratchpad path, a Claude-Session trailer or the operator's name is "REFUSED". Neither stops the other reports.
 # It prints one line per report, with paths relative to SRC or REPO: "recorded", "kept", "REFUSED", "MISSING",
-# "NO CONTEXT" or "BAD CONTEXT". After a record or a --context-for sidecar whose commit resolves it prints "TAG judged/<tree12> <commit>: <command>":
-# the command that makes the tag here and pushes it: `git tag judged/<tree12> <commit> && scripts/as-bot.sh <repo> git
-# push origin refs/tags/judged/<tree12>` (--check reads the local tag; the UNTAGGED line holds the same command). The tool never pushes. Exit status 1 when any line was not recorded/kept.
+# "NO CONTEXT" or "BAD CONTEXT". After a record or a --context-for sidecar whose commit resolves it prints
+# "TAG judged/<tree12> <commit>: <command>": the command that makes the tag here and pushes it:
+# `git tag judged/<tree12> <commit> && scripts/as-bot.sh <repo> git push origin refs/tags/judged/<tree12>`
+# (--check reads the local tag; the UNTAGGED line holds the same command). The tool never pushes. Exit status 1 when
+# any line was not recorded/kept.
 # Run it as `python3 -I`; it uses the standard library only.
 import argparse
 import os
@@ -78,10 +85,16 @@ def names_operator(text, names):
     return any(re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", text, re.I) for n in names)
 
 
-def clean(text, root, home):
-    root = root.rstrip("/")
-    text = text.replace(root + "/", "")
-    text = re.sub(re.escape(root) + r"(?![\w.-])", ".", text)
+def clean(text, roots, home):
+    # The longest root first, so a path under DIR/build is relative to DIR/build, not to DIR. A root counts only
+    # where a path starts (not inside a longer path), and as a whole path when no word follows it: a full stop
+    # after it ends the sentence, so the root alone becomes "./" before that full stop and "." elsewhere.
+    for root in sorted({r.rstrip("/") for r in roots}, key=len, reverse=True):
+        at = r"(?<![\w./-])" + re.escape(root)
+        text = re.sub(r"(?<=file:)//" + re.escape(root) + "/", "", text)
+        text = re.sub(at + "/", "", text)
+        text = re.sub(at + r"(?=\.(?![\w-]))", "./", text)
+        text = re.sub(at + r"(?![\w-]|\.[\w-])", ".", text)
     home = home.rstrip("/")
     if home and home != "/":
         text = text.replace(home + "/", "~/")
@@ -456,7 +469,11 @@ def main():
             print(bad)
             return 1
     src = os.path.abspath(a.src) if a.src else (os.path.join(a.judging, "build") if a.judging else repo)
-    root = a.from_root or src
+    roots = [a.from_root or src] + ([a.judging] if a.judging else [])
+    roots += [os.path.realpath(r) for r in roots]
+    # With --judging, what a clean record may no longer hold: the folder, by its given or its real path, and a
+    # scratchpad path.
+    stale = [a.judging, os.path.realpath(a.judging), "/tmp/claude-"] if a.judging else []
     home = os.path.expanduser("~")
     status = 0
     recorded = False
@@ -512,9 +529,13 @@ def main():
             status = 1
             continue
         with open(path, encoding="utf-8") as f:
-            text = clean(f.read(), root, home)
+            text = clean(f.read(), roots, home)
         if names and names_operator(text, names):
             print("REFUSED " + rel_report + ": the record would name the operator")
+            status = 1
+            continue
+        if any(x in text for x in stale):
+            print("REFUSED " + rel_report + ": the record would name the judging folder")
             status = 1
             continue
         write_pair([(record, text), (ic.context_path(record), ic.dumps(ctx))])

@@ -108,8 +108,8 @@ the tool would write. A record whose judge saw anything other than `none` is mar
 
 ## Fixtures and states
 
-Slice 2 (in odin) adds the fixtures, the generator and the scopes. Slice 3 (in ouroboric) adds the judging script
-and `serve.sh`. None of them is in this tree yet.
+The fixtures, the generator and the scopes are in odin: `testdata/impeccable/` and `cmd/impeccable-fixture`. The
+judging script, `scripts/impeccable-judging.sh`, and the `serve.sh` it writes are in this tree.
 
 A fixture is a frozen run that a generator writes, so a judge opens the same page every time. Its name is
 `<id>/<version>`. A merged version never changes, and neither does its golden digest. Every time in a fixture is
@@ -118,34 +118,48 @@ UTC and derived from durations. "Now" is the moment the generator runs.
 A state is the base run plus the events that lead to it, written by the same generator, so the browser fakes
 nothing. The state names are a shared list. The first fixture, `waiting-contract-gate/1`, has `waiting`,
 `moved-on-gate` and `stalled-2h`. Each state also fixes a last visit, because the page keeps "since your last
-visit" in the browser's localStorage under the key `ygg-graph-seen:<run id>`. The brief tells the judge to set
-that value before the first load.
+visit" in the browser's localStorage under the key `ygg-graph-seen:<run id>`, and writes that key itself when the
+page is hidden. The brief tells the judge to set the value from the state's origin (`http://127.0.0.1:<port>/`) in
+the tab that loads the URL, again before every load.
 
 ## The judging folder and the brief
 
-The judging script, `scripts/impeccable-judging.sh` (slice 3, not yet in this tree), makes a fresh folder outside
-every project folder:
+The judging script, `scripts/impeccable-judging.sh`, makes a fresh folder outside every project folder. Its header
+gives the flags:
 
 ```text
 <dir>/
-  build/          the stated tree, with .impeccable/ removed except design.json and critique/ignore.md
-  bin/            ygg, built from build/, and the fixture generator
-  serve.sh        generates one fixture per state, then serves each
-  brief.md        the brief, filled in
-  judging.yaml    what the sidecar will say
+  build/             the stated tree, with every .impeccable/ removed except the top one's design.json and
+                     critique/ignore.md; a tree that holds a symlink is refused
+  bin/               ygg, built from build/, and the fixture generator
+  fixtures/          odin's testdata/impeccable/, from --fixture-from
+  serve.sh           generates one fixture per state, then serves each
+  brief.md           the brief, filled in
+  brief.template.md  the same brief, from which serve.sh writes brief.md again
+  judging.yaml       what the sidecar will say
 ```
 
-The operator starts a fresh session in `<dir>/build`, runs `serve.sh` and gives the judge `brief.md`. The folder is
-new, so the session holds no project memory. The report lands in `<dir>/build/.impeccable/<kind>/`.
+The operator runs `../serve.sh` from `<dir>/build`. It generates each state's fixture into `<dir>/fixture/<state>/`,
+so "now" is when serving starts. It holds the run of `stalled-2h`, serves each state with `ygg graph` on ports 8901
+upward, and writes each URL, origin and visit into `brief.md`. One `serve.sh` at a time serves a folder. Leave it
+running. In a second terminal, the operator goes to `<dir>/build`, starts a fresh session, tells it to read
+`../brief.md` and follow it. Press Ctrl-C in the first terminal only after the report is written: it stops every
+server and hold. The brief calls `<dir>` the judging folder. The folder is new, so the session holds no project
+memory. The report lands in `<dir>/build/.impeccable/<kind>/`.
+
+The script asks the Impeccable skill for its version. When no skill answers, it refuses unless the operator gives
+`--impeccable-unknown`: a record made from that folder says `impeccable: unknown` and is not comparable with any
+other.
 
 The brief is [`impeccable-brief.md`](impeccable-brief.md), a template with a version. The script fills in the
 kind, the scope, the build, the states and the fixture. The scope is a file in odin,
-`testdata/impeccable/scopes/<id>/<version>.md` (slice 2, in odin, not yet there). `judging.yaml` holds the sidecar's
+`testdata/impeccable/scopes/<id>/<version>.md`. `judging.yaml` holds the sidecar's
 fields, plus `kind` and `brief` (the brief's version), which the sidecar does not keep.
 
 ## How to record
 
-1. Make the judging folder and judge in it, from the brief.
+1. Make the judging folder with `scripts/impeccable-judging.sh`, run its `serve.sh`, and judge in it, from the
+   brief.
 2. Record from the folder, in the repo of the work it measured:
    `python3 -I scripts/impeccable-record.py --judging <dir> [--compares-with RECORD] [--note TEXT] <repo>`.
    A flag overrides a field of `judging.yaml`, such as `--judge-saw memory` when the brief was not followed.
