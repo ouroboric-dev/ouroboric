@@ -66,8 +66,12 @@ if [ "$risk" = "high" ]; then
 fi
 cd "$repo"
 head_sha="$(git rev-parse HEAD)"
-[ "$head_sha" = "$(git rev-parse "$base")" ] || { echo "repo HEAD $head_sha is not base $base; check out the base first (the run commits on top of it)" >&2; exit 2; }
-base_sha="$head_sha"
+if [ -n "$from_diff" ]; then
+  base_sha="$(git rev-parse "$base")"
+else
+  [ "$head_sha" = "$(git rev-parse "$base")" ] || { echo "repo HEAD $head_sha is not base $base; check out the base first (the run commits on top of it)" >&2; exit 2; }
+  base_sha="$head_sha"
+fi
 OPENCODE_BIN="${OPENCODE_BIN:-opencode}"
 TIMEOUT_S="${QWEN_LOOP_DRIVE_TIMEOUT:-1800}"
 [ -n "$out" ] || out="/tmp/opencode/qwen-loop-runs/$(date +%Y%m%d-%H%M)-drive"
@@ -253,7 +257,7 @@ EOF
   if [ "$tier" = "s" ]; then
     manifest_add "2-plan-review" "driver" "-" "-" 0 "verdict=skipped-tier-s" "plan review skipped by tier S"
   else
-    dispatch "2-plan-review" "reviewer-spec" "$reviewer_model" "$out/stage2-prompt.txt" "$out/plan-review.md" '(spec|P)-[0-9]+ — (blocker|major|minor|nit)|no blockers' || { echo "plan review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+    dispatch "2-plan-review" "reviewer-spec" "$reviewer_model" "$out/stage2-prompt.txt" "$out/plan-review.md" '\*{0,2}(spec|P)-[0-9]+\*{0,2} — \*{0,2}(blocker|major|minor|nit)|no blockers' || { echo "plan review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
     IN_FILES="$out/packet.txt:$out/plan.md" OUT_FILES="$out/plan-review.md" \
       manifest_add "2-plan-review" "reviewer-spec" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "plan review verbatim from dispatch return"
   fi
@@ -347,7 +351,7 @@ cat > "$out/stage4-spec-prompt.txt" <<EOF
 STAGE:review-spec
 Review the change in this repo (HEAD $(git rev-parse HEAD), base $base_sha). $criteria_note The gate block is in $out/gate-preamble.md if present. The diff is at $out/diff.patch; read it first, then the code and tests it touches. Current execution evidence is $LAST_CHECKS_FILE (stamped HEAD $LAST_CHECKS_HEAD); cite it. Shell is denied except your allowlisted git commands and, only if a capture is missing, the exact fast check named in $LAST_CHECKS_FILE; do not attempt any other shell command. Return findings as your final text message: each with an id (spec-1, ...), severity (blocker, major, minor, nit), file:line, claim, and smallest fix. Read-only: do not edit any file.
 EOF
-dispatch "4-review-spec" "reviewer-spec" "$reviewer_model" "$out/stage4-spec-prompt.txt" "$out/spec-review.md" 'spec-[0-9]+ — (blocker|major|minor|nit)|no findings' || { echo "spec review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+dispatch "4-review-spec" "reviewer-spec" "$reviewer_model" "$out/stage4-spec-prompt.txt" "$out/spec-review.md" '\*{0,2}spec-[0-9]+\*{0,2} — \*{0,2}(blocker|major|minor|nit)|no findings' || { echo "spec review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
 IN_FILES="$criteria_inputs:$out/diff.patch:$LAST_CHECKS_FILE" OUT_FILES="$out/spec-review.md" \
   manifest_add "4-review-spec" "reviewer-spec" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "spec review verbatim from dispatch return"
 
@@ -358,13 +362,13 @@ EOF
 if [ "$tier" = "s" ]; then
   manifest_add "4-review-quality" "driver" "-" "-" 0 "verdict=skipped-tier-s" "quality review skipped by tier S (spec review only)"
 else
-  dispatch "4-review-quality" "reviewer-quality" "$reviewer_model" "$out/stage4-quality-prompt.txt" "$out/quality-review.md" 'quality-[0-9]+ — (blocker|major|minor|nit)|no findings' || { echo "quality review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
+  dispatch "4-review-quality" "reviewer-quality" "$reviewer_model" "$out/stage4-quality-prompt.txt" "$out/quality-review.md" '\*{0,2}quality-[0-9]+\*{0,2} — \*{0,2}(blocker|major|minor|nit)|no findings' || { echo "quality review dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
   IN_FILES="$out/diff.patch:$LAST_CHECKS_FILE" OUT_FILES="$out/quality-review.md" \
     manifest_add "4-review-quality" "reviewer-quality" "$reviewer_model" "agent-variant" "$DUR" "attempts=$ATTEMPTS" "quality review verbatim from dispatch return"
 fi
 
 findings_of() { # file prefix -> "id severity" lines
-  grep -oE "\b($1)-[0-9]+ — (blocker|major|minor|nit)" "$2" 2>/dev/null | sed -E 's/ — / /' | sort -u || true
+  grep -oE "\b($1)-[0-9]+\*{0,2} — \*{0,2}(blocker|major|minor|nit)" "$2" 2>/dev/null | tr -d '*' | sed -E 's/ — / /' | sort -u || true
 }
 open_sevs="$(findings_of spec "$out/spec-review.md"; findings_of quality "$out/quality-review.md")"
 open_blockmajor="$(printf '%s\n' "$open_sevs" | grep -E ' (blocker|major)$' || true)"
@@ -437,11 +441,11 @@ case "$FINAL_TOOLS_RC" in 0|-1) ;; *) open_blockmajor="${open_blockmajor}tools-c
 [ "$FINAL_CHECKS_HEAD" = "$(git rev-parse HEAD)" ] || open_blockmajor="${open_blockmajor}stale-harness-checks(${FINAL_CHECKS_FILE:-none}):"
 
 # ---------- Stage 6: closure gate + report ----------
-if [ -f "$out/spec-review.md" ] && ! grep -qE 'spec-[0-9]+ — (blocker|major)' "$out/spec-review.md"; then
+if [ -f "$out/spec-review.md" ] && ! grep -qE '\*{0,2}spec-[0-9]+\*{0,2} — \*{0,2}(blocker|major)' "$out/spec-review.md"; then
   IN_FILES="$out/spec-review.md" OUT_FILES="$out/spec-review.md" \
     manifest_add "closure-spec-initial" "driver" "-" "-" 0 "verdict=initial-review" "no blocker/major in initial spec review; its verdict is the closure record"
 fi
-if [ -f "$out/quality-review.md" ] && ! grep -qE 'quality-[0-9]+ — (blocker|major)' "$out/quality-review.md"; then
+if [ -f "$out/quality-review.md" ] && ! grep -qE '\*{0,2}quality-[0-9]+\*{0,2} — \*{0,2}(blocker|major)' "$out/quality-review.md"; then
   IN_FILES="$out/quality-review.md" OUT_FILES="$out/quality-review.md" \
     manifest_add "closure-quality-initial" "driver" "-" "-" 0 "verdict=initial-review" "no blocker/major in initial quality review; its verdict is the closure record"
 fi
