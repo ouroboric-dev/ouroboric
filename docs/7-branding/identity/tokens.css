@@ -52,6 +52,8 @@
   --focus-color: var(--text); --focus-color-on-accent: var(--on-accent); --focus-width: 3px; --focus-offset: 2px;
   --target: 24px; --target-touch: 44px;
   --bp-1: 640px; --bp-2: 960px; --bp-3: 1280px;
+  /* Icons, decided 2026-12-13 (README.md, Icons): Lucide outline, drawn on 24 px; a product picks one of these sizes. */
+  --icon-1: 16px; --icon-2: 20px; --icon-3: 24px;
 }
 /* Never let browsers invent bold or italic: Fjalla One has a single style. */
 :root { font-synthesis: none; }

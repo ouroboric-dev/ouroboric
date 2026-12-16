@@ -2,6 +2,8 @@
 # Tests for impeccable-record.py.   scripts/tests/impeccable-record.test.sh
 # Each case builds a folder that looks like a repo where Impeccable wrote reports, then runs the script on it.
 # The operator is "alice" (CHECK_REPOS_OPERATOR), whose home is /home/alice.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: records check index edges.
 # shellcheck disable=SC2329,SC2016  # the case functions are called by check; the texts hold literal backticks
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,6 +11,11 @@ S="$HERE/../impeccable-record.py"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 TREE=74c21c9f0e1a2b3c4d5e6f708192a3b4c5d6e7f8
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 run() { CHECK_REPOS_OPERATOR=alice HOME=/home/alice python3 -I "$S" "$@"; }
@@ -259,6 +266,20 @@ c_one_bad_not_all() {
     && printf '%s\n' "$out" | grep -q '^BAD CONTEXT .impeccable/audit/b.md'
 }
 
+# Shared scaffold, made before any section so a section can run alone: rec() and SC(), which the check,
+# index and edges sections use.
+# rec <repo> <kind> <name> <timestamp> <total/max or ''> [flags]: make a report with that front matter, then record it.
+rec() {
+  local r="$1" k="$2" n="$3" ts="$4" sc="$5"; shift 5
+  report "$r" "$k" "$n" no ''
+  local f="$r/.impeccable/$k/$n"
+  sed -i "s/^timestamp: .*/timestamp: $ts/" "$f"
+  [ -n "$sc" ] && sed -i "s/^total_score: .*/total_score: ${sc%/*}\nmax_score: ${sc#*/}/" "$f"
+  run --from-root /home/alice/work/app "$@" "$r"
+}
+SC() { printf '%s/.impeccable/records/%s/%s.context.yaml' "$1" "$2" "$3"; }
+
+if shard records; then
 check "records a report: repo paths relative, home paths with ~, no closed line, no operator" c_records
 check "never rewrites a record that exists" c_keeps
 check "refuses a record that would still name the operator, and writes nothing" c_refuses
@@ -277,16 +298,8 @@ check "a bad flag is BAD CONTEXT with the message, nothing written" c_bad_flags
 check "--compares-with names an existing record" c_compares_with
 check "a note that names the operator is REFUSED, nothing written" c_refuses_operator
 check "a bad report does not stop the others" c_one_bad_not_all
-# rec <repo> <kind> <name> <timestamp> <total/max or ''> [flags]: make a report with that front matter, then record it.
-rec() {
-  local r="$1" k="$2" n="$3" ts="$4" sc="$5"; shift 5
-  report "$r" "$k" "$n" no ''
-  local f="$r/.impeccable/$k/$n"
-  sed -i "s/^timestamp: .*/timestamp: $ts/" "$f"
-  [ -n "$sc" ] && sed -i "s/^total_score: .*/total_score: ${sc%/*}\nmax_score: ${sc#*/}/" "$f"
-  run --from-root /home/alice/work/app "$@" "$r"
-}
-SC() { printf '%s/.impeccable/records/%s/%s.context.yaml' "$1" "$2" "$3"; }
+
+fi
 
 c_check_no_context() {
   local r="$T/chknoctx"; rec "$r" critique a.md 2026-12-12T17-43-55Z '' --tree "$TREE" --runs r1 >/dev/null || return 1
@@ -405,10 +418,16 @@ c_no_records_no_index() {
   run --check "$r" && run --index "$r" >/dev/null && [ ! -e "$r/.impeccable/records" ]
 }
 
+if shard check; then
 check "--check: a record without a sidecar is NO CONTEXT" c_check_no_context
 check "--check: a sidecar that breaks a rule or does not parse is BAD CONTEXT" c_check_bad
 check "--check: forbidden content in a sidecar is REFUSED" c_check_refused
 check "--check: compares_with a record that differs is NOT COMPARABLE, one line per field" c_check_compare
+check "--check: tree mismatch, untagged, and a tag" c_check_tree
+check "--check: a commit that does not resolve is neither untagged nor a mismatch" c_check_fresh_clone
+
+fi
+
 c_tag_command_clears_check() {
   # The printed command, run in the repo with a fake as-bot.sh (which drops the repo word and runs the rest), pushes
   # the tag to a bare origin and leaves --check with no UNTAGGED.
@@ -457,12 +476,15 @@ c_check_index_together() {
   [ "$rc" = 2 ] && [ -z "$out" ] && nothing_written "$r"
 }
 
-check "--check: tree mismatch, untagged, and a tag" c_check_tree
-check "--check: a commit that does not resolve is neither untagged nor a mismatch" c_check_fresh_clone
+if shard index; then
 check "the index: rows in time order with every cell" c_index
 check "the index: a build with a commit, and the design's two-name faked group" c_index_commit
 check "a hand-edited or missing index is STALE INDEX; --index fixes it" c_stale
 check "no records: no index, --check passes" c_no_records_no_index
+
+fi
+
+if shard edges; then
 check "the printed tag command pushes the tag to origin and --check then passes" c_tag_command_clears_check
 check "--judging with a missing folder or judging.yaml: MISSING or BAD CONTEXT, exit 1" c_judging_missing
 check "--judging: paths under the folder become relative to build/ or to the folder" c_relative_record
@@ -471,4 +493,8 @@ check "--judging: a record that would still name the folder or a scratchpad path
 check "--context-for names a record: a sidecar, ignore.md or a non-.md file is BAD CONTEXT" c_context_for_not_record
 check "an orphan sidecar is kept, and the report is BAD CONTEXT" c_orphan_sidecar
 check "--check with --index is a usage error" c_check_index_together
+
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit "$fail"

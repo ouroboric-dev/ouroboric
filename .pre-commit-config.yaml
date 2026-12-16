@@ -16,6 +16,8 @@ repos:
     rev: v0.23.3
     hooks:
       - id: markdownlint-cli2
+        # Frozen bench baselines are verbatim run artifacts, hashed in their manifests; lint would rewrite history.
+        exclude: ^scripts/testdata/b463/baselines/
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:

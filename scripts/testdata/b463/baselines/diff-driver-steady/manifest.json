@@ -1,0 +1,96 @@
+{
+  "artifact": "diff-driver-steady",
+  "stage": "implement from frozen plan-p0 (+1 fix round), headless driver v2 single-leg steady run (tier l)",
+  "producer": {
+    "driver": "scripts/qwen-loop-drive.sh (primary-agent sessions per stage, script-frozen manifest)",
+    "parent_implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is",
+    "reviewers": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variants, steps 20)"
+    },
+    "tier": "l (requested m, risk high)",
+    "tools_check": "bash scripts/tests/brand.test.sh (harness, once per candidate)"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "f8373c3cde1f2b95c78f461d1f670a142b52e9b6",
+  "commits": [
+    "ddfa08e83d79aebb08cd4e6b489779caef210518",
+    "06d43aa08225f8cebceb87b71e87443a4d34afef",
+    "f8373c3cde1f2b95c78f461d1f670a142b52e9b6"
+  ],
+  "outputs": [
+    {
+      "path": "closure-quality-r1.md",
+      "sha256": "6de4cdd1402aec6d251ddb5bc8c3eeb975624bbeae66c29448106950bf9209ef"
+    },
+    {
+      "path": "closure-spec-r1.md",
+      "sha256": "53807f893256dbd1e302ffc05a16d739798a2fe002d9944dcc085f10fe01c4b6"
+    },
+    {
+      "path": "diff.patch",
+      "sha256": "f2b6e6d5476f66d49b58b0717ab9dd78c9741dd31e8370826cb542a28887e296"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "dc482fdefc5d01fe6f781c782b2d9c0cb1563e32a075f8f7b0cf4d9febec70bf"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "c2fd6a4ac2f3a90fb7bfb9826205aae612e8a667569e12b11bef4d13b39d82b7"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "81ea518092447d09661c0a9e257679944c3ce4bb1b61e8943ee0ef21b0fd7e75"
+    },
+    {
+      "path": "summary.md",
+      "sha256": "6dfa043da4807561b90d7e5c43a1ee30fa5432e6a6adc9042771546d60711b71"
+    }
+  ],
+  "duration_s": {
+    "task-01": 183,
+    "task-02": 761,
+    "precheck_candidate1": 544,
+    "review-spec": 201,
+    "review-quality": 80,
+    "fix_round_1": 234,
+    "precheck_candidate2": 539,
+    "closure-spec": 77,
+    "closure-quality": 77,
+    "retro": 174,
+    "sum_agent_dispatches": 1787,
+    "sum_harness_checks": 1083,
+    "wall_total_s": 2870,
+    "per_check": {
+      "fast_s": [
+        4,
+        4
+      ],
+      "guide_s": [
+        0,
+        0
+      ],
+      "tools_s": [
+        539,
+        535
+      ]
+    }
+  },
+  "source_run": "Single-leg driver run 2026-12-16, run dir /tmp/opencode/qwen-loop-runs/20261216-steady/, clone /tmp/opencode/asgard-steady branch steady. Every dispatch first-attempt ok.",
+  "note": "Final tree: acceptance 26/26; probes: quote pass, strnum FAIL (string radius '4px' silently written, exit 0). Spec filed minors only (hierarchy+gate-preamble fixes held; no false major). Quality filed quoting major (fixed+closed) and AGENTS minor (fixed+closed); closure filed new quality-3 major (finite/type validation of interpolated scalars) which Stage 6 now surfaces as a residual instead of a fix round. Per-check durations settle retro candidate 2 from diff-driver-speed: fast shard is 4s, tools suite 535-539s dominates both prechecks (1083s = 38% of wall); skipping the duplicate fast pass would save ~8s/run."
+}

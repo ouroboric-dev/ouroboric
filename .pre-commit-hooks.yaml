@@ -4,3 +4,11 @@
   language: python
   pass_filenames: false
   always_run: true
+# A product's copy of the brand: the brand part of its DESIGN.md, and its tokens.css copies, against ouroboric's main.
+# A product passes: args: [--root, ouroboric-dev/ouroboric, --tokens, PATH/tokens.css, DESIGN.md]
+- id: check-brand
+  name: Check the copy of the brand
+  entry: brand-copy --check
+  language: python
+  pass_filenames: false
+  always_run: true

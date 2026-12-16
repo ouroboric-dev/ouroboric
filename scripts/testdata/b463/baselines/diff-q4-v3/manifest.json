@@ -1,0 +1,66 @@
+{
+  "artifact": "diff-q4-v3",
+  "stage": "implement from frozen plan-p0 (+1 fix round split in two dispatches), hardened harness v3 replay",
+  "producer": {
+    "parent_implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset; session alias qwen4-35b-a3b)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is",
+    "reviewers": "Qwen4 --high production agents (shell-denied except git + fast-shard allowlist)"
+  },
+  "harness": "/qwen-loop v3 (A1 auto-retry, captures-first, field-source pinning, dm-first, freeze/replay, Stage-4 precheck, closure-required Stage 6 checklist)",
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "290e4dd018ee0ed52b341e4b4100e58f40c3886a",
+  "commits": [
+    "a4c38d959d9e9d36e9ff75c7356fbb9054428712",
+    "a5f10a8f1bf759dd344c530b33346ba826bd37dc",
+    "7cdbc996ea886dc29dda66edcf30ee59bee874f3",
+    "290e4dd018ee0ed52b341e4b4100e58f40c3886a"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "820cb9e0b297c2e82d3ef1c982f44606cbe5cfdd0550eff31b11d05d148c2a19"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "69473a8901397a3a1a760a292697cf39c8df8f6e8add570c36831fda066b26f6"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "c84854a5adf72c3e9c89da2f98e1497d41d570f32518e060502e912bd8020c21"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "0d0c8dd54bce23b27835b12befc9190b8099b0bf82b364ab8ab550a39118dd04"
+    },
+    {
+      "path": "stage6-report.md",
+      "sha256": "84e8f61679c380f2bdcb936f42a5fbebc0b668e4d9f816c7a321a8cf4c179377"
+    }
+  ],
+  "duration_s": {
+    "stage0": 101,
+    "gate1": 163,
+    "T001": 361,
+    "T002": 458,
+    "spec_review": 337,
+    "quality_review": 332,
+    "fix_rounds": "negative in run manifest (parent epoch arithmetic bug, flagged by its retro); packet epochs are source of truth",
+    "total_start_to_stage6": 2047,
+    "gate_wait_excluded_approx_s": 120
+  },
+  "source_run": "/qwen-loop --from=baselines/plan-p0 replay, interactive parent Qwen4, 2026-12-15; run dir /tmp/opencode/qwen-loop-runs/20261215-1616-b463/",
+  "note": "Closure was again parent-verified (no reviewer closure dispatch; parent's Stage-6 menu omitted it and the operator approved the menu). Final tree: acceptance 26/26, both probes pass \u2014 unlike the v2 replay whose parent-verified closure let the radius type hole survive. Manifest fix/report durations negative (parent arithmetic); packet epochs are authoritative."
+}

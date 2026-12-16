@@ -1,0 +1,15 @@
+All five previously reported findings are verified against the current tree (HEAD 1706b81), and the harness precheck (`fix1-precheck.log`, stamped `HEAD 1706b81e2c8e3fa501387892a5f598ec75dd69c8`: `SHARD=dm` fast check exit=0, guide exit=0, full tools suite exit=0) covers the new block. Closure verdicts:
+
+quality-1 — closed: `scripts/brand/designmd.py:133-136` — `q()` is now `json.dumps(str(text))` (JSON quoting, valid for YAML double-quoted scalars); the `dmq` test (`scripts/tests/brand.test.sh:797-811`) writes a README title `ACME\Roads "and" Co` and asserts the front matter parses with the name and description intact via `json.loads`.
+
+quality-2 — closed: `designmd.py:55-57` adds `finite()` (int/float, bool excluded, `math.isfinite`) and `validate()` applies it to every value `write()` interpolates raw — weight (line 76), sizes (85), lineHeight (89), spacing steps (96), radius (100) — while colours/family/fallback/elevation are string-checked (67, 74, 104). Tests `dmdstr` (string `"25"` + bool weight, brand.test.sh:837-842) and `dmdstep` (`space[2] = "16px"`, 848-852) carry the hostile values and assert named refusals with nothing written.
+
+quality-3 — closed: `designmd.py:117` refuses a title that is empty after strip (`not title[2:].strip()`); the `dmdempty` test (brand.test.sh:648-654) writes `# ` + prose and asserts exit 2 with `README.md: no title` and a clean tree.
+
+quality-4 — closed: `designmd.py:78-81` separates the two cases — `"type.scale is missing"` when the key is absent, `"type.scale is not an object"` when present with the wrong type; the `dmdscl` test (brand.test.sh:868-872) sets `type.scale = "flat"` and asserts the "not an object" wording.
+
+quality-5 — closed: the current `AGENTS.md` Map names `design-md DIR` in the `brand.sh` command list and `designmd.py` (design-md) in the `scripts/brand/` script list; `scripts/brand.sh` dispatch and usage string also match (diff of `scripts/brand.sh`, exercised by the passing `dm0`/`dm1` usage tests).
+
+New finding:
+
+**quality-6 — major — scripts/brand/designmd.py:57** — `finite()` guards against NaN, infinity, bools and strings, but `math.isfinite(v)` raises `OverflowError` on an int too large to convert to float (e.g. a tokens.json carrying `"weight": 10**400` or any 309+ digit integer — JSON loads such ints fine, and `adopt`ed/curated tokens are company-controlled). The tool then dies with a Python traceback instead of one named stderr finding, violating its own stated contract ("every finding is one stderr line … refuse loudly"). No test carries an overflowing int. Smallest fix: treat overflow as not-finite — e.g. `return isinstance(v, (int, float)) and not isinstance(v, bool) and -sys.float_info.max <= v <= sys.float_info.max` (or wrap `math.isfinite` in try/except OverflowError) — plus a test whose token value is a huge int, asserting the `is not a finite number` finding and nothing written.

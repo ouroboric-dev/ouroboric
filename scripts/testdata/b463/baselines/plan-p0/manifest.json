@@ -1,0 +1,42 @@
+{
+  "artifact": "plan-p0",
+  "stage": "planner + plan-review + gate",
+  "producer": {
+    "planner": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variant)",
+      "server_preset": "low"
+    },
+    "plan_review": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variant)",
+      "server_preset": "low"
+    }
+  },
+  "inputs": [
+    {
+      "path": "../packet.txt",
+      "sha256": "85d8577f9e8cb4a61d8d7fdfc0b7128a0e6253257f5deeef456d248d033b3e69"
+    },
+    {
+      "repo": "asgard",
+      "commit": "b70fa8ce034a216f5050d087d56f1d0d4c51db8b"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "path": "plan-review.md",
+      "sha256": "f9aff22cf0434e0f2fb78aee5364ac746a84927232bf619fc369ef561ac21852"
+    }
+  ],
+  "duration_s": {
+    "plan_session": 256,
+    "plan_review_session": 509
+  },
+  "source_run": "original loop run (asgard#67), headless stages orchestrated by the parent session",
+  "note": "plan.md carries the gate amendments as its top block (gate spec-1..spec-10, 2026-12-14)."
+}

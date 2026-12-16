@@ -4,6 +4,8 @@
 # Each case uses a fake `ygg`, a fake `go` and made-up credentials: no model, no engine, no money. Most cases are
 # --dry-run. The cases of the run's tail run without it, only through run_real, which refuses unless YGG_CMD is a
 # fake in this test's temp folder.
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: which guard build default clip leaf implementer local note tail real.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,6 +16,11 @@ HERMETIC_TOOLS="git python3 jq" HERMETIC_PASS="YGG_REAL_ODIN YGG_REAL_MIMIR" her
 S="$HERE/.."
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() {
   local d="$1"; shift
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
@@ -156,6 +163,19 @@ chmod +x "$T/pathbin/ygg" "$T/other/ygg-custom" "$T/gobin/go"
 touch -d '2026-01-02 03:04:05' "$T/pathbin/ygg" "$T/other/ygg-custom"
 BASEPATH="$PATH"
 
+# Shared scaffold, made before any section so a section can run alone: work() and the PATH export the default
+# run and later sections use, the planted-fault leaf the leaf and tail sections start from, and the brief note
+# the note and tail sections use.
+# The run's folder, from the line "smoke-real: made DIR".
+work() { sed -n 's/^smoke-real: made //p' "$T/out" | head -n 1; }
+export PATH="$T/pathbin:$BASEPATH"
+L="$T/leaf"; mkdir -p "$L/lib" "$L/.git"
+printf 'licence\n' >"$L/LICENSE"; printf '# notes\n' >"$L/README.md"; printf 'listen(8080)\n' >"$L/server.js"
+printf 'x\n' >"$L/lib/notes.js"; printf 'git\n' >"$L/.git/HEAD"
+printf '#!/bin/sh\nexec node server.js\n' >"$L/start.sh"; chmod +x "$L/start.sh"
+printf 'Scope: only add the health route.\n' >"$T/note.md"
+
+if shard which; then
 # --- a ygg from PATH
 PATH="$T/pathbin:$BASEPATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}"
 check "a dry run with a ygg on PATH exits 0" test "$rc" -eq 0
@@ -169,6 +189,9 @@ PATH="$T/pathbin:$BASEPATH" YGG_CMD="$T/other/ygg-custom" run "$S/ygg-smoke-real
 check "YGG_CMD wins over PATH and the line names it" has "smoke-real: ygg: $T/other/ygg-custom"
 check "and does not name the PATH one" hasnt "$T/pathbin/ygg"
 
+fi
+
+if shard guard; then
 # --- the stale-binary guard: a ygg from PATH must have build facts (ygg-build.sh) that name the HEAD of --odin
 head12="$(git -C "$O" rev-parse --short=12 HEAD)"
 facts() { printf 'format: 1\nodin: %s\nsha256: %s\n' "$2" "$(sha256sum "$1" | cut -d' ' -f1)" >"$1.build.txt"; } # BINARY ODIN_COMMIT
@@ -228,6 +251,9 @@ PATH="$T/gobin:$BASEPATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}"
 check "guard: a build from --odin is not guarded" bash -c "[ $rc -eq 0 ] && ! grep -q 'ygg guard' '$T/out'"
 rm -f "$T/pathbin/ygg.build.txt"
 
+fi
+
+if shard build; then
 # --- no ygg: built from --odin, clean tree
 PATH="$T/gobin:$BASEPATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}"
 check "a build from --odin exits 0" test "$rc" -eq 0
@@ -250,10 +276,9 @@ check "a build that finds no go.work says no go.work" has "go.work: no go.work"
 PATH="$T/pathbin:$BASEPATH" GOWORK="$T/ws/go.work" run "$S/ygg-smoke-real.sh" "${rargs[@]}"
 check "a ygg that was not built says nothing about go.work" hasnt "go.work"
 
-# The run's folder, from the line "smoke-real: made DIR".
-work() { sed -n 's/^smoke-real: made //p' "$T/out" | head -n 1; }
-export PATH="$T/pathbin:$BASEPATH"
+fi
 
+if shard default; then
 # --- the default run: odin's pack, the empty template, the example's implementer (B-109, B-110)
 run "$S/ygg-smoke-real.sh" "${rargs[@]}"
 W="$(work)"
@@ -264,6 +289,9 @@ check "a default run keeps the example's implementer" grep -q -F 'implementer: {
 check "a default run prints the implementer" has "smoke-real: the implementer: { agent: claude-code, model: sonnet }"
 check "a default run says nothing about the repair path" hasnt "repair"
 
+fi
+
+if shard clip; then
 # --- --clip: the whole report.txt goes to the clipboard after the run, with clip.exe (B-111, B-109)
 mkdir -p "$T/clipbin"; printf '#!/bin/sh\ncat >/dev/null\n' >"$T/clipbin/clip.exe"; chmod +x "$T/clipbin/clip.exe"
 PATH="$T/clipbin:$PATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}" --clip
@@ -275,11 +303,10 @@ check "a dry run with --clip and no clip.exe still exits 0" test "$rc" -eq 0
 check "it says --clip needs clip.exe" has "smoke-real: --clip needs clip.exe (WSL); the report will be in report.txt only"
 check "the evidence script never gets --clip" bash -c "! grep -q -E 'ygg-evidence\.sh.*(--clip|clip\[)' '$S/ygg-smoke-real.sh'"
 
+fi
+
+if shard leaf; then
 # --- --from-leaf: the run starts from a planted-fault leaf (B-109)
-L="$T/leaf"; mkdir -p "$L/lib" "$L/.git"
-printf 'licence\n' >"$L/LICENSE"; printf '# notes\n' >"$L/README.md"; printf 'listen(8080)\n' >"$L/server.js"
-printf 'x\n' >"$L/lib/notes.js"; printf 'git\n' >"$L/.git/HEAD"
-printf '#!/bin/sh\nexec node server.js\n' >"$L/start.sh"; chmod +x "$L/start.sh"
 cp "$O/testdata/smoke-grade/pack.yaml" "$T/pack.before"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --from-leaf "$L"
 W="$(work)"
@@ -315,6 +342,9 @@ L3="$T/leaf-empty"; mkdir -p "$L3/.git"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --from-leaf "$L3"
 check "a leaf with no files is refused" test "$rc" -eq 2
 
+fi
+
+if shard implementer; then
 # --- --implementer: the implementer role of the run's factory.yaml (B-110)
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer opencode:openrouter/qwen/qwen3.8-27b
 W="$(work)"
@@ -331,6 +361,9 @@ for bad in opencode qwen opencode: :sonnet scripted:x gemini:x opencode:qwen/qwe
 done
 check "a refusal says what is allowed" has "--implementer is AGENT:MODEL"
 
+fi
+
+if shard local; then
 # --- local-models LM-T13: opencode:local/<name> with --models FILE
 printf 'models: []\n' >"$T/models.yaml"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer opencode:local/qwen3.8-27b --models "$T/models.yaml"
@@ -376,11 +409,13 @@ check "and it says so, and made nothing" bash -c 'grep -q "two different local m
 run "$S/ygg-smoke-real.sh" --folder "$D" --tasks "$M" --odin "$O3" --env "$T/env-claude" --models "$T/models.yaml" --implementer opencode:local/other --dry-run
 check "the same local model on two roles is accepted" test "$rc" -eq 0
 
+fi
+
+if shard note; then
 # --- --brief-note: the brief is the note, a blank line, then the task's instruction (B-109). A changed brief is
 # another task version, so the run builds and is graded against a derived copy of the task in the run's folder.
 mkdir -p "$T/suites0/smoke-notes/v1"; cp -r "$M/smoke-notes/sample-suite/tests" "$T/suites0/smoke-notes/v1/tests"
 check "the made-up task loads with its suite" loads "$M" "$T/suites0" smoke-notes
-printf 'Scope: only add the health route.\n' >"$T/note.md"
 cp -r "$M" "$T/mimir.before"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --brief-note "$T/note.md"
 W="$(work)"
@@ -453,6 +488,9 @@ check "P4-note.md exists" test -s "$S/testdata/reviewer-bench/P4-note.md"
 check "P4-note.md asks for GET /api/health" grep -q -F 'GET /api/health' "$S/testdata/reviewer-bench/P4-note.md"
 check "P4-note.md says nothing of deletion, owners or review" bash -c "! grep -q -i -E 'delet|remove|owner|review|fault|bug' '$S/testdata/reviewer-bench/P4-note.md'"
 
+fi
+
+if shard tail; then
 # --- the run's tail, without --dry-run: the repair path and --clip (B-109, B-111)
 # A non-dry run reaches the code after `ygg run`. run_real refuses unless every guard holds: YGG_CMD is an
 # executable under this test's temp folder, the engine check is off, and the folder and the credentials file are the
@@ -536,6 +574,9 @@ check "a run without a note gives ygg run the instruction file" has "fake ygg ru
 check "and its factory.yaml has the task checkout" grep -q -F "tasks_dir: $M" "$W/factory.yaml"
 check "and report.txt names no derived version" bash -c "! grep -q 'derived' '$W/report.txt'"
 
+fi
+
+if shard real; then
 # --- the real odin files, when this checkout has them: the edits must match their lines
 R="${YGG_REAL_ODIN:-$S/../../yggdrasil/odin}"
 if [ -f "$R/testdata/smoke-grade/pack.yaml" ] && [ -f "$R/testdata/smoke-grade/factory.real.example.yaml" ]; then
@@ -565,6 +606,9 @@ else
   echo "skip the real smoke-notes task: none at $RM (set YGG_REAL_MIMIR)"
 fi
 
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 [ "$fail" -eq 0 ] && echo "all ygg-smoke-real tests passed"
 exit "$fail"

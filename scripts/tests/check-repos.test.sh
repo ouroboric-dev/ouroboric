@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Tests for check-repos.sh's ruleset check against a fake gh.   scripts/tests/check-repos.test.sh
+# SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
+# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
+SHARD_MATCHED=0
+shard() { # NAME: true when SHARD is unset or names NAME; a match is recorded for the no-match failure at the end
+  [ -z "${SHARD:-}" ] && return 0
+  case ",$SHARD," in *",$1,"*) SHARD_MATCHED=1; return 0 ;; *) return 1 ;; esac
+}
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 mkdir -p "$T/bin" "$T/GET" && cp "$HERE/fake-gh" "$T/bin/gh" && chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH" FAKE_GH_DIR="$T"
@@ -23,6 +30,7 @@ repo() {
 }
 result() { "$HERE/../check-repos.sh" --check ruleset "$1" | cut -d' ' -f1; }
 
+if shard ruleset; then
 repo plain none "$STD";              check "no CI, standard rules: PASS" [ "$(result plain)" = PASS ]
 repo unrequired ci "$STD";        check "CI, but its check isn't required: FAIL" [ "$(result unrequired)" = FAIL ]
 repo required ci "$STD,$CHECK";   check "CI, and test from GitHub Actions is required: PASS" [ "$(result required)" = PASS ]
@@ -32,6 +40,9 @@ repo lintreq lint "$STD,$LINT";    check "lint.yml, and lint is required: PASS" 
 repo bothreq both "$STD,$BOTH";    check "both workflows, lint and test required (any order): PASS" [ "$(result bothreq)" = PASS ]
 repo lintmiss lint "$STD";         check "lint.yml, but lint is not required: FAIL" [ "$(result lintmiss)" = FAIL ]
 repo lintstray none "$STD,$LINT";  check "lint required with no lint.yml: FAIL" [ "$(result lintstray)" = FAIL ]
+
+fi
+
 # settings: a factory repo passes only with issues on, any other repo only with issues off.
 # The fake answers the GraphQL query with one canned reply per FAKE_GH_DIR.
 settings_result() { # <repo> <hasIssuesEnabled> [autoMergeAllowed, default true]
@@ -39,11 +50,15 @@ settings_result() { # <repo> <hasIssuesEnabled> [autoMergeAllowed, default true]
   echo "{\"data\":{\"repository\":{\"visibility\":\"PUBLIC\",\"hasIssuesEnabled\":$2,\"hasWikiEnabled\":false,\"mergeCommitAllowed\":false,\"rebaseMergeAllowed\":false,\"autoMergeAllowed\":${3:-true}}}}" > "$d/GET/graphql.json"
   FAKE_GH_DIR="$d" "$HERE/../check-repos.sh" --check settings "$1" | cut -d' ' -f1
 }
+if shard settings; then
 check "settings, factory repo with issues on: PASS" [ "$(settings_result yggdrasil true)" = PASS ]
 check "settings, factory repo with issues off: FAIL" [ "$(settings_result asgard false)" = FAIL ]
 check "settings, other repo with issues off: PASS" [ "$(settings_result gungnir false)" = PASS ]
 check "settings, other repo with issues on: FAIL" [ "$(settings_result ouroboric true)" = FAIL ]
 check "settings, auto-merge off: FAIL" [ "$(settings_result gungnir false false)" = FAIL ]
+
+fi
+
 # shared: the realms carry one copy of each shared script, and helheim-go's is the source.
 # A fixture umbrella: <helheim-go docs.sh|-> <midgard-react docs.sh|-|nodir> [<helheim-go protected-common|->] [<midgard-react protected-common|->]
 # protected-common defaults to the same content in both realms; "-" leaves it out.
@@ -62,6 +77,8 @@ shared_root() {
   echo "$d"
 }
 shared() { CHECK_REPOS_ROOT="$1" "$HERE/../check-repos.sh" --check shared "$2"; }
+
+if shard shared; then
 r="$(shared_root same same)"
 check "shared, same file in both realms: PASS" [ "$(shared "$r" midgard-react)" = "PASS midgard-react shared" ]
 check "shared, helheim-go against itself: PASS" [ "$(shared "$r" helheim-go)" = "PASS helheim-go shared" ]
@@ -83,10 +100,17 @@ check "shared, helheim-go's source missing: FAIL for helheim-go" [ "$(shared "$r
 mkdir -p "$T/nohash" && printf '#!/bin/sh\nexit 1\n' > "$T/nohash/sha256sum" && chmod +x "$T/nohash/sha256sum"
 r="$(shared_root same same)"
 check "shared, sha256sum fails: FAIL naming the file" [ "$(PATH="$T/nohash:$PATH" shared "$r" midgard-react)" = "FAIL midgard-react shared: can't read $r/yggdrasil/helheim-go/$F" ]
+
+fi
+
+if shard agents; then
 # agents: voluspa is a leaf, so it lives at <root>/yggdrasil/voluspa and must link the yggdrasil invariants.
 mkdir -p "$T/vroot/yggdrasil/voluspa"
 printf '# AGENTS.md: Voluspa\n\nInvariants: https://github.com/ouroboric-dev/yggdrasil/blob/main/AGENTS.md#invariants\n' > "$T/vroot/yggdrasil/voluspa/AGENTS.md"
 check "agents, voluspa is a leaf under yggdrasil: PASS" [ "$(CHECK_REPOS_ROOT="$T/vroot" "$HERE/../check-repos.sh" --check agents voluspa)" = "PASS voluspa agents" ]
+
+fi
+
 # services: the services' versions live in niflheim-local's pack; mimir's Dockerfile and helheim-go's template CI copy them.
 # A fixture root; each argument overrides a part: seaweed=<digest> pgci=<image> pgpkg=<package> shape=folded|inline|nopkg, and drop=<repo> leaves a clone out.
 PGIMG=docker.io/library/postgres:18.4-bookworm@sha256:882236b897e39051d2368c5ccc6cda944904723506b2dfc97f2a8f5bc9afa382
@@ -114,6 +138,8 @@ services_root() {
 # shellcheck disable=SC2053  # the pattern is meant as a glob
 matches() { [[ "$1" == $2 ]]; }   # <text> <glob pattern>
 services() { CHECK_REPOS_ROOT="$1" "$HERE/../check-repos.sh" --check services "${@:2}"; }
+
+if shard services; then
 r="$(services_root)"
 check "services, the copies agree: PASS" [ "$(services "$r" | cut -d' ' -f1 | sort -u)" = PASS ]
 check "services, prints both Postgres minors" matches "$(services "$r")" "*18.4*18.4*"
@@ -151,6 +177,9 @@ check "services, once per call whatever repos are named" [ "$(services "$r" ouro
 out="$(CHECK_REPOS_ROOT="$r" "$HERE/../check-repos.sh" --check agents gungnir 2>&1)"
 check "services, not in the default checks" [ "$(grep -c '^\(FAIL\|PASS\) niflheim-local services' <<<"$out")" = 0 ]
 check "services, the check never names the hidden suites" [ -z "$(grep -n 'hidden-suites\|huldra\|credentials\|factory.env' <(sed -n '/^check_services/,/^}/p' "$HERE/../check-repos.sh"))" ]
+
+fi
+
 # operator: no tracked file names the operator who runs the check. The names come from the machine (the
 # login and the home folder's name) and from the user accounts in orgs/local/, or from CHECK_REPOS_OPERATOR.
 O="$T/oroot"
@@ -158,6 +187,8 @@ O="$T/oroot"
 clone() { mkdir -p "$O/$1/$(dirname "$2")"; printf '%s\n' "$3" > "$O/$1/$2"
   git -C "$O/$1" init -q 2>/dev/null; git -C "$O/$1" add -- "$2"; }
 operator() { CHECK_REPOS_ROOT="$O" "$HERE/../check-repos.sh" --check operator "$@"; }
+
+if shard operator; then
 clone asgard README.md 'cd ~/zed/ouroboric/asgard'
 clone yggdrasil/odin main_test.go 'Owner: "ouroboric-dev"'
 out="$(CHECK_REPOS_OPERATOR=zed operator asgard odin)"
@@ -186,12 +217,17 @@ check "operator, a listed past record: PASS" [ "$(CHECK_REPOS_OPERATOR=zed opera
 clone yggdrasil docs/2-engineering/plans/2026-11-01-next/tasks.md 'cd /home/zed/ouroboric'
 check "operator, a new plan beside the records: FAIL" grep -q 'tasks.md' <<<"$(CHECK_REPOS_OPERATOR=zed operator yggdrasil)"
 check "operator, in the default checks" grep -q 'operator' <(sed -n 's/.*checks=(\(settings.*\))$/\1/p' "$HERE/../check-repos.sh")
+
+fi
+
 # make (OU-WI-01): a Makefile at the root with the shared targets, and `make` alone runs help. Local clones only.
 W="$T/wroot"
 # mkrepo <repo> [file text]...: a repo folder with files; text may hold \n and \t
 mkrepo() { local r="$1"; shift; mkdir -p "$W/$r"; while [ $# -ge 2 ]; do mkdir -p "$W/$r/$(dirname "$1")"; printf '%b' "$2" > "$W/$r/$1"; shift 2; done; }
 wcheck() { local c="$1"; shift; CHECK_REPOS_ROOT="$W" "$HERE/../check-repos.sh" --check "$c" "$@"; }
 MK_OK='.PHONY: help check test lint\nhelp:\n\t@echo help\ncheck: lint test\n\t@echo check\ntest:\n\t@echo test\nlint:\n\t@echo lint\n'
+
+if shard make; then
 mkrepo mk-ok Makefile "$MK_OK"
 mkrepo mk-nolint Makefile '.PHONY: help check test\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\n'
 mkrepo mk-goal Makefile 'all: help\nhelp:\n\t@echo h\ncheck:\n\t@echo c\ntest:\n\t@echo t\nlint:\n\t@echo l\n'
@@ -216,9 +252,14 @@ out="$(CHECK_REPOS_MAKE_TIMEOUT=2 wcheck make mk-hang mk-ok)"
 check "make, a Makefile that hangs: FAIL did not answer, in under 10 s, and the next repo is checked" \
   bash -c "grep -q '^FAIL mk-hang make: .*did not answer' <<<\"\$1\" && grep -q '^PASS mk-ok make' <<<\"\$1\" && [ \$((\$2)) -lt 10 ]" _ "$out" "$((SECONDS - start))"
 check "make, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw make"
+
+fi
+
 # compose (OU-WI-02): software that runs has compose.yaml at the root and the targets up, down, logs and ps.
 MK_RUN="$MK_OK"'.PHONY: up down logs ps\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\nps:\n\t@echo ps\n'
 MK_NOPS="$MK_OK"'.PHONY: up down logs\nup:\n\t@echo up\ndown:\n\t@echo down\nlogs:\n\t@echo logs\n'
+
+if shard compose; then
 mkrepo cp-lib Makefile "$MK_OK"
 mkrepo cp-ok Makefile "$MK_RUN" compose.yaml 'services: {}\n'
 mkrepo cp-nops Makefile "$MK_NOPS" compose.yaml 'services: {}\n'
@@ -246,9 +287,14 @@ check "compose, only docker-compose.yml in a runnable repo: FAIL naming compose.
 out="$(wcheck compose cp-absent)"
 check "compose, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "compose, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw compose"
+
+fi
+
 # ci (OU-WI-03): every run step of a workflow is `make` with targets and nothing else.
 WF=.github/workflows
 wf() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n%s' "$1"; }
+
+if shard ci; then
 mkrepo ci-ok "$WF/ci.yml" "$(wf '      - run: make lint\n')"
 mkrepo ci-two "$WF/ci.yml" "$(wf '      - run: make lint test\n')"
 mkrepo ci-pc "$WF/lint.yml" "$(wf '      - run: pre-commit run --all-files\n')"
@@ -280,6 +326,10 @@ out="$(wcheck ci ci-absent)"
 check "ci, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "ci, the failure names the job and the step" bash -c "grep -q 'job build, step 2' <<<\"\$1\"" _ "$(wcheck ci ci-and)"
 check "ci, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw ci"
+
+fi
+
+if shard reviewfix; then
 # Review fixes: the probes read make's database, they never run recipes, and a file named like a target is no target.
 mkdir -p "$W/mk-dir/test" "$W/mk-sub/sub" "$W/cp-dir/logs"
 mkrepo mk-dir Makefile '.PHONY: help check lint\nhelp:\n\t@echo h\ncheck:\n\t@echo c\nlint:\n\t@echo l\n'
@@ -308,4 +358,57 @@ mkrepo ci-dry Makefile "$MK_OK" "$WF/ci.yml" "$(wf '      - run: make -n lint\n'
 mkrepo ci-flag "$WF/ci.yml" "$(wf '      - run: make -f /dev/null lint\n')"
 check "ci, make -n lint (a flag that stops the check running): FAIL" [ "$(wcheck ci ci-dry | cut -d' ' -f1)" = FAIL ]
 check "ci, make -f /dev/null lint: FAIL" [ "$(wcheck ci ci-flag | cut -d' ' -f1)" = FAIL ]
+
+fi
+
+if shard blocks; then
+# blocks (OU-WI-10): a big shell suite needs a selector, and a documented `go test` needs `-run` documented beside it.
+# bigtest <path under $W> <guarded|plain>: a 305-line .test.sh; guarded carries a shard() selector.
+bigtest() { mkdir -p "$W/$1/scripts/tests"
+  { echo '#!/usr/bin/env bash'
+    # shellcheck disable=SC2016  # the generated snippet is data: ${SHARD:-} must not expand here
+    [ "$2" = plain ] || printf '%s\n' '# SHARD=<name> runs one section; unset runs all.' 'shard() { [ -z "${SHARD:-}" ]; }'
+    i=0; while [ $i -lt 305 ]; do echo "echo case$i"; i=$((i + 1)); done
+  } > "$W/$1/scripts/tests/big.test.sh"; }
+bigtest blk-shell-bad plain
+bigtest blk-shell-ok guarded
+mkdir -p "$W/blk-small/scripts/tests" && printf '#!/usr/bin/env bash\necho small\n' > "$W/blk-small/scripts/tests/small.test.sh"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-go-bad AGENTS.md '# Agents\n\n- Build and test: `go test ./...`. Lint: `go vet ./...`.\n' go.mod 'module example.com/x\n\ngo 1.25\n'
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-go-ok AGENTS.md '# Agents\n\n- Build and test: `go test ./...`. One test alone: `go test -run '"'"'^TestFoo$'"'"' ./pkg/`.\n' go.mod 'module example.com/x\n\ngo 1.25\n'
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+mkrepo blk-web templates/web/AGENTS.md '# Web\n\nRun `npm test`; one file: `vitest run <file>`, one spec: `playwright test <file> -g <name>`.\n'
+mkdir -p "$W/yggdrasil/helheim-go/templates/api" "$W/yggdrasil/midgard-react/templates/web"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+printf '%s\n' '# API template' '' '- Build, test, lint: `go test -race ./...`, `go vet ./...`.' > "$W/yggdrasil/helheim-go/templates/api/AGENTS.md"
+# shellcheck disable=SC2016  # the AGENTS.md text is data: backticks must not expand
+printf '%s\n' '# Web template' '' '- Test: `npm test` (Vitest).' > "$W/yggdrasil/midgard-react/templates/web/AGENTS.md"
+out="$(wcheck blocks blk-shell-bad)"; rc=$?
+check "blocks, a 305-line shell suite with no selector: FAIL naming OU-WI-10 and the file, exit 1" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && [ \$3 = 1 ] && grep -q 'OU-WI-10' <<<\"\$1\" && grep -q 'scripts/tests/big.test.sh' <<<\"\$1\"" _ "$out" x "$rc"
+out="$(wcheck blocks blk-shell-ok)"; rc=$?
+check "blocks, a 305-line shell suite with a shard() selector: PASS, exit 0" \
+  bash -c "[ \"\${1%% *}\" = PASS ] && [ \$3 = 0 ]" _ "$out" x "$rc"
+out="$(wcheck blocks blk-small)"
+check "blocks, a small shell suite is its own block: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-go-bad)"
+check "blocks, AGENTS.md documents go test but never -run: FAIL naming OU-WI-10 and AGENTS.md" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'OU-WI-10' <<<\"\$1\" && grep -q 'AGENTS.md' <<<\"\$1\" && grep -q -- '-run' <<<\"\$1\"" _ "$out"
+out="$(wcheck blocks blk-go-ok)"
+check "blocks, AGENTS.md documents go test -run: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-web)"
+check "blocks, a Vitest/Playwright doc has native filters: PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks helheim-go)"
+check "blocks, a realm template documenting go test without -run: FAIL naming the template" \
+  bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'templates/api/AGENTS.md' <<<\"\$1\"" _ "$out"
+out="$(wcheck blocks midgard-react)"
+check "blocks, a realm web template (Vitest): PASS" [ "${out%% *}" = PASS ]
+out="$(wcheck blocks blk-absent)"
+check "blocks, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
+check "blocks, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw blocks"
+
+fi
+
+if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 exit $fail

@@ -1,0 +1,79 @@
+{
+  "artifact": "diff-q4-clean",
+  "stage": "clean full loop from fresh plan (+1 fix round), all-Qwen4, harness v3",
+  "producer": {
+    "parent": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset; session alias qwen4-35b-a3b via launcher default post-#147)"
+    },
+    "planner": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variant)"
+    },
+    "implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset, inherited by general subagents)"
+    },
+    "reviewers": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variants)"
+    }
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "path": "../../packet.txt",
+      "sha256": "85d8577f9e8cb4a61d8d7fdfc0b7128a0e6253257f5deeef456d248d033b3e69"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "ba3194922f713ab4cfc5c3de96e37989c3ff9f60",
+  "commits": [
+    "b4f84ee70b87b7b81b7203edafaf62cea7e3f606",
+    "b801db770538f4c60c9daa98d20745684821ad15",
+    "8db97000ac335b92dfb370a228632aedf314511c",
+    "ba3194922f713ab4cfc5c3de96e37989c3ff9f60"
+  ],
+  "outputs": [
+    {
+      "path": "diff.patch",
+      "sha256": "9d5be1dc47a9056d11018033ea9342d381cdceaed690169b02c207051dc56947"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "79247a0c77e67f42a5944156cc8ce99f179ae1014fc318e3bb1e6342aeef8f5a"
+    },
+    {
+      "path": "report.md",
+      "sha256": "8dc2cb159103ea5fabf095983f5a36bf72e10d1962f40d786a35d602c3efbb57"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "908723bf6772a553db6ea64f95c7beca7689247030d140715a7d3c991d5a241a"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "545d384dc7b79c83e323919c42e350237a90ce98cbbd566f1c4054c0f9fd2a42"
+    }
+  ],
+  "duration_s": {
+    "stage0": 170,
+    "planner": 199,
+    "plan_review": 460,
+    "implement_and_fix_dispatches": 5831,
+    "spec_review": 360,
+    "report_stage6": 669,
+    "retro": 83,
+    "total_manifest_positive": 7772,
+    "note": "gate1 wait excluded (operator approved within minutes); quality-review stage duration not separately entered by parent"
+  },
+  "source_run": "/qwen-loop clean run (no --from), interactive parent Qwen4, 2026-12-15; run dir /tmp/opencode/qwen-loop-runs/20261215-1619-b463-design-md/",
+  "note": "Closure again parent-verified (no reviewer closure dispatches; parent Stage-6 menu omitted them, operator approved the menu). Final tree: acceptance 26/26, quote probe pass, string-number probe FAIL (radius.sm string silently written, exit 0). Third consecutive parent-verified closure in interactive Qwen4-parent runs; every reviewer-closed run shipped probe-clean."
+}
