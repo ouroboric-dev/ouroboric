@@ -99,6 +99,14 @@ Extracted reports: `baselines/cells-2026-12-15/`.
 - **Quality reviewer, Qwen4 preset-low** (3m57s): majors on the overflow/`isfinite` crash and the
   unasserted test block; minors on the AGENTS.md Map and a missing trailing newline. Same classes
   as the `#high` production review — no quality loss visible at low effort on this diff.
+- **Production-agent low-effort cells (2026-12-16, frozen `4975bc3` tree, guard packet)**:
+  spec-low **invalid** — 165s, final text was a raw leaked tool-call (no findings; driver
+  validation would retry it); quality-low found the quoting major but missed the
+  finite/type-validation major and was no faster (61s vs quality-high 52s, which found both
+  majors + 2 minors). Spec-high refilled the false major (gate preamble absent in diff mode —
+  fixed by extracting it into the packet). Verdict: **keep `#high` for both axes**; no split
+  default. Note `#high` itself missed the finite major in 1 of 3 samples (guard cell) —
+  variance, not effort, dominates at n=1 per cell.
 - **Reviewer steps cell (12 vs 20)**: at `steps: 20` the spec reviewer verified more deeply but
   exhausted its budget *before filing findings* (candidates left unfiled in prose); quality completed
   with the same classes in 2m14s. Production `steps: 12` stands — the binding constraint is
