@@ -42,6 +42,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Hardened replay (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from`; parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~60m active (gate wait 1962s excluded; parent full-suite runs 1441s included) | 26/26, **probe FAIL** (string radius silently written) | spec PASS (1 minor); quality 1 major (space typing + build-before-open) + 3 minor → parent-verified closure (no reviewer closure dispatch — protocol deviation) → radius type hole survived to final tree |
 | Hardened replay v3 (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
 | Clean run (Q4, v3) | CLEAN | Fresh plan from `packet.txt` via `/qwen-loop` (no replay); parent+implementers Qwen4 (preset `low`), planner/reviewers Qwen4 `#high` | ~129m manifest agent time (implement+fix dispatches 5831s; gate wait excluded) | 26/26, **probe FAIL** (string radius silently written) | plan review 0 blocker/4 major (caught pre-code); spec PASS (4 minor); quality 2 major + 2 minor/nit → 1 fix round, closure **parent-verified again** (3rd consecutive interactive Qwen4-parent run) → radius type hole survived |
+| Driver speed replay | REPLAY | Frozen plan-p0 via `qwen-loop-drive.sh` v2 (harness suite per candidate, tier l via scope m × risk high); implementers Qwen4 (`low`), reviewers Qwen4 `#high` | steady stages 3220s (agent dispatches 2133s + harness checks 1087s); two-leg elapsed ~71m incl. one aborted leg | **23/26**, probes pass | spec 1 major (false: extra refusals dropped) + minor/nit; quality 2 major + 3 minor → 1 fix round → closures closed all incl. dropping 3 gate-required refusals; closure filed a new major (huge-int overflow) no stage owned |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -155,6 +156,9 @@ durations, source run):
   reviews, report and retro frozen alongside (see the closure note in its manifest).
 - `diff-q4-clean/` — clean all-Qwen4 loop from a fresh plan vs `398d74d`, with both reviews,
   report and retro frozen alongside (see the closure/probe note in its manifest).
+- `diff-driver-speed/` — headless-driver v2 replay from frozen `plan-p0` vs `398d74d` (harness
+  tools suite per candidate, tier l), with both reviews, both closures, summary and retro frozen
+  alongside (see its manifest for the 23/26 score and the two-leg resume).
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
@@ -222,6 +226,18 @@ remaining gap.
   parent-verified closure pattern is now 3-for-3 in interactive Qwen4-parent runs (v2 replay, v3
   replay, clean) against 0-for-2 in reviewer-closed runs (rerun, impl38p0) — mechanical
   enforcement (driver-side Stage-6 gate) is the remaining fix, not more wording.
+- **Driver speed replay (v2 driver)**: harness-owned suite per candidate + scope×risk tiers.
+  Agent dispatches fell to 2133s (from 2735s in `diff-driver-p0`: implement 1154s vs 1370s,
+  fix 599s vs 1022s) — but harness checks are now visible stages (546s + 541s), so the steady
+  stage total is ~3220s against the previous wall of 3249s: **no wall gain on this task**, the
+  suite cost moved from inside dispatches to the harness, twice per candidate (pre-review and
+  post-fix), where it is at least stamped, timed and reusable by closures. The run also
+  regressed on quality for an unrelated reason: the spec reviewer's false major (extra
+  refusals "not asked for" — they are in the wider plan/gate) made the fix drop three
+  gate-required refusal classes (final tree 23/26, probes pass), and a closure-filed major
+  (huge-int overflow) initially vanished from residuals. Both driver bugs behind the
+  incidents (bold-markdown validator, unreachable `--from-diff`, invisible closure majors,
+  invalid local-origin slug) are fixed with fake-opencode regressions in the same PR.
 
 ## Rerunning
 
