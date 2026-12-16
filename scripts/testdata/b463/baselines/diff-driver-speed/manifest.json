@@ -1,0 +1,82 @@
+{
+  "artifact": "diff-driver-speed",
+  "stage": "implement from frozen plan-p0 (+1 fix round), headless driver v2 (harness suite per candidate, tier l)",
+  "producer": {
+    "driver": "scripts/qwen-loop-drive.sh (primary-agent sessions per stage, script-frozen manifest)",
+    "parent_implementer": {
+      "model": "qwen4-35b-a3b",
+      "effort": "low (server preset)"
+    },
+    "planner": "frozen plan-p0 (Qwen4 --high, see baselines/plan-p0); plan review+gate reused as-is",
+    "reviewers": {
+      "model": "qwen4-35b-a3b",
+      "effort": "high (agent variants, steps 20)"
+    },
+    "tier": "l (requested m, risk high)",
+    "tools_check": "bash scripts/tests/brand.test.sh (harness, once per candidate)"
+  },
+  "inputs": [
+    {
+      "path": "../plan-p0/plan.md",
+      "sha256": "9a1ed767da48403d94eb1fe2fbf59b25e03c4f6307a4e3efc89713f2b4103810"
+    },
+    {
+      "repo": "asgard",
+      "commit": "398d74d691e7b27b45cf2439e255472bf842eeea"
+    }
+  ],
+  "base_commit": "398d74d691e7b27b45cf2439e255472bf842eeea",
+  "head_commit": "1706b81e2c8e3fa501387892a5f598ec75dd69c8",
+  "commits": [
+    "4de674ba3673e47b47ee72ae363f1b8736a27ac0",
+    "4975bc3f8fbaeba2ba38a774789ac529ed5ac553",
+    "1706b81e2c8e3fa501387892a5f598ec75dd69c8"
+  ],
+  "outputs": [
+    {
+      "path": "closure-quality-r1.md",
+      "sha256": "63c5c44bc9a3f8e7ee016e29e974a02f33f69476788afa8ace48abab5f4f4ca4"
+    },
+    {
+      "path": "closure-spec-r1.md",
+      "sha256": "031d3e6bf563daa36d6fa433abe8cd21a83e7e942898dc9aff90be2f4cd16585"
+    },
+    {
+      "path": "diff.patch",
+      "sha256": "dbe0c4ae31309587a3246ea08c0c2ac00f48ffcb5550c52826c8413ecdd081f8"
+    },
+    {
+      "path": "quality-review.md",
+      "sha256": "693685039846cfbd7be4a2c8d051e4d6de24ba8bf17a9a90e1ac064790cd3784"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "3610d1995402984059c335907bc0882677f065195392a038c3142bf79f206e1b"
+    },
+    {
+      "path": "spec-review.md",
+      "sha256": "d2f2feeb3a1e0f71e994855e90d094ebbc812b7815a8aee11a8265913b8627e7"
+    },
+    {
+      "path": "summary.md",
+      "sha256": "72918ee8356dd899b5bb0169b9ee704e80ad8930e2defb25676f17433d822d00"
+    }
+  ],
+  "duration_s": {
+    "task-01": 494,
+    "task-02": 660,
+    "precheck_candidate1": 546,
+    "review-spec": 91,
+    "review-quality": 95,
+    "fix_round_1": 599,
+    "precheck_candidate2": 541,
+    "closure-spec": 52,
+    "closure-quality": 47,
+    "retro": 95,
+    "sum_agent_dispatches": 2133,
+    "sum_harness_checks": 1087,
+    "steady_stage_total": 3220
+  },
+  "source_run": "Two-leg run 2026-12-16: leg1 run dir /tmp/opencode/qwen-loop-runs/20261216-0027-drive/ (implement+precheck, aborted at spec review: bold findings rejected by validator, exit 4), leg2 run dir /tmp/opencode/qwen-loop-runs/20261216-0104-drive/ (--from-diff continuation after driver fixes; its Stage-4 precheck duplicated leg1's 546s and is excluded from steady_stage_total). Implemented on asgard-speed branch.",
+  "note": "Final tree: acceptance 23/26 (FAIL: refuses-no-languages, refuses-no-accepted, README-no-description -- all dropped by fix round 1 following spec-1, a reviewer false-major that misread the packet criteria; those classes are in the wider plan/gate). Both probes pass. Closure filed a new quality-6 major (huge-int OverflowError in finite()) that no later stage owned; summary residuals said none (driver bug fixed in the same PR). Agent dispatches 2133s vs 2735s for diff-driver-p0; harness checks now visible at 1087s; steady stage total ~3220s vs previous wall 3249s -- no wall gain, suite cost moved from dispatches to harness."
+}
