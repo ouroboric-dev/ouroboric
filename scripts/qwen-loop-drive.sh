@@ -66,8 +66,12 @@ if [ "$risk" = "high" ]; then
 fi
 cd "$repo"
 head_sha="$(git rev-parse HEAD)"
-[ "$head_sha" = "$(git rev-parse "$base")" ] || { echo "repo HEAD $head_sha is not base $base; check out the base first (the run commits on top of it)" >&2; exit 2; }
-base_sha="$head_sha"
+if [ -n "$from_diff" ]; then
+  base_sha="$(git rev-parse "$base")"
+else
+  [ "$head_sha" = "$(git rev-parse "$base")" ] || { echo "repo HEAD $head_sha is not base $base; check out the base first (the run commits on top of it)" >&2; exit 2; }
+  base_sha="$head_sha"
+fi
 OPENCODE_BIN="${OPENCODE_BIN:-opencode}"
 TIMEOUT_S="${QWEN_LOOP_DRIVE_TIMEOUT:-1800}"
 [ -n "$out" ] || out="/tmp/opencode/qwen-loop-runs/$(date +%Y%m%d-%H%M)-drive"

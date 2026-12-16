@@ -213,6 +213,17 @@ FAKE_BOLD_SPEC=1 run bash "$S/qwen-loop-drive.sh" --repo "$R10" --base "$BASE10"
   --out "$T/run10" --fast-check true
 check "bold spec findings pass validation, trigger fix and closure" eval '[ $rc -eq 0 ] && manifest_has "$T/run10/manifest.json" closure-spec-r1 && grep -q "5-fix1-precheck" "$T/run10/summary.md"'
 
+# --- replay-from-diff starts at reviews with --base as the original base ---
+R11="$T/r11"; BASE11="$(mkrepo "$R11")"
+echo frozen > "$R11/impl.txt"; git -C "$R11" add impl.txt; git -C "$R11" -c user.name=t -c user.email=t@example.com commit -q -m frozen
+HEAD11="$(git -C "$R11" rev-parse HEAD)"
+B11="$T/baseline-diff"; mkdir -p "$B11"
+git -C "$R11" diff "$BASE11..$HEAD11" > "$B11/diff.patch"
+printf '{"head_commit":"%s","inputs":[{"path":"%s/plan.md"}]}\n' "$HEAD11" "$B" > "$B11/manifest.json"
+run bash "$S/qwen-loop-drive.sh" --repo "$R11" --base "$BASE11" --from-diff "$B11" \
+  --out "$T/run11" --fast-check true
+check "replay-from-diff exits 0, closes spec, summary diffs from original base" eval '[ $rc -eq 0 ] && manifest_has "$T/run11/manifest.json" closure-spec-r1 && grep -q "impl.txt" "$T/run11/summary.md"'
+
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"
 run bash "$S/qwen-loop-drive.sh" --repo "$R5" --base "$BASE5" --packet "$GOAL" --fast-check true
