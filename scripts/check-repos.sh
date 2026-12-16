@@ -16,12 +16,14 @@
 # reads the local clone only: a shell suite (scripts/tests/*.test.sh) over BLOCK_SHELL_LINES lines with no
 # SHARD=/shard() selector, and an AGENTS.md (a realm template's included) that documents `go test` but never
 # `-run`, are reported. Pytest, Vitest and Playwright suites have native filters (-k, -t, -g) and are exempt.
-# images (OU-WI-05) is not a default check either: it reports until the repos pass. It reads the local clone only and
-# fails a repo whose own workflow (.github/workflows/*.yml and *.yaml) names a job container image from Docker Hub
-# (docker.io/..., or a name with no registry host such as golang:1.26 or library/golang), with file and line. A
-# compose.yaml image from Docker Hub is a NOTE on a PASS line. Templates, tests, docs, Containerfiles and
-# devcontainer.json are not read. An unexpired OU-WI-05 exception in standards/urd/exceptions.yaml (ouroboric's, or
-# the repo's own) whose scope lists the repo or "*" covers it.
+# images (OU-WI-05) is not a default check either: it reports until the repos pass. It reads the local clone only
+# (scripts/images_scan.py, PyYAML through uv). It fails a repo whose own workflow (.github/workflows/*.yml and *.yaml)
+# names a job container image (container: or container: image:) from Docker Hub (docker.io, index.docker.io,
+# registry-1.docker.io, or a name with no registry host such as golang:1.26 or library/golang), with file and line.
+# It notes, on a PASS or FAIL line and without failing: a workflow job's services: image, a `uses: docker://` step
+# and a root compose.yaml image from Docker Hub, and any image given as an expression (not checked). Templates,
+# tests, docs, Containerfiles and devcontainer.json are not read. An unexpired OU-WI-05 exception in Ouroboric's
+# standards/urd/exceptions.yaml (only that file) whose scope lists the repo or "*" covers every job image of the repo.
 # operator fails when a tracked file in a repo's local clone names the operator who runs the check (invariant 9):
 # their login, their home folder's name, or a user account in scripts/orgs/local/, matched as whole words in any
 # case. CHECK_REPOS_OPERATOR (names, space-separated) replaces those names. It prints the files, never the names.
@@ -286,79 +288,26 @@ check_blocks() { # OU-WI-10
   fi
 }
 
-# images (OU-WI-05): see the header. image_refs prints "<line> <image>" for each image it finds in a file: with
-# `container` only the job container's (the string form, or the image: under it, folded or not); with `any` every
-# image: line (a compose.yaml's services).
-image_refs() { # <container|any> <file>
-  awk -v mode="$1" '
-    function clean(v) { sub(/[ \t]+#.*$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/^["\x27]|["\x27]$/, "", v); return v }
-    function emit(n, v) { v = clean(v); if (v != "") print n, v }
-    { match($0, /^[ ]*/); ind = RLENGTH; line = $0 }
-    fold { if (line ~ /^[ \t]*$/) next; sub(/^[ \t]+/, "", line); emit(NR, line); fold = 0; next }
-    mode == "container" && cont >= 0 && line !~ /^[ \t]*($|#)/ && ind <= cont { cont = -1 }
-    mode == "container" && line ~ /^[ ]*container:/ {
-      cont = ind; v = line; sub(/^[ ]*container:[ \t]*/, "", v); v = clean(v)
-      if (v ~ /^\{/) { if (match(v, /image:[ \t]*[^,} \t]+/)) { w = substr(v, RSTART + 6, RLENGTH - 6); emit(NR, w) } }
-      else if (v != "") emit(NR, v)
-      next
-    }
-    ((mode == "container" && cont >= 0) || mode == "any") && line ~ /^[ ]*-?[ ]*image:/ {
-      v = line; sub(/^[ ]*-?[ ]*image:[ \t]*/, "", v); v = clean(v)
-      if (v ~ /^[>|]/) fold = NR; else emit(NR, v)
-    }
-    BEGIN { cont = -1 }' "$2"
-}
-image_from_hub() { # <image>: 0 when the name is Docker Hub's (docker.io, or no registry host)
-  local img="$1" first
-  [[ "$img" != *'$'* ]] || return 1   # an expression or variable: the name is not known here
-  case "$img" in docker.io/*|index.docker.io/*|registry-1.docker.io/*) return 0 ;; esac
-  [[ "$img" == */* ]] || return 0
-  first="${img%%/*}"
-  [[ "$first" == *.* || "$first" == *:* || "$first" == localhost ]] && return 1
-  return 0
-}
-image_exception() { # <repo>: print the ID of an unexpired OU-WI-05 exception that covers the repo, if any
-  local f today; today="$(date +%F)"
-  for f in "$ROOT/ouroboric/standards/urd/exceptions.yaml" "$(local_path "$1")/standards/urd/exceptions.yaml"; do
-    [ -f "$f" ] || continue
-    awk -v repo="$1" -v today="$today" '
-      function flush(  t, n, i) {
-        if (id == "" || rule != "OU-WI-05" || until <= today) return
-        gsub(/["\x27,\[\]]|- /, " ", scope); n = split(scope, t, " ")
-        for (i = 1; i <= n; i++) if (t[i] == repo || t[i] == "*") { print id; found = 1; exit }
-      }
-      /^- id:/ { flush(); id = $3; rule = ""; scope = ""; until = ""; inscope = 0; next }
-      /^  rule:/ { rule = $2; inscope = 0; next }
-      /^  expires:/ { until = $2; inscope = 0; next }
-      /^  scope:/ { sub(/^  scope:/, ""); scope = $0; inscope = 1; next }
-      /^  [a-z_]+:/ { inscope = 0; next }
-      inscope { scope = scope " " $0 }
-      END { if (!found) flush() }' "$f" | head -1
-  done | head -1
-}
-check_images() { # OU-WI-05
-  local d f n img ex w fl="" notes=""
+check_images() { # OU-WI-05; scripts/images_scan.py reads the YAML
+  local d out rc=0 line fl="" notes="" ex="" err=""
   d="$(local_path "$1")"
   [ -d "$d" ] || { bad "$1" images "OU-WI-05 no local clone at $d"; return; }
-  for w in "$d"/.github/workflows/*.yml "$d"/.github/workflows/*.yaml; do
-    [ -f "$w" ] || continue
-    while read -r n img; do
-      image_from_hub "$img" && fl+="${fl:+; }.github/workflows/$(basename "$w"):$n $img"
-    done < <(image_refs container "$w")
-  done
-  if [ -f "$d/compose.yaml" ]; then
-    while read -r n img; do
-      image_from_hub "$img" && notes+="${notes:+; }compose.yaml:$n $img"
-    done < <(image_refs any "$d/compose.yaml")
-  fi
+  out="$(uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$(dirname "${BASH_SOURCE[0]}")/images_scan.py" \
+    "$d" "$1" "$(date +%F)" "$ROOT/ouroboric/standards/urd/exceptions.yaml" 2>&1)" || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 2 ] || { bad "$1" images "OU-WI-05 images_scan.py failed (exit $rc): $(head -c 300 <<<"$out" | paste -sd' ' -)"; return; }
+  while IFS= read -r line; do
+    case "$line" in
+      "FAIL "*) fl+="${fl:+; }${line#FAIL }" ;;
+      "NOTE "*) notes+="${notes:+; }${line#NOTE }" ;;
+      "COVER "*) ex="${line#COVER }" ;;
+      "ERROR "*) err+="${err:+; }${line#ERROR }" ;;
+    esac
+  done <<<"$out"
   notes="${notes:+ (NOTE, not a failure: $notes)}"
-  if [ -n "$fl" ]; then
-    ex="$(image_exception "$1")"
-    if [ -n "$ex" ]; then ok "$1" images "covered by exception $ex: $fl$notes"
-    else bad "$1" images "OU-WI-05 a CI job image comes from Docker Hub: $fl$notes"; fi
-    return
-  fi
-  ok "$1" images "${notes# }"
+  [ -z "$err" ] || { bad "$1" images "OU-WI-05 $err"; return; }
+  if [ -n "$fl" ] && [ -n "$ex" ]; then ok "$1" images "covered by exception $ex: $fl$notes"
+  elif [ -n "$fl" ]; then bad "$1" images "OU-WI-05 a CI job image comes from Docker Hub: $fl$notes"
+  else ok "$1" images "${notes# }"; fi
 }
 
 operator_names() { # the names of the operator who runs the check, one per line
