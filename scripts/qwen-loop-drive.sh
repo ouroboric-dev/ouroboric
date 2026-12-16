@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Drive the local-Qwen loop (/qwen-loop protocol) headlessly: one primary-agent OpenCode session per
-# stage, frozen run dir + manifest per run, machine-enforced closure at Stage 6.
+# stage, frozen run dir + manifest per run, machine-enforced closure at Stage 6. The interactive
+# sibling of this driver is scripts/qwen-loop-command.md — the /qwen-loop command an operator
+# installs at ~/.config/opencode/commands/qwen-loop.md; the two mirror each other stage for stage.
 #   qwen-loop-drive.sh --repo DIR --base REV (--packet FILE | --from-plan DIR | --from-diff DIR)
 #                      [--gate-file FILE] [--out DIR]
 #                      [--planner-model M] [--impl-model M] [--reviewer-model M] [--retro-model M]
