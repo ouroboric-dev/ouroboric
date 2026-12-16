@@ -81,7 +81,9 @@ elif "STAGE:closure-" in prompt:
         lines.append("quality-9 — major — brand new problem found at closure")
     emit("\n".join(lines) if lines else "no ids to close")
 elif "STAGE:review-spec" in prompt:
-    if os.environ.get("FAKE_FRAGMENT_SPEC") == "1" and bump("spec-frag-count") == 1:
+    if os.environ.get("FAKE_EMPTY_SPEC") == "1" and bump("spec-empty-count") == 1:
+        emit("")
+    elif os.environ.get("FAKE_FRAGMENT_SPEC") == "1" and bump("spec-frag-count") == 1:
         emit("working on it — more checks to run before filing")
     elif os.environ.get("FAKE_BOLD_SPEC") == "1":
         emit("**spec-1** — **major** — bold thing is wrong")
@@ -133,6 +135,21 @@ check "spec prompt states gate-over-task criteria hierarchy" eval 'grep -q "gate
 check "precheck.log includes the harness tools check" eval 'grep -q "tools check" "$T/run1/precheck.log" && grep -qE "tools-check .*exit=0" "$T/run1/precheck.log"'
 check "fix round recaptures harness checks at the fixed HEAD" eval '[ -f "$T/run1/fix1-precheck.log" ] && head -1 "$T/run1/fix1-precheck.log" | grep -q "$(git -C "$R1" rev-parse HEAD)" && grep -q "fix1-precheck.log" "$T/run1/closure-spec-prompt.txt"'
 check "summary reports tier and final harness checks" eval 'grep -q "Tier: m" "$T/run1/summary.md" && grep -q "Latest checks:" "$T/run1/summary.md" && grep -q "tools=0" "$T/run1/summary.md"'
+check "fix round prompt carries the packet goal and requirements" eval 'grep -q "build the thing" "$T/run1/fix-round1-prompt.txt" && grep -q "REQUIREMENTS" "$T/run1/fix-round1-prompt.txt"'
+check "fix round manifest inputs include the packet" eval 'python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+e=[x for x in m if x.get(\"stage\")==\"5-fix-round1\"][0]
+sys.exit(0 if any(str(i.get(\"path\",\"\")).endswith(\"packet.txt\") for i in e.get(\"inputs\",[])) else 1)" "$T/run1/manifest.json"'
+check "fix round prompt orders the red before source edits" eval 'grep -q "final test text before the red" "$T/run1/fix-round1-prompt.txt" && grep -q "re-capture the red" "$T/run1/fix-round1-prompt.txt"'
+check "harness check logs stamp pwd, HEAD and tree status" eval 'head -1 "$T/run1/precheck-fast.log" | grep -q "^pwd=" && grep -qE "^HEAD [0-9a-f]{40}$" "$T/run1/precheck-fast.log" && grep -q -- "--- git status --porcelain" "$T/run1/precheck-fast.log"'
+check "implementer and fix prompts require stamped captures" eval 'grep -q "git status --porcelain" "$T/run1/task-01-prompt.txt" && grep -q "git status --porcelain" "$T/run1/fix-round1-prompt.txt"'
+check "manifest precheck entries record per-check durations" eval 'python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+e=[x for x in m if x.get(\"stage\")==\"4-precheck\"][0]
+c=e.get(\"checks\",{})
+sys.exit(0 if isinstance(c.get(\"fast\",{}).get(\"dur_s\"),int) and c.get(\"fast\",{}).get(\"exit\")==0 and isinstance(c.get(\"tools\",{}).get(\"dur_s\"),int) else 1)" "$T/run1/manifest.json"'
 
 # --- closure gate: findings present, zero fix rounds -> refuse Stage 6 ---
 R2="$T/r2"; BASE2="$(mkrepo "$R2")"
@@ -171,6 +188,12 @@ check "replay made no planner or plan-review dispatch" eval \
   '! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:planner" && ! tail -n +"$((calls_before+1))" "$FAKE_STATE/calls.log" | grep -q "STAGE:plan-review"'
 check "replay manifest records the reuse" eval 'manifest_has "$T/run4/manifest.json" replay-plan'
 check "plain M replay skips retro when no anomaly occurred" eval '[ "$(manifest_field "$T/run4/manifest.json" 7-retro verdict)" = "verdict=skipped-tier-m" ]'
+check "replay fix round carries the frozen plan, not a packet" eval 'grep -q "criterion one works" "$T/run4/fix-round1-prompt.txt" && ! grep -q "packet.txt" "$T/run4/fix-round1-prompt.txt"'
+check "replay fix round manifest inputs include the plan" eval 'python3 -c "
+import json,sys
+m=json.load(open(sys.argv[1]))
+e=[x for x in m if x.get(\"stage\")==\"5-fix-round1\"][0]
+sys.exit(0 if any(str(i.get(\"path\",\"\")).endswith(\"plan.md\") for i in e.get(\"inputs\",[])) else 1)" "$T/run4/manifest.json"'
 
 # --- fragmentary spec return retries instead of passing as success ---
 R6="$T/r6"; BASE6="$(mkrepo "$R6")"
@@ -235,6 +258,13 @@ R12="$T/r12"; BASE12="$(mkrepo "$R12")"
 FAKE_CLOSURE_NEW_MAJOR=1 run bash "$S/qwen-loop-drive.sh" --repo "$R12" --base "$BASE12" --packet "$GOAL" --gate-file "$GATE" \
   --out "$T/run12" --fast-check true
 check "closure-filed major appears in summary residuals" eval '[ $rc -eq 0 ] && grep -q "quality-9" "$T/run12/summary.md"'
+
+# --- empty reviewer return retries and is logged, as the planner's does ---
+R13="$T/r13"; BASE13="$(mkrepo "$R13")"
+FAKE_EMPTY_SPEC=1 run bash "$S/qwen-loop-drive.sh" --repo "$R13" --base "$BASE13" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run13" --fast-check true
+check "empty reviewer return retries and records attempts=2" eval '[ $rc -eq 0 ] && [ "$(manifest_field "$T/run13/manifest.json" 4-review-spec attempts)" = "2" ]'
+check "attempt log marks the empty reviewer return" eval 'grep -q "4-review-spec | attempt 1" "$T/run13/attempt-log.md" && grep -q "| empty" "$T/run13/attempt-log.md"'
 
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"
