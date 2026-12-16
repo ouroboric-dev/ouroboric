@@ -77,6 +77,8 @@ elif "STAGE:closure-" in prompt:
             lines.append(f"{i} — still open: nope")
         else:
             lines.append(f"{i} — closed: impl.txt proof")
+    if os.environ.get("FAKE_CLOSURE_NEW_MAJOR") == "1" and "quality findings" in prompt:
+        lines.append("quality-9 — major — brand new problem found at closure")
     emit("\n".join(lines) if lines else "no ids to close")
 elif "STAGE:review-spec" in prompt:
     if os.environ.get("FAKE_FRAGMENT_SPEC") == "1" and bump("spec-frag-count") == 1:
@@ -123,9 +125,11 @@ check "criteria.txt includes indented plan criteria" eval 'grep -q "indented cri
 check "precheck.log stamps the reviewed HEAD, not the base" eval \
   'head -1 "$T/run1/precheck.log" | grep -qE "^HEAD [0-9a-f]{40}$" && ! head -1 "$T/run1/precheck.log" | grep -q "$BASE1"'
 check "implementer prompt carries the check-standards env fact" eval 'grep -q "check-standards" "$T/run1/task-01-prompt.txt" && grep -q "pre-commit run --files" "$T/run1/task-01-prompt.txt"'
+check "env facts slug is well-formed for a local origin" eval 'grep -q -- "--repo local/r1" "$T/run1/env-facts.md" && ! grep -q "unknown-local" "$T/run1/env-facts.md"'
+check "precheck log records per-check durations" eval 'grep -qE "fast-check dur=[0-9]+s" "$T/run1/precheck.log" && grep -qE "tools-check dur=[0-9]+s" "$T/run1/precheck.log"'
 check "implementer prompt forbids the full suite inside the dispatch" eval 'grep -q "Do NOT run the full suite" "$T/run1/task-01-prompt.txt"'
 check "review prompts state the shell boundary" eval 'grep -q "Shell is denied" "$T/run1/stage4-spec-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage4-quality-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage7-prompt.txt"'
-check "precheck.log includes the harness tools check" eval 'grep -q "tools check" "$T/run1/precheck.log" && grep -q "tools-check exit=0" "$T/run1/precheck.log"'
+check "precheck.log includes the harness tools check" eval 'grep -q "tools check" "$T/run1/precheck.log" && grep -qE "tools-check .*exit=0" "$T/run1/precheck.log"'
 check "fix round recaptures harness checks at the fixed HEAD" eval '[ -f "$T/run1/fix1-precheck.log" ] && head -1 "$T/run1/fix1-precheck.log" | grep -q "$(git -C "$R1" rev-parse HEAD)" && grep -q "fix1-precheck.log" "$T/run1/closure-spec-prompt.txt"'
 check "summary reports tier and final harness checks" eval 'grep -q "Tier: m" "$T/run1/summary.md" && grep -q "Latest checks:" "$T/run1/summary.md" && grep -q "tools=0" "$T/run1/summary.md"'
 
@@ -223,6 +227,12 @@ printf '{"head_commit":"%s","inputs":[{"path":"%s/plan.md"}]}\n' "$HEAD11" "$B" 
 run bash "$S/qwen-loop-drive.sh" --repo "$R11" --base "$BASE11" --from-diff "$B11" \
   --out "$T/run11" --fast-check true
 check "replay-from-diff exits 0, closes spec, summary diffs from original base" eval '[ $rc -eq 0 ] && manifest_has "$T/run11/manifest.json" closure-spec-r1 && grep -q "impl.txt" "$T/run11/summary.md"'
+
+# --- a major filed at closure surfaces as a Stage 6 residual ---
+R12="$T/r12"; BASE12="$(mkrepo "$R12")"
+FAKE_CLOSURE_NEW_MAJOR=1 run bash "$S/qwen-loop-drive.sh" --repo "$R12" --base "$BASE12" --packet "$GOAL" --gate-file "$GATE" \
+  --out "$T/run12" --fast-check true
+check "closure-filed major appears in summary residuals" eval '[ $rc -eq 0 ] && grep -q "quality-9" "$T/run12/summary.md"'
 
 # --- usage guard: full mode without a gate file ---
 R5="$T/r5"; BASE5="$(mkrepo "$R5")"

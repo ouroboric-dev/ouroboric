@@ -186,12 +186,13 @@ run_harness_checks() { # label -> $out/<label>.log stamped at current HEAD; sets
     if [ -n "$guide_check" ]; then echo "--- guide check: $guide_check"; else echo "--- guide check: not configured"; fi
     if [ -n "$tools_check" ]; then echo "--- tools check (full suite, once per candidate): $tools_check"; else echo "--- tools check: not configured"; fi
   } > "$logf"
-  rc=0; run_check "$label-fast" "$fast_check" || rc=$?; LAST_FAST_RC="$rc"; echo "fast-check exit=$rc" >> "$logf"
+  local cstart
+  cstart="$(now)"; rc=0; run_check "$label-fast" "$fast_check" || rc=$?; LAST_FAST_RC="$rc"; echo "fast-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
   if [ -n "$guide_check" ]; then
-    rc=0; run_check "$label-guide" "$guide_check" || rc=$?; LAST_GUIDE_RC="$rc"; echo "guide-check exit=$rc" >> "$logf"
+    cstart="$(now)"; rc=0; run_check "$label-guide" "$guide_check" || rc=$?; LAST_GUIDE_RC="$rc"; echo "guide-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
   fi
   if [ -n "$tools_check" ]; then
-    rc=0; run_check "$label-tools" "$tools_check" || rc=$?; LAST_TOOLS_RC="$rc"; echo "tools-check exit=$rc" >> "$logf"
+    cstart="$(now)"; rc=0; run_check "$label-tools" "$tools_check" || rc=$?; LAST_TOOLS_RC="$rc"; echo "tools-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
   fi
   {
     echo "--- named tests mentioned in plan:"
@@ -235,7 +236,7 @@ else
 fi
 origin_url="$(git remote get-url origin 2>/dev/null || true)"
 repo_slug="$(printf '%s' "$origin_url" | sed -nE 's#.*github\.com[:/]([^/]+/[^/]+?)(\.git)?$#\1#p')"
-[ -n "$repo_slug" ] || repo_slug="unknown-local"
+[ -n "$repo_slug" ] || repo_slug="local/$(basename "$PWD")"
 printf '%s\n' "Environment facts: pre-commit's check-standards hook fails on local-path origins ('cannot tell which repo . is') — environmental, not your change; verify with: pre-commit run --files <changed-files> --repo $repo_slug (when the hook fails that way) and say so in your report." > "$out/env-facts.md"
 ENV_LINE="Environment facts: read $out/env-facts.md first; if check-standards fails on a local-path origin, verify with: pre-commit run --files <changed-files> --repo $repo_slug."
 [ -n "$fast_check" ] || { echo "--fast-check is required (the targeted shard command, e.g. 'SHARD=dm bash scripts/tests/brand.test.sh')" >&2; exit 2; }
@@ -437,6 +438,19 @@ INNER
   if [ -z "$open_blockmajor" ]; then break; fi
 done
 
+for axis in spec quality; do
+  cfile="$(find "$out" -maxdepth 1 -name "closure-$axis-r*.md" -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)"
+  [ -n "$cfile" ] || continue
+  while read -r id sev; do
+    case "$sev" in blocker|major)
+      if ! grep -qE "${id}\\*{0,2} — closed" "$cfile"; then
+        case "$open_blockmajor" in *"${id}:"*) ;; *) open_blockmajor="${open_blockmajor}${id}(${cfile}):" ;; esac
+      fi ;;
+    esac
+  done <<INNER
+$(findings_of "$axis" "$cfile")
+INNER
+done
 case "$FINAL_TOOLS_RC" in 0|-1) ;; *) open_blockmajor="${open_blockmajor}tools-check(failed,see $FINAL_CHECKS_FILE):" ;; esac
 [ "$FINAL_CHECKS_HEAD" = "$(git rev-parse HEAD)" ] || open_blockmajor="${open_blockmajor}stale-harness-checks(${FINAL_CHECKS_FILE:-none}):"
 
