@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Drive the local-Qwen loop (/qwen-loop protocol) headlessly: one primary-agent OpenCode session per
-# stage, frozen run dir + manifest per run, machine-enforced closure at Stage 6.
+# stage, frozen run dir + manifest per run, machine-enforced closure at Stage 6. The interactive
+# sibling of this driver is scripts/qwen-loop-command.md — the /qwen-loop command an operator
+# installs at ~/.config/opencode/commands/qwen-loop.md; the two mirror each other stage for stage.
 #   qwen-loop-drive.sh --repo DIR --base REV (--packet FILE | --from-plan DIR | --from-diff DIR)
 #                      [--gate-file FILE] [--out DIR]
 #                      [--planner-model M] [--impl-model M] [--reviewer-model M] [--retro-model M]
@@ -81,7 +83,7 @@ printf '%s\n' "$out" > "$out/.path"
 now() { date +%s; }
 hash_of() { sha256sum "$1" | cut -d' ' -f1; }
 
-manifest_add() { # stage agent model effort duration verdict note ; IN_FILES/OUT_FILES colon-separated (may be empty)
+manifest_add() { # stage agent model effort duration verdict note ; IN_FILES/OUT_FILES colon-separated (may be empty); CHECK_DURS "name:dur_s:exit" tokens (may be empty)
   python3 - "$out/manifest.json" "$1" "$2" "$3" "$4" "$5" "$6" "$7" <<'PY'
 import hashlib, json, os, sys
 path, stage, agent, model, effort, dur, verdict, note = sys.argv[1:9]
@@ -95,11 +97,18 @@ m = []
 if os.path.exists(path):
     with open(path) as fh:
         m = json.load(fh)
-m.append({"stage": stage, "agent": agent, "model": model, "effort": effort,
-          "duration_s": int(dur), "attempts": int(os.environ.get("ATTEMPTS", "1")),
-          "verdict": verdict, "note": note,
-          "inputs": entries("IN_FILES"), "outputs": entries("OUT_FILES"),
-          "base_commit": os.environ.get("BASE_SHA", "")})
+entry = {"stage": stage, "agent": agent, "model": model, "effort": effort,
+         "duration_s": int(dur), "attempts": int(os.environ.get("ATTEMPTS", "1")),
+         "verdict": verdict, "note": note,
+         "inputs": entries("IN_FILES"), "outputs": entries("OUT_FILES"),
+         "base_commit": os.environ.get("BASE_SHA", "")}
+checks = {}
+for tok in os.environ.get("CHECK_DURS", "").split():
+    name, dur_s, rc = tok.split(":")
+    checks[name] = {"dur_s": int(dur_s), "exit": int(rc)}
+if checks:
+    entry["checks"] = checks
+m.append(entry)
 with open(path, "w") as fh:
     json.dump(m, fh, indent=2)
     fh.write("\n")
@@ -160,11 +169,18 @@ dispatch() { # stage agent model promptfile outfile [validate-regex] ; sets DUR,
   return 4
 }
 
-run_check() { # name cmd-string -> $out/<name>.log with exit line; returns the check's exit code
+run_check() { # name cmd-string -> $out/<name>.log stamped with pwd/HEAD/tree status, then the exit line; returns the check's exit code
   local name="$1"; shift
   local logf="$out/$name.log"
+  {
+    echo "pwd=$PWD"
+    echo "HEAD $(git rev-parse HEAD 2>/dev/null || echo none)"
+    echo "--- git status --porcelain ---"
+    git status --porcelain 2>/dev/null || true
+    echo "--- command: $* ---"
+  } > "$logf"
   set +e
-  ( eval "$*" ) > "$logf" 2>&1
+  ( eval "$*" ) >> "$logf" 2>&1
   local rc=$?
   set -e
   echo "exit=$rc" >> "$logf"
@@ -173,13 +189,15 @@ run_check() { # name cmd-string -> $out/<name>.log with exit line; returns the c
 
 LAST_CHECKS_FILE="" LAST_CHECKS_HEAD="" LAST_CHECKS_DUR=0
 LAST_FAST_RC=-1 LAST_GUIDE_RC=-1 LAST_TOOLS_RC=-1
+LAST_FAST_DUR=-1 LAST_GUIDE_DUR=-1 LAST_TOOLS_DUR=-1
 FINAL_CHECKS_FILE="" FINAL_CHECKS_HEAD="" FINAL_FAST_RC=-1 FINAL_GUIDE_RC=-1 FINAL_TOOLS_RC=-1
-run_harness_checks() { # label -> $out/<label>.log stamped at current HEAD; sets LAST_*_RC
+run_harness_checks() { # label -> $out/<label>.log stamped at current HEAD; sets LAST_*_RC and LAST_*_DUR
   local label="$1" logf="$out/$1.log" start rc
   start="$(now)"
   LAST_CHECKS_FILE="$logf"
   LAST_CHECKS_HEAD="$(git rev-parse HEAD)"
   LAST_FAST_RC=0; LAST_GUIDE_RC=-1; LAST_TOOLS_RC=-1
+  LAST_FAST_DUR=-1; LAST_GUIDE_DUR=-1; LAST_TOOLS_DUR=-1
   {
     echo "HEAD $LAST_CHECKS_HEAD"
     echo "--- fast check: $fast_check"
@@ -187,12 +205,12 @@ run_harness_checks() { # label -> $out/<label>.log stamped at current HEAD; sets
     if [ -n "$tools_check" ]; then echo "--- tools check (full suite, once per candidate): $tools_check"; else echo "--- tools check: not configured"; fi
   } > "$logf"
   local cstart
-  cstart="$(now)"; rc=0; run_check "$label-fast" "$fast_check" || rc=$?; LAST_FAST_RC="$rc"; echo "fast-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
+  cstart="$(now)"; rc=0; run_check "$label-fast" "$fast_check" || rc=$?; LAST_FAST_RC="$rc"; LAST_FAST_DUR=$(( $(now) - cstart )); echo "fast-check dur=${LAST_FAST_DUR}s exit=$rc" >> "$logf"
   if [ -n "$guide_check" ]; then
-    cstart="$(now)"; rc=0; run_check "$label-guide" "$guide_check" || rc=$?; LAST_GUIDE_RC="$rc"; echo "guide-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
+    cstart="$(now)"; rc=0; run_check "$label-guide" "$guide_check" || rc=$?; LAST_GUIDE_RC="$rc"; LAST_GUIDE_DUR=$(( $(now) - cstart )); echo "guide-check dur=${LAST_GUIDE_DUR}s exit=$rc" >> "$logf"
   fi
   if [ -n "$tools_check" ]; then
-    cstart="$(now)"; rc=0; run_check "$label-tools" "$tools_check" || rc=$?; LAST_TOOLS_RC="$rc"; echo "tools-check dur=$(( $(now) - cstart ))s exit=$rc" >> "$logf"
+    cstart="$(now)"; rc=0; run_check "$label-tools" "$tools_check" || rc=$?; LAST_TOOLS_RC="$rc"; LAST_TOOLS_DUR=$(( $(now) - cstart )); echo "tools-check dur=${LAST_TOOLS_DUR}s exit=$rc" >> "$logf"
   fi
   {
     echo "--- named tests mentioned in plan:"
@@ -322,7 +340,7 @@ PY
 STAGE:implement
 Implement exactly one task of a frozen plan in this repo. First read the gate/preamble file and your task file, both in $out (gate-preamble.md and $tname.md), then:
 - Test first: write the named test(s), run the targeted shard, see them fail for the right reason.
-- Targeted shard for the TDD cycle: $fast_check — captured to a file under $out, grep FAIL with context from the capture; never re-run blind.
+- Targeted shard for the TDD cycle: $fast_check — captured to a file under $out, grep FAIL with context from the capture; never re-run blind. Every capture file starts with three stamp lines: pwd, git rev-parse HEAD, and git status --porcelain (the harness stamps its own logs the same way).
 - Do NOT run the full suite: the harness runs it once (Stage 4 precheck / Stage 6). Your cycle is the targeted shard only, plus guide checks if the task names them, captured the same way.
 - Commit only the files the task names, with a clear message. Do not open a pull request. Do not push.
 $ENV_LINE
@@ -344,6 +362,7 @@ fi
 run_harness_checks precheck
 remember_final_checks
 export ATTEMPTS=1
+CHECK_DURS="fast:${LAST_FAST_DUR}:${LAST_FAST_RC} guide:${LAST_GUIDE_DUR}:${LAST_GUIDE_RC} tools:${LAST_TOOLS_DUR}:${LAST_TOOLS_RC}" \
 IN_FILES="$out/diff.patch" OUT_FILES="$LAST_CHECKS_FILE" \
   manifest_add "4-precheck" "driver" "-" "-" "$LAST_CHECKS_DUR" "head=$LAST_CHECKS_HEAD fast=$LAST_FAST_RC guide=$LAST_GUIDE_RC tools=$LAST_TOOLS_RC" "harness checks at reviewed HEAD"
 
@@ -383,13 +402,30 @@ open_sevs="$(findings_of spec "$out/spec-review.md"; findings_of quality "$out/q
 open_blockmajor="$(printf '%s\n' "$open_sevs" | grep -E ' (blocker|major)$' || true)"
 
 # ---------- Stage 5: fix rounds + closures ----------
+# Requirements anchor for fix rounds: the run packet (full), the frozen plan (plan replay or diff replay
+# with a plan), else the frozen diff itself. Fix rounds must re-anchor to it, not just the findings.
+if [ -f "$out/packet.txt" ]; then
+  req_src="$out/packet.txt"
+elif [ -f "$out/plan.md" ]; then
+  req_src="$out/plan.md"
+else
+  req_src="$out/diff.patch"
+fi
+if [ "$req_src" != "$out/diff.patch" ]; then
+  req_block="REQUIREMENTS (from $req_src — the run's goal and contract; a fix that satisfies a finding but contradicts these is wrong):
+$(cat "$req_src" 2>/dev/null || true)"
+else
+  req_block="REQUIREMENTS: the change under repair is the frozen diff at $req_src; fixes must not widen or contradict it."
+fi
 round=0
 while [ "$round" -lt "$max_fix" ] && [ -n "$open_blockmajor" ]; do
   round=$((round+1))
   cat > "$out/fix-round$round-prompt.txt" <<EOF
 STAGE:fix-round-$round
-Fix the open review findings below in this repo, test-first per finding (add or adjust the named test, run the targeted shard captured to a file under $out, see it fail, then fix, then re-run; do not run the full suite (the harness runs it once at Stage 6)). Commit only the files you change. Do not open a pull request.
+Fix the open review findings below in this repo, test-first per finding (add or adjust the named test, run the targeted shard captured to a file under $out, see it fail, then fix, then re-run; do not run the full suite (the harness runs it once at Stage 6)). Write the final test text before the red capture; do not edit source before the red is captured on the current HEAD; if test text changes after the red, re-capture the red. Every capture file starts with three stamp lines: pwd, git rev-parse HEAD, and git status --porcelain (the harness stamps its own logs the same way). Commit only the files you change. Do not open a pull request.
 $ENV_LINE
+
+$req_block
 
 Targeted shard: $fast_check
 
@@ -406,7 +442,7 @@ EOF
   dispatch "5-fix$round" "build" "$impl_model" "$out/fix-round$round-prompt.txt" "$out/fix$round-report.md" || { echo "fix round $round dispatch failed after $ATTEMPTS attempts" >&2; exit 4; }
   head_after="$(git rev-parse HEAD)"
   [ "$head_before" != "$head_after" ] || { echo "fix round $round produced no commit" >&2; exit 4; }
-  fix_inputs="$out/spec-review.md"
+  fix_inputs="$req_src:$out/spec-review.md"
   [ -f "$out/quality-review.md" ] && fix_inputs="$fix_inputs:$out/quality-review.md"
   IN_FILES="$fix_inputs" OUT_FILES="$out/fix$round-report.md" \
     manifest_add "5-fix-round$round" "build" "$impl_model" "session-model" "$DUR" "attempts=$ATTEMPTS commit=$head_after" "fix dispatch"
@@ -414,6 +450,7 @@ EOF
   run_harness_checks "fix$round-precheck"
   remember_final_checks
   export ATTEMPTS=1
+  CHECK_DURS="fast:${LAST_FAST_DUR}:${LAST_FAST_RC} guide:${LAST_GUIDE_DUR}:${LAST_GUIDE_RC} tools:${LAST_TOOLS_DUR}:${LAST_TOOLS_RC}" \
   IN_FILES="$out/diff.patch" OUT_FILES="$LAST_CHECKS_FILE" \
     manifest_add "5-fix$round-precheck" "driver" "-" "-" "$LAST_CHECKS_DUR" "head=$LAST_CHECKS_HEAD fast=$LAST_FAST_RC guide=$LAST_GUIDE_RC tools=$LAST_TOOLS_RC" "harness checks at fixed HEAD"
   # closure per axis that had findings
