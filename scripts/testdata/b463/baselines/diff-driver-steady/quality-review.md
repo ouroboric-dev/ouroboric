@@ -1,0 +1,15 @@
+## Quality review — HEAD 06d43aa0, base 398d74d6
+
+**Execution evidence** (precheck.log, stamped at this HEAD): `SHARD=dm bash scripts/tests/brand.test.sh` exit=0 (4s), `guide.test.sh` exit=0, full `brand.test.sh` exit=0 (539s). The `MISSING:` lines in the log are plan-name vs test-name drift — the same coverage exists under renamed checks (e.g. "refuses a README with no description line" → brand.test.sh:605 "a README whose title has no prose line under it"; the `dmrefuse` block covers languages, accepted, null palette, family, weight, spacing, radius, elevation, scale step). Not filed.
+
+Verified sound: brand.sh dispatch (cmd shifted at scripts/brand.sh:103, so `[ $# -eq 1 ]` is correct; usage line updated; stdlib-only python3 fallback mirrors `adopt`), refusals happen before any write, the write-once gate, and the test suite asserts real document content (front-matter order, eleven colors per mode, fixture accent hexes, per-role sizes/weights/leading, rounded, spacing, seven sections, five empty Named Rules, shadows) plus "writes nothing but DESIGN.md" and untouched-folder checks on every refusal.
+
+### Findings
+
+**quality-1 — major — scripts/brand/designmd.py:33-34**
+`quoted()` hand-rolls a YAML double-quoted scalar with `'"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'` instead of escaping for the format. The README title (`name`) and README prose line (`description`) are company-authored text that reaches the front matter unvalidated, and `tokens.json` color values pass through it too. It escapes only `\` and `"`; any other control character (e.g. \x00–\x08, \x0B, \x0C, \x1B in a hand-edited README or token value) is written raw, producing front matter `brand-copy` cannot parse — and the writer still exits 0 with "written". The existing tests carry no hostile value (fixture title "Example Studio", description with no quote/backslash/control char), so nothing would catch it. Smallest fix: `return json.dumps(str(text))` (JSON string escaping is a valid YAML double-quoted scalar), plus one test with a README title carrying a quote, a backslash and a control character.
+
+**quality-2 — minor — AGENTS.md (Map section)**
+The map lists every `brand.sh` subcommand and every `scripts/brand/` file, but this change adds `design-md` and `scripts/brand/designmd.py` without adding either. brand.sh's own header, usage line, and the kickstart guide are all updated; the repo map now understates the toolset. Smallest fix: add `design-md DIR` to the command list and `designmd.py` to the file list in the AGENTS.md map.
+
+Nothing else filed: the `SCALE_FOR` duplication with design.py is acknowledged in a truthful comment and pinned by concrete test assertions; the "type.scale is missing" wording for a wrong-typed scale is cosmetic; no secrets, no injection surface (paths go to `os.path` under `-I -B`, no shell interpolation of user input).

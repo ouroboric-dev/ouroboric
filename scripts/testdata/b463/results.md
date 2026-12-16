@@ -43,6 +43,7 @@ differed in completion tokens and reasoning length), so no model reload is invol
 | Hardened replay v3 (Q4) | REPLAY | Frozen plan-p0 replayed via `/qwen-loop --from` with v3 harness (auto-retry, precheck, suite diet, closure checklist); parent+implementers Qwen4 (preset `low`), reviewers Qwen4 `#high` | ~38m active (start→Stage 6 2047s + report/retro; gate wait ~2m excluded) | 26/26, probes pass | spec PASS (4 minor); quality 2 major + 2 minor/nit → fixed in 1 round (2 dispatches), closure still parent-verified (parent's Stage-6 menu omitted closure dispatches) — but both probe classes pass on the final tree |
 | Clean run (Q4, v3) | CLEAN | Fresh plan from `packet.txt` via `/qwen-loop` (no replay); parent+implementers Qwen4 (preset `low`), planner/reviewers Qwen4 `#high` | ~129m manifest agent time (implement+fix dispatches 5831s; gate wait excluded) | 26/26, **probe FAIL** (string radius silently written) | plan review 0 blocker/4 major (caught pre-code); spec PASS (4 minor); quality 2 major + 2 minor/nit → 1 fix round, closure **parent-verified again** (3rd consecutive interactive Qwen4-parent run) → radius type hole survived |
 | Driver speed replay | REPLAY | Frozen plan-p0 via `qwen-loop-drive.sh` v2 (harness suite per candidate, tier l via scope m × risk high); implementers Qwen4 (`low`), reviewers Qwen4 `#high` | steady stages 3220s (agent dispatches 2133s + harness checks 1087s); two-leg elapsed ~71m incl. one aborted leg | **23/26**, probes pass | spec 1 major (false: extra refusals dropped) + minor/nit; quality 2 major + 3 minor → 1 fix round → closures closed all incl. dropping 3 gate-required refusals; closure filed a new major (huge-int overflow) no stage owned |
+| Driver steady replay | REPLAY | Frozen plan-p0 via `qwen-loop-drive.sh` v2 single-leg (tier l); spec prompt carries gate hierarchy + preamble | 2870s wall (agents 1787s, harness checks 1083s), every dispatch first-attempt | 26/26, **strnum probe FAIL** (string radius written), quote pass | spec minors only (no false major); quality 1 major (quoting) + 1 minor → fixed/closed; closure filed new quality-3 major (finite/type validation) surfaced as residual |
 
 Original run, probes on its round-1 code before fixes: quote probe wrote invalid YAML
 (`name: "The "Studio""`); string-number probe crashed with a traceback (exit 1) *and* left a partial
@@ -167,6 +168,9 @@ durations, source run):
 - `diff-driver-speed/` — headless-driver v2 replay from frozen `plan-p0` vs `398d74d` (harness
   tools suite per candidate, tier l), with both reviews, both closures, summary and retro frozen
   alongside (see its manifest for the 23/26 score and the two-leg resume).
+- `diff-driver-steady/` — single-leg steady replay from frozen `plan-p0` vs `398d74d` with the
+  post-fix driver, with both reviews, both closures, summary and retro frozen alongside (see its
+  manifest for per-check durations and the strnum probe failure).
 
 Each `diff.patch` is `git diff <base>..<head>` from the run's clone, generated at freeze time;
 manifest hashes verify the files as committed. Known loss: the baseline rerun's plan/review texts
@@ -246,6 +250,16 @@ remaining gap.
   (huge-int overflow) initially vanished from residuals. Both driver bugs behind the
   incidents (bold-markdown validator, unreachable `--from-diff`, invisible closure majors,
   invalid local-origin slug) are fixed with fake-opencode regressions in the same PR.
+- **Driver steady replay (single leg, post-fix driver)**: 2870s wall vs `diff-driver-p0`
+  3249s (−12%) and vs the speed run's 3220s steady estimate; agent dispatches 1787s (vs
+  2735s/2133s), zero retries. Per-check durations settle the duplicate-suite question: the
+  fast shard is 4s and guide 0s, while the full tools suite is 535–539s — both prechecks
+  (1083s, 38% of wall) are the tools suite, run twice per candidate by design; skipping the
+  fast pass would save ~8s/run. Quality: spec minors only (hierarchy + gate preamble held),
+  quoting major fixed and closed, but the strnum probe fails again — the finite/type
+  validation class surfaced only as a closure-filed major (quality-3), which the loop now
+  surfaces as a residual rather than owning. Remaining wall lever on this task is the
+  twice-per-candidate full suite (1074s), e.g. sharding it CI-style in parallel.
 
 ## Rerunning
 
