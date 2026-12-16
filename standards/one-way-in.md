@@ -84,13 +84,18 @@ It serves the same image at the same digest, so the pin stays the same: only the
 repo does not log in to Docker Hub to get around the limit. A CI job or service that needs Docker Hub records an
 exception (`OU-UR-01`).
 
-Check (not built yet): in Ouroboric's repos, `scripts/check-repos.sh --check services` will read every
-`compose.yaml` against the runtime realm's pack. Today it compares three copies of the services' versions. For a
+Check: `scripts/check-repos.sh --check images` reads each repo's own local clone. It fails a repo whose workflow
+(`.github/workflows/*.yml` or `*.yaml`) names a job `container:` image from Docker Hub (`docker.io/...`,
+`index.docker.io/...`, `registry-1.docker.io/...`, or a name with no registry host such as `golang:1.26`), and prints
+the file and line. It only notes, and does not fail, each Docker Hub image of a job's `services:`, of a
+`uses: docker://` step and of the root `compose.yaml`, and each image it cannot read because it is an expression
+(`${{ ... }}`, `${VAR}`). An `OU-WI-05` exception in Ouroboric's `standards/urd/exceptions.yaml` covers the repos in
+its scope: one record covers every Docker Hub job image of such a repo, not one image. The check reads no other
+exceptions file. It is not a default check and reports until every repo passes. Still to build: `scripts/check-repos.sh --check services` will read every
+`compose.yaml` against the runtime realm's pack (today it compares three copies of the services' versions); for a
 product outside Ouroboric's organisation, `check-standards` will check the rule, and Odin will check it when a
-pointer moves. A further check will fail any workflow `image:` line that names `docker.io`, and report
-(without failing) each `compose.yaml` image that does. The runtime realm's service images (postgres and seaweedfs) are
-on `docker.io` today; moving them to the AWS copy is a separate change in that realm, once the registry is checked to
-carry both digests.
+pointer moves. The runtime realm's service images (postgres and seaweedfs) are on `docker.io` today; moving them to
+the AWS copy is a separate change in that realm, once the registry is checked to carry both digests.
 
 ## OU-WI-06 (MUST) make check runs every check the factory judges the repo by
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that ouroboric-dev repos have the required setup. See standards/docs.md.
-#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci|blocks]... [repo...]
+#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci|blocks|images]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.
 # make (OU-WI-01) is not a default check: it reports until the repos pass. It reads the local clone only and fails a
@@ -16,6 +16,14 @@
 # reads the local clone only: a shell suite (scripts/tests/*.test.sh) over BLOCK_SHELL_LINES lines with no
 # SHARD=/shard() selector, and an AGENTS.md (a realm template's included) that documents `go test` but never
 # `-run`, are reported. Pytest, Vitest and Playwright suites have native filters (-k, -t, -g) and are exempt.
+# images (OU-WI-05) is not a default check either: it reports until the repos pass. It reads the local clone only
+# (scripts/images_scan.py, PyYAML through uv). It fails a repo whose own workflow (.github/workflows/*.yml and *.yaml)
+# names a job container image (container: or container: image:) from Docker Hub (docker.io, index.docker.io,
+# registry-1.docker.io, or a name with no registry host such as golang:1.26 or library/golang), with file and line.
+# It notes, on a PASS or FAIL line and without failing: a workflow job's services: image, a `uses: docker://` step
+# and a root compose.yaml image from Docker Hub, and any image given as an expression (not checked). Templates,
+# tests, docs, Containerfiles and devcontainer.json are not read. An unexpired OU-WI-05 exception in Ouroboric's
+# standards/urd/exceptions.yaml (only that file) whose scope lists the repo or "*" covers every job image of the repo.
 # operator fails when a tracked file in a repo's local clone names the operator who runs the check (invariant 9):
 # their login, their home folder's name, or a user account in scripts/orgs/local/, matched as whole words in any
 # case. CHECK_REPOS_OPERATOR (names, space-separated) replaces those names. It prints the files, never the names.
@@ -278,6 +286,28 @@ check_blocks() { # OU-WI-10
   else
     ok "$1" blocks
   fi
+}
+
+check_images() { # OU-WI-05; scripts/images_scan.py reads the YAML
+  local d out rc=0 line fl="" notes="" ex="" err=""
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" images "OU-WI-05 no local clone at $d"; return; }
+  out="$(uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$(dirname "${BASH_SOURCE[0]}")/images_scan.py" \
+    "$d" "$1" "$(date +%F)" "$ROOT/ouroboric/standards/urd/exceptions.yaml" 2>&1)" || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 2 ] || { bad "$1" images "OU-WI-05 images_scan.py failed (exit $rc): $(head -c 300 <<<"$out" | paste -sd' ' -)"; return; }
+  while IFS= read -r line; do
+    case "$line" in
+      "FAIL "*) fl+="${fl:+; }${line#FAIL }" ;;
+      "NOTE "*) notes+="${notes:+; }${line#NOTE }" ;;
+      "COVER "*) ex="${line#COVER }" ;;
+      "ERROR "*) err+="${err:+; }${line#ERROR }" ;;
+    esac
+  done <<<"$out"
+  notes="${notes:+ (NOTE, not a failure: $notes)}"
+  [ -z "$err" ] || { bad "$1" images "OU-WI-05 $err"; return; }
+  if [ -n "$fl" ] && [ -n "$ex" ]; then ok "$1" images "covered by exception $ex: $fl$notes"
+  elif [ -n "$fl" ]; then bad "$1" images "OU-WI-05 a CI job image comes from Docker Hub: $fl$notes"
+  else ok "$1" images "${notes# }"; fi
 }
 
 operator_names() { # the names of the operator who runs the check, one per line

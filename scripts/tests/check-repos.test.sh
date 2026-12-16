@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for check-repos.sh's ruleset check against a fake gh.   scripts/tests/check-repos.test.sh
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks.
+# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks images.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
@@ -407,6 +407,125 @@ check "blocks, a realm web template (Vitest): PASS" [ "${out%% *}" = PASS ]
 out="$(wcheck blocks blk-absent)"
 check "blocks, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "blocks, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw blocks"
+
+fi
+
+if shard images; then
+# images (OU-WI-05): a workflow's job container image must not come from Docker Hub; a compose.yaml one is a note.
+wfc() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n%s    steps:\n      - run: make lint\n' "$1"; }
+mkrepo img-hub "$WF/ci.yml" "$(wfc '    container:\n      image: docker.io/library/golang:1.26@sha256:aa\n')"
+mkrepo img-bare "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+mkrepo img-lib "$WF/ci.yml" "$(wfc '    container:\n      image: library/golang:1.26\n')"
+mkrepo img-str "$WF/ci.yml" "$(wfc '    container: golang:1.26\n')"
+mkrepo img-ecr "$WF/ci.yml" "$(wfc '    container:\n      image: public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+mkrepo img-ghcr "$WF/ci.yml" "$(wfc '    container:\n      image: ghcr.io/acme/tool:1\n')"
+mkrepo img-fold "$WF/ci.yml" "$(wfc '    container:\n      image: >-\n        golang:1.26@sha256:aa\n')"
+mkrepo img-fold-ok "$WF/ci.yml" "$(wfc '    container:\n      image: >-\n        public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+mkrepo img-svc "$WF/ci.yml" "$(wfc '    services:\n      postgres:\n        image: postgres:18\n')"
+mkrepo img-yaml "$WF/extra.yaml" "$(wfc '    container:\n      image: node:22\n')"
+mkrepo img-compose compose.yaml 'services:\n  db:\n    image: docker.io/library/postgres:18@sha256:aa\n  s3:\n    image: chrislusf/seaweedfs:4\n  ok:\n    image: public.ecr.aws/docker/library/redis:8\n'
+mkrepo img-tpl templates/api/.github/workflows/ci.yml "$(wfc '    container:\n      image: golang:1.26\n')" docs/x.md 'image: golang:1\n' Containerfile 'FROM golang:1.26\n' .devcontainer/devcontainer.json '{"image":"golang:1.26"}\n'
+mkrepo img-none Makefile "$MK_OK"
+mkrepo img-exc "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+mkdir -p "$W/ouroboric/standards/urd"
+printf -- '- id: EX-T-1\n  rule: OU-WI-05\n  scope: ["img-exc"]\n  expires: 2999-01-01\n- id: EX-T-2\n  rule: OU-WI-05\n  scope: ["img-old"]\n  expires: 2020-01-01\n- id: EX-T-3\n  rule: OU-WI-01\n  scope: ["img-hub"]\n  expires: 2999-01-01\n' > "$W/ouroboric/standards/urd/exceptions.yaml"
+mkrepo img-old "$WF/ci.yml" "$(wfc '    container:\n      image: golang:1.26\n')"
+# shellcheck disable=SC2329  # run by name through check
+isfail() { [ "${1%% *}" = FAIL ]; }
+out="$(wcheck images img-hub)"; rc=$?
+check "images, job container on docker.io: FAIL naming repo, file and line 7, exit 1" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'img-hub' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\" && grep -q 'OU-WI-05' <<<\"\$1\" && [ \"\$2\" = 1 ]" _ "$out" "$rc"
+check "images, unqualified golang:1.26: FAIL" isfail "$(wcheck images img-bare)"
+check "images, library/golang (no host): FAIL" isfail "$(wcheck images img-lib)"
+out="$(wcheck images img-str)"
+check "images, container: golang:1.26 as a string: FAIL line 6" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'ci.yml:6' <<<\"\$1\"" _ "$out"
+out="$(wcheck images img-ecr)"; rc=$?
+check "images, public.ecr.aws: PASS, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, ghcr.io: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-ghcr)"
+out="$(wcheck images img-fold)"
+check "images, image: >-  with golang on the next line: FAIL naming line 8" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'ci.yml:8' <<<\"\$1\"" _ "$out"
+check "images, image: >-  with public.ecr.aws on the next line: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-fold-ok)"
+check "images, a service image in a workflow is not a job container: PASS, with a NOTE" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q NOTE <<<\"\$1\"" _ "$(wcheck images img-svc)"
+check "images, a .yaml workflow: FAIL naming extra.yaml" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'extra.yaml' <<<\"\$1\"" _ "$(wcheck images img-yaml)"
+out="$(wcheck images img-compose)"; rc=$?
+check "images, compose.yaml with docker.io and an unqualified image: PASS with NOTE lines 3 and 5, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'NOTE' <<<\"\$1\" && grep -q 'compose.yaml:3' <<<\"\$1\" && grep -q 'compose.yaml:5' <<<\"\$1\" && ! grep -q 'compose.yaml:7' <<<\"\$1\" && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, templates, docs, Containerfile and devcontainer.json are not scanned: PASS" bash -c "[ \"\${1%% *}\" = PASS ] && ! grep -q NOTE <<<\"\$1\"" _ "$(wcheck images img-tpl)"
+check "images, no workflows: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images img-none)"
+out="$(wcheck images img-exc)"; rc=$?
+check "images, an unexpired OU-WI-05 exception for the repo: PASS naming EX-T-1, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'EX-T-1' <<<\"\$1\" && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images, an expired exception does not cover: FAIL" isfail "$(wcheck images img-old)"
+check "images, an exception for another rule does not cover: FAIL" isfail "$(wcheck images img-hub)"
+check "images, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$(wcheck images img-absent)"
+check "images, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw images"
+
+# fix round 1: only a job's container, Ouroboric's exceptions only, notes for what is not a failure or not readable.
+# shellcheck disable=SC2329  # run by name through check
+pass_() { [ "${1%% *}" = PASS ]; }
+jobs() { printf 'name: ci\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n%s' "$1"; }
+mkrepo img-env "$WF/ci.yml" "$(jobs '    env:\n      container: podman\n    steps:\n      - run: make lint\n')"
+mkrepo img-with "$WF/ci.yml" "$(jobs '    steps:\n      - uses: acme/x@v1\n        with:\n          container: golang:1.26\n          image: node:22\n')"
+mkrepo img-matrix "$WF/ci.yml" "$(jobs '    strategy:\n      matrix:\n        container: [golang:1.26, node:22]\n    steps:\n      - run: make lint\n')"
+mkrepo img-deep "$WF/ci.yml" "$(jobs '    container:\n      env:\n        image: release\n      image: public.ecr.aws/x/y:1\n    steps:\n      - run: make lint\n')"
+mkrepo img-then-svc "$WF/ci.yml" "$(jobs '    container:\n      image: public.ecr.aws/x/y:1\n    services:\n      db:\n        image: postgres:18\n')"
+# shellcheck disable=SC2016  # YAML text, not shell
+mkrepo img-expr "$WF/ci.yml" "$(jobs '    container:\n      image: ${{ matrix.img }}\n')"
+mkrepo img-quoted "$WF/ci.yml" "$(jobs '    container:\n      image: \"golang:1.26\"\n')"
+mkrepo img-flow "$WF/ci.yml" "$(jobs '    container: { image: golang:1.26 }\n')"
+mkrepo img-creds "$WF/ci.yml" "$(jobs '    container:\n      credentials:\n        username: u\n      image: golang:1.26\n')"
+mkrepo img-index "$WF/ci.yml" "$(jobs '    container:\n      image: index.docker.io/library/golang:1\n')"
+mkrepo img-reg1 "$WF/ci.yml" "$(jobs '    container:\n      image: registry-1.docker.io/library/golang:1\n')"
+mkrepo img-upper "$WF/ci.yml" "$(jobs '    container:\n      image: DOCKER.IO/library/golang:1\n')"
+mkrepo img-lit "$WF/ci.yml" "$(jobs '    container:\n      image: |\n        golang:1.26\n')"
+mkrepo img-comment "$WF/ci.yml" "$(jobs '    # container: golang:1.26\n    steps:\n      - run: make lint\n')"
+mkrepo img-crlf "$WF/ci.yml" "$(jobs '    container:\n      image: public.ecr.aws/x/y:1\n' | sed 's/$/\r/')"
+mkrepo img-dstep "$WF/ci.yml" "$(jobs '    steps:\n      - uses: docker://docker.io/library/alpine:3\n      - uses: docker://ghcr.io/a/b:1\n')"
+mkrepo img-localhost "$WF/ci.yml" "$(jobs '    container:\n      image: localhost:5000/x:1\n')"
+# shellcheck disable=SC2016  # YAML text, not shell
+mkrepo img-cexpr compose.yaml 'services:\n  a:\n    image: ${REG:-docker.io}/x:1\n'
+check "images, env: container: podman under a job is not a container: PASS" pass_ "$(wcheck images img-env)"
+check "images, a step with: container/image is not a container: PASS" pass_ "$(wcheck images img-with)"
+check "images, matrix: container: is not a container: PASS" pass_ "$(wcheck images img-matrix)"
+check "images, image: nested deeper than container's own key is not read: PASS" pass_ "$(wcheck images img-deep)"
+out="$(wcheck images img-then-svc)"
+check "images, container then services: the service image is a NOTE on line 10, not a FAIL" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'NOTE' <<<\"\$1\" && grep -q 'ci.yml:10' <<<\"\$1\" && grep -q 'service image' <<<\"\$1\"" _ "$out"
+out="$(wcheck images img-expr)"
+check "images, \${{ }} image: PASS with a NOTE that it is not checked" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'not checked' <<<\"\$1\"" _ "$out"
+out="$(wcheck images img-cexpr)"
+check "images, a compose \${VAR} image: PASS with a NOTE that it is not checked" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'not checked' <<<\"\$1\"" _ "$out"
+check "images, quoted value: FAIL" isfail "$(wcheck images img-quoted)"
+check "images, flow form container: { image: ... }: FAIL" isfail "$(wcheck images img-flow)"
+check "images, credentials: before image: FAIL" isfail "$(wcheck images img-creds)"
+check "images, index.docker.io: FAIL" isfail "$(wcheck images img-index)"
+check "images, registry-1.docker.io: FAIL" isfail "$(wcheck images img-reg1)"
+check "images, DOCKER.IO in capitals: FAIL" isfail "$(wcheck images img-upper)"
+check "images, image: | with the name on the next line: FAIL" isfail "$(wcheck images img-lit)"
+check "images, a commented container: line: PASS" pass_ "$(wcheck images img-comment)"
+check "images, a CRLF workflow with public.ecr.aws: PASS" pass_ "$(wcheck images img-crlf)"
+check "images, localhost:5000/x is a registry host: PASS" pass_ "$(wcheck images img-localhost)"
+out="$(wcheck images img-dstep)"
+check "images, uses: docker://docker.io/... is a NOTE, ghcr is not: PASS" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'NOTE' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\" && ! grep -q 'ci.yml:8' <<<\"\$1\"" _ "$out"
+# exceptions: Ouroboric's file only; expires is the last day covered; the shapes check_standards.py reads
+exc() { # <id> <scope text> <expires text>
+  printf -- '- id: %s\n  rule: OU-WI-05\n  scope: %s\n  expires: %s\n' "$1" "$2" "$3"; }
+TODAY="$(date +%F)"; YDAY="$(date -d yesterday +%F)"
+hubwf="$(wfc '    container:\n      image: golang:1.26\n')"
+for r in exc-star exc-block exc-today exc-yday exc-quoted exc-never exc-cmt exc-own exc-other; do mkrepo "$r" "$WF/ci.yml" "$hubwf"; done
+{ exc EX-B $'\n    - exc-block' 2999-01-01; exc EX-C '["exc-today"]' "$TODAY"; exc EX-D '["exc-yday"]' "$YDAY"
+  exc EX-E '["exc-quoted"]' '"2999-01-01"'; exc EX-F '["exc-never"]' never; exc EX-G '["zzz"]  # not exc-cmt yet' 2999-01-01
+} > "$W/ouroboric/standards/urd/exceptions.yaml"
+mkdir -p "$W/exc-own/standards/urd"; exc EX-OWN '["exc-own"]' 2999-01-01 > "$W/exc-own/standards/urd/exceptions.yaml"
+check "images, a block-list scope covers: PASS naming EX-B" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'EX-B' <<<\"\$1\"" _ "$(wcheck images exc-block)"
+check "images, expires today is covered (the last day): PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images exc-today)"
+check "images, a quoted date covers: PASS" bash -c "[ \"\${1%% *}\" = PASS ]" _ "$(wcheck images exc-quoted)"
+exc EX-A '["*"]' 2999-01-01 > "$W/ouroboric/standards/urd/exceptions.yaml"
+check "images, scope * covers every repo: PASS naming the record" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'EX-A' <<<\"\$1\"" _ "$(wcheck images exc-other)"
+{ exc EX-C '["exc-today"]' "$TODAY"; exc EX-D '["exc-yday"]' "$YDAY"; exc EX-F '["exc-never"]' never; exc EX-G '["zzz"]  # not exc-cmt yet' 2999-01-01
+} > "$W/ouroboric/standards/urd/exceptions.yaml"
+check "images, expires yesterday does not cover: FAIL" isfail "$(wcheck images exc-yday)"
+check "images, expires: never does not cover: FAIL" isfail "$(wcheck images exc-never)"
+check "images, a comment on the scope line is not a name: FAIL" isfail "$(wcheck images exc-cmt)"
+check "images, the repo's own exceptions file cannot excuse an Ouroboric rule: FAIL" isfail "$(wcheck images exc-own)"
+mkrepo img-note-svc "$WF/ci.yml" "$(jobs '    services:\n      db:\n        image: docker.io/library/postgres:18\n')"
+check "images, a services: image from docker.io is a NOTE, never a FAIL, exit 0" bash -c "grep -q 'NOTE' <<<\"\$1\" && [ \"\${1%% *}\" = PASS ] && [ \"\$2\" = 0 ]" _ "$(wcheck images img-note-svc)" 0
 
 fi
 
