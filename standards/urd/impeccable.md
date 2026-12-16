@@ -12,6 +12,43 @@ A score means little without what was judged. This page says how a record of an 
 context, how two scores are compared, and how a judge stays blind to earlier results. The place of the records
 and the gitignore block are in [the Urd README](README.md#impeccables-reports).
 
+## When to run a blind judging
+
+Impeccable's critique or audit run in the ordinary way is a working tool: use it as often as you like, and its
+reports stay local. A **blind judging** is the slower run in a judging folder. It costs a fresh session and an
+operator's time, so run it only when a score has to be believed or compared:
+
+- a pull request changes a page that Impeccable reviews, and the pull request says the page got better (or
+  claims it did not get worse): judge the build before and the build after, with the same fixture, states, scope
+  and Impeccable version, so the comparison rule passes;
+- the operator wants a baseline for a page that has no record, or for a new fixture, scope or Impeccable version;
+- a record failed the comparison rule (`NOT COMPARABLE`) and the work still needs a before and after.
+
+Do not run one for a change that does not touch what the judge sees, and do not compare two scores that the
+comparison rule refuses: judge again with the missing fields matched.
+
+Who does what: an agent makes the judging folder and records the result. A person runs `serve.sh` and starts the
+judge's session, because the judge must be a fresh session in the personal setup, where Impeccable is installed,
+and because the person decides when the report is done.
+
+Before you start:
+
+- the odin checkout you pass to `--odin` is a clean checkout, and `--tree` names the commit or tree to judge (for a
+  newer build: `git fetch`, then `git switch --detach origin/main` in that checkout);
+- the folder does not exist yet and is not under a scratchpad (the record tool refuses a `/tmp/claude-` path);
+- the Impeccable skill answers `scripts/impeccable --version`, or you accept `impeccable: unknown`, which makes the
+  record not comparable with any other.
+
+When something goes wrong:
+
+- The judge read earlier results, memory or another checkout: record it with `--judge-saw`, or `unknown` when
+  nothing shows what it saw. Do not call the judge blind.
+- The judge wrote the report outside `build/.impeccable/<kind>/`, or put an absolute path in it: the tool refuses
+  the record (`REFUSED`). Ask the judge to move or fix the report. Do not edit a report by hand to pass the tool,
+  unless you note the edit in `note`.
+- The judging measured no pull request's work: drop the record. The record goes in the pull request of the work
+  it measured, and a record with no such pull request has no home.
+
 ## The record and its sidecar
 
 A record is a copy of one Impeccable report, in `.impeccable/records/<critique|audit>/`. Its sidecar sits next to
