@@ -129,6 +129,7 @@ check "env facts slug is well-formed for a local origin" eval 'grep -q -- "--rep
 check "precheck log records per-check durations" eval 'grep -qE "fast-check dur=[0-9]+s" "$T/run1/precheck.log" && grep -qE "tools-check dur=[0-9]+s" "$T/run1/precheck.log"'
 check "implementer prompt forbids the full suite inside the dispatch" eval 'grep -q "Do NOT run the full suite" "$T/run1/task-01-prompt.txt"'
 check "review prompts state the shell boundary" eval 'grep -q "Shell is denied" "$T/run1/stage4-spec-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage4-quality-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage7-prompt.txt"'
+check "spec prompt states gate-over-task criteria hierarchy" eval 'grep -q "gate block wins" "$T/run1/stage4-spec-prompt.txt"'
 check "precheck.log includes the harness tools check" eval 'grep -q "tools check" "$T/run1/precheck.log" && grep -qE "tools-check .*exit=0" "$T/run1/precheck.log"'
 check "fix round recaptures harness checks at the fixed HEAD" eval '[ -f "$T/run1/fix1-precheck.log" ] && head -1 "$T/run1/fix1-precheck.log" | grep -q "$(git -C "$R1" rev-parse HEAD)" && grep -q "fix1-precheck.log" "$T/run1/closure-spec-prompt.txt"'
 check "summary reports tier and final harness checks" eval 'grep -q "Tier: m" "$T/run1/summary.md" && grep -q "Latest checks:" "$T/run1/summary.md" && grep -q "tools=0" "$T/run1/summary.md"'
