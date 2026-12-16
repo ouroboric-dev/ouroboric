@@ -28,8 +28,8 @@ steps:
            "security": "The route reads nothing and needs no login.",
            "testing": "A Go test of the handler.",
            "decisions": [], "deviations": [],
-           "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.1.0"},
-                      "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.1.0", "description": "The API of Example Studio."}}}}
+           "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.2.0"},
+                      "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.2.0", "description": "The API of Example Studio."}}}}
   plan:
     - result:
         status: ok

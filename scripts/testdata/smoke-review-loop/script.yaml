@@ -50,9 +50,9 @@ steps:
            "security": "The packages, the route and the page read nothing private and need no login.",
            "testing": "Go tests of the packages and of the handler, and a unit test of the view.",
            "decisions": [], "deviations": [],
-           "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.1.0"},
-                      "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.1.0", "description": "The API of Example Studio."},
-                                 "repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio.", "consumes": ["repos/api"]}}}}
+           "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.2.0"},
+                      "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.2.0", "description": "The API of Example Studio."},
+                                 "repos/web": {"realm": "midgard-react", "realm_version": "0.2.0", "description": "The web app of Example Studio.", "consumes": ["repos/api"]}}}}
   conformance:
     - result: { status: ok, summary: the spec stays inside the design, usage: { in: 500, out: 50, turns: 1 }, output: '{"deviation": false}' }
   ui-outline:

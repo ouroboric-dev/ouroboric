@@ -34,7 +34,7 @@ steps:
            "acceptance_criteria": "/status says whether the studio takes bookings. When GET /api/healthz answers 503, it says that the status cannot be read now.",
            "security": "The page reads nothing private.", "testing": "A unit test of the view in each of its states.",
            "decisions": [], "deviations": [],
-           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio."}}}}
+           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.2.0", "description": "The web app of Example Studio."}}}}
   conformance:
     - result: { status: ok, summary: the spec stays inside the design, usage: { in: 500, out: 50, turns: 1 }, output: '{"deviation": false}' }
   ui-design:
