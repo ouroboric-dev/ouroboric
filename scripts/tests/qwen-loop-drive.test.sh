@@ -228,6 +228,7 @@ printf '{"head_commit":"%s","inputs":[{"path":"%s/plan.md"}]}\n' "$HEAD11" "$B" 
 run bash "$S/qwen-loop-drive.sh" --repo "$R11" --base "$BASE11" --from-diff "$B11" \
   --out "$T/run11" --fast-check true
 check "replay-from-diff exits 0, closes spec, summary diffs from original base" eval '[ $rc -eq 0 ] && manifest_has "$T/run11/manifest.json" closure-spec-r1 && grep -q "impl.txt" "$T/run11/summary.md"'
+check "replay-from-diff extracts the gate preamble into the spec packet" eval '[ -f "$T/run11/gate-preamble.md" ] && grep -q "Gate decisions" "$T/run11/gate-preamble.md"'
 
 # --- a major filed at closure surfaces as a Stage 6 residual ---
 R12="$T/r12"; BASE12="$(mkrepo "$R12")"

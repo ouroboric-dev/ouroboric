@@ -289,6 +289,13 @@ PY
 )"
   [ -n "$plan_ref" ] && [ -f "$plan_ref" ] || { echo "diff manifest references no readable plan.md in inputs" >&2; exit 2; }
   grep -E '^[[:space:]]*- \[ \]' "$plan_ref" > "$criteria_file" || true
+  python3 - "$plan_ref" "$out/gate-preamble.md" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+parts = re.split(r'(?m)^(## .*?T\d+\b.*)$', text, maxsplit=1)
+Path(sys.argv[2]).write_text(parts[0])
+PY
 else
   # split the plan into preamble (gate block) + per-task sections
   python3 - "$out/plan.md" "$out" <<'PY'
@@ -348,6 +355,7 @@ if [ ! -s "$criteria_file" ]; then
   criteria_note="Acceptance criteria extraction produced an empty $criteria_file (criteria extraction empty); use the acceptance criteria in $spec_plan_ref and the gate block in $out/gate-preamble.md if present."
   criteria_inputs="$criteria_file:$spec_plan_ref"
 fi
+[ -f "$out/gate-preamble.md" ] && criteria_inputs="$criteria_inputs:$out/gate-preamble.md"
 cat > "$out/stage4-spec-prompt.txt" <<EOF
 STAGE:review-spec
 Review the change in this repo (HEAD $(git rev-parse HEAD), base $base_sha). $criteria_note The gate block is in $out/gate-preamble.md if present. Where the gate block or wider plan and a task section disagree, the gate block wins, and refusal classes it names are criteria, not extra behaviour. The diff is at $out/diff.patch; read it first, then the code and tests it touches. Current execution evidence is $LAST_CHECKS_FILE (stamped HEAD $LAST_CHECKS_HEAD); cite it. Shell is denied except your allowlisted git commands and, only if a capture is missing, the exact fast check named in $LAST_CHECKS_FILE; do not attempt any other shell command. Return findings as your final text message: each with an id (spec-1, ...), severity (blocker, major, minor, nit), file:line, claim, and smallest fix. Read-only: do not edit any file.
