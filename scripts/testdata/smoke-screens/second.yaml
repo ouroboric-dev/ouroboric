@@ -28,7 +28,7 @@ steps:
            "acceptance_criteria": "/contact says how to reach the studio.",
            "security": "The page reads nothing.", "testing": "A unit test of the view.",
            "decisions": [], "deviations": [],
-           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.1.0", "description": "The web app of Example Studio."}}}}
+           "leaves": {"leaves": {"repos/web": {"realm": "midgard-react", "realm_version": "0.2.0", "description": "The web app of Example Studio."}}}}
   conformance:
     - result: { status: ok, summary: the spec stays inside the design, usage: { in: 500, out: 50, turns: 1 }, output: '{"deviation": false}' }
   ui-design:
