@@ -107,6 +107,10 @@ def cmd_run(a) -> int:
                            reuse_from=Path(a.reuse_from) if a.reuse_from else None, ask=ask)
     except run.SpecChanged as e:
         die(str(e))
+    except run.Interrupted as e:
+        print(f"experiment: {e}; the cell in flight is written as invalid (interrupted), no other cell was started",
+              file=sys.stderr)
+        return 128 + e.signum
     return 0
 
 

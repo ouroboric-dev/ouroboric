@@ -104,23 +104,34 @@ class ExperimentEngine:
         reader.start()
         deadline = None if timeout is None else time.monotonic() + timeout
         timed_out = stopped = False
-        while proc.poll() is None:
-            if deadline is not None and time.monotonic() > deadline:
-                timed_out = True
-                break
-            if stop_when is not None and stop_when():
-                stopped = True
-                break
-            time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+        try:
+            while proc.poll() is None:
+                if deadline is not None and time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                if stop_when is not None and stop_when():
+                    stopped = True
+                    break
+                time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+        except BaseException:  # an interrupt (B-479): ygg is sent SIGINT as on a timeout, so it stops its sandboxes
+            self._stop(proc)
+            raise
         if timed_out or stopped:
-            os.killpg(proc.pid, signal.SIGINT)
-            try:
-                proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+            self._stop(proc)
         reader.join()
         return proc.returncode, "".join(chunks), timed_out
+
+    @staticmethod
+    def _stop(proc) -> None:
+        """SIGINT to ygg's group (it stops its sandboxes), then SIGKILL after two minutes."""
+        try:
+            os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        except ProcessLookupError:
+            proc.wait()
 
     def _metrics(self, run_id: str, project) -> dict:
         rc, out, _ = self._ygg("metrics", run_id, "--json", "--project", str(project), timeout=300)
