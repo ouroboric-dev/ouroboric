@@ -10,7 +10,7 @@ FROZEN is a folder with `project/` (the project the free phase paused in, at the
 experiment-freeze.py) and `factory.yaml` (the config that run used). YGG_CONFIG is the cell's base config (sandbox, realms,
 graphs, budget, the roles that do not change, such as the reference reviewer and the models file). A cell sets on it:
 the implementer role from the arm (`layers.harness.roles.implementer` if the arm names one, else an opencode role on the
-local model of the arm's entry, with the reasoning effort of its `reasoning` layer), any other role the arm's
+local model of the arm's entry (the effort is the model list's), any other role the arm's
 `layers.harness.roles` names, `gates: {escalation: stop}` so a loop that gave up stops the run, and no other change.
 Each cell is a project folder of its own, `<project>/<arm>-<repeat>/project`, because `ygg resume` takes only the project
 a run names as its root (experiment_thaw.py rewrites that). The active time of a cell excludes the free phase: `upstream_ms`
@@ -18,7 +18,7 @@ is the active time of the frozen run, read once with `ygg metrics`.
 
 Failures (Outcome.failure, experiment_kpis.INFRASTRUCTURE and TIME_CAP): the wall time cap (`timeout`) is "time cap"; a
 run that stops (exit 3) at an escalation whose reason starts with `check-unavailable` is "check-unavailable"; an
-`attempts-exhausted` escalation is the model's: the task is shown blocked in the metrics of the cell. A resume that fails
+`attempts-exhausted` escalation is the model's: the task is shown blocked in the metrics of the cell. A resume that ygg refuses (exit 2) raises ResumeRefused. A resume that fails
 (exit 1) with "out of memory" in its output is "out of memory", and with "unreachable", "connection refused" or "timed
 out" in it "server unreachable". Exit 4 is fine when the cell's task is done (the freeze pauses at the next task too).
 The task of a cell is TASK, else the first task of the frozen project's features.json that is not done. Standard
@@ -61,9 +61,7 @@ def cell_config(base: dict, arm, models: str | None) -> dict:
     given = dict(harness.get("roles") or {})
     if "implementer" not in given and arm.entry:
         role = {"agent": "opencode", "model": f"local/{arm.entry}"}
-        effort = (arm.layers.get("reasoning") or {}).get("effort")
-        if effort:
-            role["reasoning"] = effort
+        # No `reasoning` here: ygg refuses one on a local model (exit 2); the effort is the model list's `reasoning-effort`.
         given["implementer"] = role
     for name, role in given.items():
         roles[name] = dict(role)
@@ -71,6 +69,10 @@ def cell_config(base: dict, arm, models: str | None) -> dict:
         cfg["models"] = {"file": str(models)}
     cfg.setdefault("gates", {})["escalation"] = "stop"
     return cfg
+
+
+class ResumeRefused(Exception):
+    """`ygg resume` refused the cell's config or arguments (exit 2): a fault of the setup, not a result, so no cell is written."""
 
 
 class ExperimentEngine:
@@ -199,6 +201,9 @@ class ExperimentEngine:
             failure = self._escalation(ledger, task_id, metrics)
         elif rc == 1:
             failure = "out of memory" if OOM.search(out) else ("server unreachable" if UNREACHABLE.search(out) else None)
+        if rc == 2 and not timed_out:
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            raise ResumeRefused(f"ygg resume refused the cell {arm.name}-{cell.repeat}: {lines[-1] if lines else 'no message'}")
         active = (metrics.get("time") or {}).get("active_ms")
         upstream = self.upstream_ms()
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,

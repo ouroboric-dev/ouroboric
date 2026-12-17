@@ -86,7 +86,7 @@ check "the cell's config: the arm's local model for the implementer, the stop at
 import yaml
 e = engine(); e.run_cell(spec, arm, cell, T / "cells")
 c = yaml.safe_load((T / "cells" / f"{arm.name}-{cell.repeat}" / "factory.yaml").read_text())
-assert c["roles"]["implementer"] == {"agent": "opencode", "model": "local/" + arm.entry, "reasoning": "low"}, c["roles"]
+assert c["roles"]["implementer"] == {"agent": "opencode", "model": "local/" + arm.entry}, c["roles"]  # a local model takes its effort from the model list
 assert c["roles"]["reviewer"]["model"] == "local/ref-reviewer" and c["roles"]["planner"]["agent"] == "scripted", c["roles"]
 assert c["gates"] == {"design": "auto", "escalation": "stop"} and c["models"] == {"file": str(T / "models.yaml")}, c
 assert c["sandbox"] == {"engine": "unix:///x.sock"}'
@@ -124,6 +124,15 @@ cellroot
 export FAKE_OUT="the model server: connection refused"
 check "a failed run that cannot reach the server is that failure" py '
 o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.failure == "server unreachable", o.failure'
+cellroot
+export FAKE_RC=2 FAKE_OUT="ygg: factory.yaml: role implementer: refused"
+check "a resume that ygg refuses (exit 2) stops the experiment with its message, not an invalid cell" py '
+try:
+    engine().run_cell(spec, arm, cell, T / "cells")
+except ee.ResumeRefused as e:
+    assert "role implementer: refused" in str(e), str(e)
+else:
+    raise AssertionError("no ResumeRefused")'
 cellroot
 export FAKE_RC=4 FAKE_OUT="paused at status-T002"
 check "exit 4 with the task done is no failure (the freeze pauses at the next task too)" py '
