@@ -4,7 +4,9 @@
 # so that every cell of an experiment resumes from the same real plan and runs only the task loop.
 #   experiment-frozen-task.sh --out DIR [--brief FILE] [--task ID] [--spec-note TEXT] [--source-outputs DIR] [--keep-source DIR]
 #                             [--env FILE] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--wall TIME]
-#                             [--dry-run] [--any-ygg]
+#                             [--describe-contracts] [--dry-run] [--any-ygg]
+# --describe-contracts: give the `info` of each task's contract a description when it has none (experiment-freeze.py): the
+# realms' contract check fails one without, so a task with a contract of the old plan could never land.
 # --spec-note TEXT: the spec's conformance reviewer may find a deviation from the design, which stops the run at the spec
 # gate (an unattended run stops there too). With the note, the script approves that gate with it, as the operator would,
 # and the run goes on; without it the source run ends there and the script says so. The note is the fixture author's
@@ -36,8 +38,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 spec_note=""
 dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" keep_source="" out="" task=""
 brief="$HERE/testdata/loop-tasks/slotbook/1/instruction.md" envfile="$HOME/.config/ouroboric/factory.env"
-wall="2h" dry=0 any_ygg=0
-usage() { echo "usage: experiment-frozen-task.sh --out DIR [--brief FILE] [--task ID] [--spec-note TEXT] [--source-outputs DIR] [--keep-source DIR] [--env FILE] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--wall TIME] [--dry-run] [--any-ygg]" >&2; exit 2; }
+wall="2h" dry=0 any_ygg=0 describe=""
+usage() { echo "usage: experiment-frozen-task.sh --out DIR [--brief FILE] [--task ID] [--spec-note TEXT] [--source-outputs DIR] [--keep-source DIR] [--env FILE] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--wall TIME] [--describe-contracts] [--dry-run] [--any-ygg]" >&2; exit 2; }
 fail() { echo "experiment-frozen-task: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,6 +54,7 @@ while [ $# -gt 0 ]; do
     --yggdrasil) [ $# -ge 2 ] || usage; umbrella="$2"; shift 2 ;;
     --design) [ $# -ge 2 ] || usage; design="$2"; shift 2 ;;
     --wall) [ $# -ge 2 ] || usage; wall="$2"; shift 2 ;;
+    --describe-contracts) describe="--describe-contracts"; shift ;;
     --dry-run) dry=1; shift ;;
     --any-ygg) any_ygg=1; shift ;;
     *) usage ;;
@@ -211,7 +214,7 @@ if [ -n "$keep_source" ]; then
 fi
 
 # 2. The freeze.
-py "$HERE/experiment-freeze.py" --outputs "$source_outputs" --out "$out/replay.yaml" --images --realms "$realms_dir" >"$work/freeze.txt" 2>&1 || { cat "$work/freeze.txt" >&2; exit 1; }
+py "$HERE/experiment-freeze.py" --outputs "$source_outputs" --out "$out/replay.yaml" --images --realms "$realms_dir" $describe >"$work/freeze.txt" 2>&1 || { cat "$work/freeze.txt" >&2; exit 1; }
 tail -n 1 "$work/freeze.txt"
 first_task="$(jq -r '.tasks[0].id' "$source_outputs/plan.json")"
 if [ -n "$task" ] && [ "$task" != "$first_task" ]; then

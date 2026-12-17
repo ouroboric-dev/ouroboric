@@ -3,16 +3,18 @@
 # for the scripted adapter, so a new run repeats everything before the tasks at no cost, and pauses at the first
 # session of every task (kind quota, exit 4 of `ygg run`). A cell then swaps the scripted roles for the candidate's
 # and resumes (`ygg resume`): the recipe of the B-260 replay.
-#   experiment-freeze.py --outputs DIR --out replay.yaml [--images] [--realms DIR]
+#   experiment-freeze.py --outputs DIR --out replay.yaml [--images] [--realms DIR] [--describe-contracts]
 # DIR is <project>/.factory/runs/<run>/outputs. Each DIR/<step>.json becomes one answer of that step, the same JSON
 # with the white space between tokens removed; a document over 262,144 bytes is a submitted document (`submits: true`).
 # The files of the tasks (<task id lower-cased>-implement*.json, one for each node) and retro.json are not replayed:
 # each task's implement node pauses instead. The tasks are those of plan.json. --images says the script reads images
 # (a UI graph). --realms DIR sets the `realm_version` of each leaf in spec.json to the `version` of that realm's pack.yaml in DIR: the
-# realms move on, and `ygg run` refuses a spec that pins an older version than the store holds. Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
+# realms move on, and `ygg run` refuses a spec that pins an older version than the store holds. --describe-contracts adds `description:` to the `info` of each task's contract in plan.json when it has none (the realms'
+# contract check fails an API contract without one, so such a task could never land). Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
 import argparse
 import json
 import os
+import re
 import sys
 
 LIMIT = 262144  # the most a scripted answer may hold
@@ -35,12 +37,26 @@ def _repin(spec, versions):
             pin["realm_version"] = versions[pin["realm"]]
 
 
+def _describe(plan):
+    for task in plan.get("tasks") or []:
+        text = task.get("contract")
+        if not isinstance(text, str):
+            continue
+        m = re.search(r"^info:\n((?:[ \t]+.*\n)+)", text, re.M)
+        if not m or re.search(r"^[ \t]+description:", m.group(1), re.M):
+            continue
+        title = re.search(r"^[ \t]+title:[ \t]*(.+)$", m.group(1), re.M)
+        name = title.group(1).strip().strip("\"'") if title else "the API"
+        task["contract"] = text[:m.end(1)] + f"  description: The {name} API.\n" + text[m.end(1):]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="a finished run's outputs as a replay script")
     ap.add_argument("--outputs", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--images", action="store_true")
     ap.add_argument("--realms")
+    ap.add_argument("--describe-contracts", action="store_true")
     a = ap.parse_args()
     if not os.path.isdir(a.outputs):
         die(f"{a.outputs} is not a folder")
@@ -70,6 +86,8 @@ def main() -> int:
         try:
             with open(os.path.join(a.outputs, name)) as f:
                 doc = json.load(f)
+            if stem == "plan" and a.describe_contracts:
+                _describe(doc)
             if stem == "spec" and versions:
                 _repin(doc, versions)
             text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
