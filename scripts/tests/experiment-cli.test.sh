@@ -41,6 +41,8 @@ check "a weights file whose hash is not the spec's is refused" bash -c "[ $rc -e
 cells "$T/o2" baseline
 EXP report --spec "$T/spec.yaml" --out "$T/o2" --weights "$T/weights.yaml" > "$T/b.out" 2>&1; rc=$?
 check "a baseline that fails is refused, and says so" bash -c "[ $rc -eq 1 ] && grep -qi 'baseline' '$T/b.out'"
+EXP diagnose --spec "$T/spec.yaml" --out "$T/o1" --weights "$T/weights.yaml" > "$T/d.out" 2>&1; rc=$?
+check "diagnose writes diagnostics.json with the gate saturation and the confounding" bash -c "[ $rc -eq 0 ] && grep -q gate_saturation '$T/o1/diagnostics.json' && grep -q confounding '$T/o1/diagnostics.json'"
 EXP extend --out "$T/o1" --repeats 2 > /dev/null 2>&1
 check "extend writes extend.json" grep -q '"extra": 2' "$T/o1/extend.json"
 EXP run --spec "$T/spec.yaml" --out "$T/o3" --weights "$T/weights.yaml" --models "$T/none" > "$T/run.out" 2>&1; rc=$?

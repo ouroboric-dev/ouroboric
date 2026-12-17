@@ -5,6 +5,7 @@
 #   experiment.py run    --spec FILE --out DIR --weights FILE --models FILE [--reuse ask|yes|no] [--reuse-from DIR]
 #   experiment.py score  --spec FILE --out DIR --weights FILE
 #   experiment.py report --spec FILE --out DIR --weights FILE
+#   experiment.py diagnose --spec FILE --out DIR --weights FILE [--judge-model NAME]   writes OUT/diagnostics.json
 #   experiment.py extend --out DIR --repeats N
 # SPEC is experiment.yaml (experiment_spec.py), OUT the experiment's folder (experiment_run.py). The weights file is the
 # operator's, a mapping of a KPI name to a number; its sha256 must be the spec's `weights_sha256`, written before the
@@ -21,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import experiment_diag as diag  # noqa: E402
 import experiment_plan as ep  # noqa: E402
 import experiment_report as er  # noqa: E402
 import experiment_run as run  # noqa: E402
@@ -131,6 +133,19 @@ def cmd_score(a, write: bool = False) -> int:
     return 0
 
 
+def cmd_diagnose(a) -> int:
+    spec = load(a.spec)
+    weights = load_weights(a.weights, spec)
+    out = Path(a.out)
+    spec = run.effective_spec(spec, out)
+    records = [json.loads(p.read_text()) for p in sorted((out / "cells").glob("*.json")) if ".invalid-" not in p.name]
+    reruns = len(list((out / "cells").glob("*.invalid-*.json")))
+    d = diag.diagnostics(spec, records, {Path(a.weights).stem: weights}, judge_model=a.judge_model, invalid_reruns=reruns)
+    (out / "diagnostics.json").write_text(json.dumps(d, indent=1, sort_keys=True) + "\n")
+    print(f"wrote {out / 'diagnostics.json'}")
+    return 0
+
+
 def cmd_extend(a) -> int:
     run.extend(Path(a.out), a.repeats)
     return 0
@@ -154,10 +169,12 @@ def main() -> int:
         reuse_from=dict(default=None))
     add("score", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
     add("report", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
+    add("diagnose", spec=dict(required=True), out=dict(required=True), weights=dict(required=True),
+        judge_model=dict(default=None))
     add("extend", out=dict(required=True), repeats=dict(required=True, type=int))
     a = ap.parse_args()
     return {"plan": cmd_plan, "smoke": cmd_smoke, "run": cmd_run, "score": cmd_score,
-            "report": lambda x: cmd_score(x, write=True), "extend": cmd_extend}[a.cmd](a)
+            "report": lambda x: cmd_score(x, write=True), "diagnose": cmd_diagnose, "extend": cmd_extend}[a.cmd](a)
 
 
 if __name__ == "__main__":
