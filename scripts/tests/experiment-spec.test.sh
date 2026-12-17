@@ -44,6 +44,10 @@ check "a full-mode arm with fewer than 3 repeats is refused" refuses fewarm 's/^
 check "a seed that is not an integer is refused" refuses badseed 's/^seed: .*/seed: abc/' "seed"
 check "a missing weights hash is refused" refuses noweights '/^weights_sha256/d' "weights_sha256"
 check "two arms with equal layers are refused" refuses same 's/context: 262144/context: 102400/' "iq3-100k"
+check "an arm carries the model-list entry that serves it, and the entry is not a layer" py '
+s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
+assert a["baseline"].entry == "qwen4-35b-a3b" and a["iq3-256k"].entry == "qwen4-ista-iq3-256k", a
+assert "entry" not in a["baseline"].layers and "entry" not in es.layer_hashes(a["baseline"])' "$FIX"
 check "differing_layers of iq3-100k is weights; of iq3-256k it is engine and weights" py '
 s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
 assert es.differing_layers(a["iq3-100k"], a["baseline"]) == ["weights"]

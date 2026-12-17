@@ -10,21 +10,25 @@ weights_sha256: "111111111111111111111111111111111111111111111111111111111111111
 repeats: {baseline: 6, default: 3}
 arms:
   baseline:
+    entry: qwen4-35b-a3b
     weights: {file_sha256: aaaa, quant: UD-IQ4_XS, source: unsloth, ngram_sha256: nnnn}
     engine: {context: 102400, kv_k: q8_0, kv_v: q8_0, image_digest: "sha256:eeee"}
     harness: {opencode: "1.0.0", compaction_buffer: 0.2}
     reasoning: {effort: low}
   iq3-100k:
+    entry: qwen4-ista-iq3-100k
     weights: {file_sha256: bbbb, quant: IQ3_XXS, source: ista, ngram_sha256: nnnn}
     engine: {context: 102400, kv_k: q8_0, kv_v: q8_0, image_digest: "sha256:eeee"}
     harness: {opencode: "1.0.0", compaction_buffer: 0.2}
     reasoning: {effort: low}
   iq3-256k:
+    entry: qwen4-ista-iq3-256k
     weights: {file_sha256: bbbb, quant: IQ3_XXS, source: ista, ngram_sha256: nnnn}
     engine: {context: 262144, kv_k: q8_0, kv_v: q8_0, image_digest: "sha256:eeee"}
     harness: {opencode: "1.0.0", compaction_buffer: 0.2}
     reasoning: {effort: low}
   iq3-512k:
+    entry: qwen4-ista-iq3-512k
     weights: {file_sha256: bbbb, quant: IQ3_XXS, source: ista, ngram_sha256: nnnn}
     engine: {context: 524288, kv_k: q8_0, kv_v: q8_0, image_digest: "sha256:eeee"}
     harness: {opencode: "1.0.0", compaction_buffer: 0.2}
