@@ -7,9 +7,10 @@ Only valid cells count (an invalid one is the infrastructure's, §5.3) and the K
 mode a KPI is `clear-better` or `clear-worse` only when every cell of the arm is better, or worse, than every cell of
 the baseline; `same` when every cell of both holds one value; else `inconclusive`. The score counts clear KPIs only and
 says how many it left out. In fast mode (one cell per arm) nothing is clear: a KPI is `better`, `worse` or `same` by
-its median, the score is `indicative`, and the verdict is a `screening:` one. A zero median in the arm is floored at 1%
-of the baseline's so that a KPI cannot score without bound; a zero median in the baseline cannot give a ratio, so the
-KPI is shown and not scored. Standard library only.
+its median, the score is `indicative`, and the verdict is a `screening:` one. The log-ratio of a count-like KPI (turns,
+attempts, repairs, compactions, first pass) is of the medians plus one, so that a count that falls to zero scores a
+finite amount; a continuous KPI's arm median is floored at 1% of the baseline's, and a zero baseline gives no ratio, so
+the KPI is shown and not scored. Standard library only.
 """
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ HIGHER = {"first_pass"}
 QUALITY = ("attempts", "harness_repairs")
 SPEED = ("active_time_min", "turns", "compactions")
 FLOOR = 0.01
+# Counts that can be zero: their ratio is of the medians plus one (see the module's note).
+COUNTS = {"turns", "attempts", "first_pass", "harness_repairs", "compactions"}
 
 
 @dataclass(frozen=True)
@@ -100,7 +103,9 @@ def _row(kpi: str, base_vals: list, arm_vals: list, fast: bool) -> Row:
         row.label = "clear-worse"
     else:
         row.label = "inconclusive"
-    if row.base_median == 0:
+    if kpi in COUNTS:
+        row.d = math.log((row.arm_median + 1) / (row.base_median + 1))
+    elif row.base_median == 0:
         row.why = (row.why + "; " if row.why else "") + "zero in the baseline, so no ratio and not scored"
     else:
         row.d = math.log(max(row.arm_median, FLOOR * row.base_median) / row.base_median)

@@ -42,18 +42,22 @@ base = cells("baseline", [P]*3, cost_usd=0.0); arm = cells("a", [P]*3, cost_usd=
 row = sc.score_arm(FULL, base, arm, {"cost_usd": 1}).rows["cost_usd"]
 assert row.label == "same" and "zero in the baseline" in row.why and row.d is None, row'
 check "a KPI that is zero in the baseline and not in the arm is compared, and not scored" py '
-base = cells("baseline", [P]*3, harness_repairs=0); arm = cells("a", [P]*3, harness_repairs=[1, 2, 1])
-r = sc.score_arm(FULL, base, arm, {"harness_repairs": 5})
-row = r.rows["harness_repairs"]
+base = cells("baseline", [P]*3, cost_usd=0.0); arm = cells("a", [P]*3, cost_usd=[1.0, 2.0, 1.0])
+r = sc.score_arm(FULL, base, arm, {"cost_usd": 5})
+row = r.rows["cost_usd"]
 assert row.label == "clear-worse" and row.d is None and "zero in the baseline" in row.why and r.score == 0, row'
 check "a KPI no cell holds is left out" py '
 base = cells("baseline", [P]*3, compactions=None); arm = cells("a", [P]*3, compactions=None)
 assert sc.score_arm(FULL, base, arm, {}).rows["compactions"].label == "left out"'
-check "a higher-is-better KPI that falls scores negatively, and a zero median is floored at 1% of the baseline" py '
+check "a higher-is-better KPI that falls scores negatively; a count is of the medians plus one" py '
 base = cells("baseline", [P]*3, first_pass=1.0); arm = cells("a", [P]*3, first_pass=0.0)
 r = sc.score_arm(FULL, base, arm, {"first_pass": 2})
 assert r.rows["first_pass"].label == "clear-worse"
-assert abs(r.score - (2 * math.log(0.01))) < 1e-9, r.score'
+assert abs(r.score - (2 * math.log(1 / 2))) < 1e-9, r.score'
+check "a count that falls to zero scores a finite amount, a continuous KPI is floored at 1% of the baseline" py '
+base = cells("baseline", [P]*3, compactions=[2, 2, 3], tokens_out=100.0); arm = cells("a", [P]*3, compactions=0, tokens_out=0.0)
+r = sc.score_arm(FULL, base, arm, {"compactions": 2, "tokens_out": 1})
+assert abs(r.score - (-2 * math.log(1 / 3) - math.log(0.01))) < 1e-9, r.score'
 check "a KPI without a weight is shown and not scored" py '
 base = cells("baseline", [P]*3, turns=[50, 52, 51]); arm = cells("a", [P]*3, turns=[20, 21, 22])
 r = sc.score_arm(FULL, base, arm, {})
@@ -91,7 +95,7 @@ base = cells("baseline", [P], turns=50, attempts=2, harness_repairs=1); arm = ce
 r = sc.score_arm(FAST, base, arm, {"turns": 1})
 assert all(not row.label.startswith("clear") for row in r.rows.values()), r.rows
 assert r.rows["turns"].label == "better" and r.closeness == "screening: promising", (r.rows["turns"], r.closeness)
-assert r.score_kind == "indicative" and abs(r.score - (-math.log(20 / 50))) < 1e-9'
+assert r.score_kind == "indicative" and abs(r.score - (-math.log(21 / 51))) < 1e-9'
 check "fast mode: a lower pass rate is screening: worse" py '
 base = cells("baseline", [P], turns=50, attempts=2, harness_repairs=1); arm = cells("a", ["fail"], turns=20)
 assert sc.score_arm(FAST, base, arm, {}).closeness == "screening: worse"'
