@@ -1,0 +1,15 @@
+# A cut-down software graph, for the lab-graph test.
+name: software
+version: 0.1.0
+schema: 3
+serves: [helheim-go]
+params:
+  implementer-turns: {kind: count, default: 60, min: 1, max: 200, sets: tasks.implement.turns}
+  quality-timeout: {kind: duration, default: 15m, sets: tasks.implement.quality.timeout}
+nodes:
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - id: implement
+        loop: jormungandr/implement
