@@ -3,12 +3,13 @@
 # for the scripted adapter, so a new run repeats everything before the tasks at no cost, and pauses at the first
 # session of every task (kind quota, exit 4 of `ygg run`). A cell then swaps the scripted roles for the candidate's
 # and resumes (`ygg resume`): the recipe of the B-260 replay.
-#   experiment-freeze.py --outputs DIR --out replay.yaml [--images]
+#   experiment-freeze.py --outputs DIR --out replay.yaml [--images] [--realms DIR]
 # DIR is <project>/.factory/runs/<run>/outputs. Each DIR/<step>.json becomes one answer of that step, the same JSON
 # with the white space between tokens removed; a document over 262,144 bytes is a submitted document (`submits: true`).
 # The files of the tasks (<task id lower-cased>-implement*.json, one for each node) and retro.json are not replayed:
 # each task's implement node pauses instead. The tasks are those of plan.json. --images says the script reads images
-# (a UI graph). Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
+# (a UI graph). --realms DIR sets the `realm_version` of each leaf in spec.json to the `version` of that realm's pack.yaml in DIR: the
+# realms move on, and `ygg run` refuses a spec that pins an older version than the store holds. Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
 import argparse
 import json
 import os
@@ -23,11 +24,23 @@ def die(msg):
     sys.exit(2)
 
 
+def _repin(spec, versions):
+    """The leaves of spec.json (the runtime and each of `leaves`) pin a realm and its version."""
+    leaves = spec.get("leaves") if isinstance(spec, dict) else None
+    if not isinstance(leaves, dict):
+        return
+    pins = [leaves.get("runtime")] + list((leaves.get("leaves") or {}).values())
+    for pin in pins:
+        if isinstance(pin, dict) and pin.get("realm") in versions and "realm_version" in pin:
+            pin["realm_version"] = versions[pin["realm"]]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="a finished run's outputs as a replay script")
     ap.add_argument("--outputs", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--images", action="store_true")
+    ap.add_argument("--realms")
     a = ap.parse_args()
     if not os.path.isdir(a.outputs):
         die(f"{a.outputs} is not a folder")
@@ -38,6 +51,16 @@ def main() -> int:
         die("the outputs hold no plan.json with tasks: there is nothing to pause at")
     if not tasks:
         die("plan.json has no tasks: there is nothing to pause at")
+    versions = {}
+    if a.realms:
+        if not os.path.isdir(a.realms):
+            die(f"{a.realms} is not a folder (--realms)")
+        for name in os.listdir(a.realms):
+            pack = os.path.join(a.realms, name, "pack.yaml")
+            if os.path.isfile(pack):
+                for line in open(pack):
+                    if line.startswith("version:"):
+                        versions[name] = line.split(":", 1)[1].strip().strip("\"'")
     nodes = [t.lower() + "-implement" for t in tasks]
     steps, submits = {}, False
     for name in sorted(os.listdir(a.outputs)):
@@ -46,7 +69,10 @@ def main() -> int:
             continue
         try:
             with open(os.path.join(a.outputs, name)) as f:
-                text = json.dumps(json.load(f), separators=(",", ":"), ensure_ascii=False)
+                doc = json.load(f)
+            if stem == "spec" and versions:
+                _repin(doc, versions)
+            text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
         except ValueError:
             die(f"{name} is not JSON")
         result = {"status": "ok", "summary": f"replayed {stem}", "usage": {"in": 0, "out": 0, "turns": 1}}

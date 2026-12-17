@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -28,9 +29,10 @@ from pathlib import Path
 
 import yaml
 
-import experiment_engine as ee
-import experiment_thaw as thaw
-from experiment_spec import Arm
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I does not put the script's folder on the path
+import experiment_engine as ee  # noqa: E402
+import experiment_thaw as thaw  # noqa: E402
+from experiment_spec import Arm  # noqa: E402
 
 
 def _tasks(project: Path) -> list:
