@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# The loop experiments tool (design §7): plan, smoke, run, score, report and extend an experiment.
+#   experiment.py plan   --spec FILE
+#   experiment.py smoke  --spec FILE --models FILE [--arm NAME] [--allow-not-fit]
+#   experiment.py run    --spec FILE --out DIR --weights FILE --models FILE [--reuse ask|yes|no] [--reuse-from DIR]
+#   experiment.py score  --spec FILE --out DIR --weights FILE
+#   experiment.py report --spec FILE --out DIR --weights FILE
+#   experiment.py extend --out DIR --repeats N
+# SPEC is experiment.yaml (experiment_spec.py), OUT the experiment's folder (experiment_run.py). The weights file is the
+# operator's, a mapping of a KPI name to a number; its sha256 must be the spec's `weights_sha256`, written before the
+# first cell, so the weights cannot be chosen after the numbers are known. `run` runs the cells not yet written, asks
+# before it reuses baseline cells of an earlier experiment in --reuse-from (--reuse yes|no answers for a script), and
+# never reads or writes Mimir. `score` prints the verdicts; `report` also writes OUT/report.md. Exit 1: the baseline
+# passes fewer than 2 of 3 of its cells, so nothing can be compared; exit 2: a usage error or a refused spec or weights.
+# Needs PyYAML (uv run --no-project --with PyYAML==6.0.4 python -I experiment.py ...).
+import argparse
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import experiment_plan as ep  # noqa: E402
+import experiment_report as er  # noqa: E402
+import experiment_run as run  # noqa: E402
+import experiment_score as sc  # noqa: E402
+import experiment_spec as es  # noqa: E402
+import yaml  # noqa: E402
+
+
+def die(msg: str, code: int = 2) -> None:
+    print(f"experiment: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def load(spec_path: str) -> es.Spec:
+    try:
+        return es.load_spec(spec_path)
+    except es.SpecError as e:
+        die(str(e))
+
+
+def load_weights(path: str, spec: es.Spec) -> dict:
+    data = Path(path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != spec.weights_sha256:
+        die("the weights file is not the one the spec registered (its sha256 differs from weights_sha256)")
+    weights = yaml.safe_load(data) or {}
+    if not isinstance(weights, dict) or not all(isinstance(v, (int, float)) for v in weights.values()):
+        die("the weights file must map a KPI name to a number")
+    return weights
+
+
+def results_for(spec: es.Spec, out: Path, weights: dict):
+    spec = run.effective_spec(spec, out)
+    cells = run.load_cells(out)
+    base = [c for c in cells if c.arm == spec.baseline]
+    if not sc.baseline_ok(base):
+        return spec, cells, None, "the baseline passes fewer than 2 of 3 of its valid cells: nothing can be compared"
+    results = {}
+    for arm in spec.arms:
+        if arm.name == spec.baseline:
+            continue
+        arm_cells = [c for c in cells if c.arm == arm.name]
+        if arm_cells:
+            results[arm.name] = sc.score_arm(spec, base, arm_cells, weights)
+    return spec, cells, results, ""
+
+
+def cmd_plan(a) -> int:
+    for c in ep.plan_cells(load(a.spec)):
+        print(f"{c.position} {c.arm} {c.repeat}")
+    return 0
+
+
+def cmd_smoke(a) -> int:
+    args = [sys.executable, "-I", str(Path(__file__).with_name("experiment-smoke.py")), "--spec", a.spec,
+            "--models", a.models]
+    for arm in a.arm:
+        args += ["--arm", arm]
+    if a.allow_not_fit:
+        args.append("--allow-not-fit")
+    os.execv(sys.executable, args)
+
+
+def cmd_run(a) -> int:
+    spec = load(a.spec)
+    load_weights(a.weights, spec)
+    try:
+        import experiment_engine  # noqa: PLC0415
+    except ImportError:
+        die("the real engine (experiment_engine.py) is not here yet: it arrives with the freeze (LX-T07)")
+    engine = experiment_engine.ExperimentEngine(models=a.models)
+
+    def ask(exp: str, n: int) -> bool:
+        if not sys.stdin.isatty():
+            return False
+        return input(f"reuse {n} baseline cell(s) from {exp}? [y/N] ").strip().lower() in ("y", "yes")
+
+    try:
+        run.run_experiment(spec, a.spec, engine, Path(a.out), reuse=a.reuse,
+                           reuse_from=Path(a.reuse_from) if a.reuse_from else None, ask=ask)
+    except run.SpecChanged as e:
+        die(str(e))
+    return 0
+
+
+def cmd_score(a, write: bool = False) -> int:
+    spec = load(a.spec)
+    weights = load_weights(a.weights, spec)
+    out = Path(a.out)
+    spec, cells, results, why = results_for(spec, out, weights)
+    if results is None:
+        print(f"experiment: {why}", file=sys.stderr)
+        return 1
+    for name, r in results.items():
+        score = "-" if r.score is None else f"{r.score:.4g} ({r.score_kind})"
+        print(f"{name}: pass rate {r.pass_rate if r.pass_rate is None else round(r.pass_rate, 2)}, "
+              f"{r.closeness}, score {score}")
+    if write:
+        notes = [f"{sum(c.cls == 'invalid' for c in cells)} invalid cell(s)"]
+        first = next(iter(sorted((out / "cells").glob("*.json"))), None)
+        build = json.loads(first.read_text()).get("ygg_build", "") if first else ""
+        (out / "report.md").write_text(er.render_report(spec, results, cells, notes, setup={"ygg_build": build}))
+        print(f"wrote {out / 'report.md'}")
+    return 0
+
+
+def cmd_extend(a) -> int:
+    run.extend(Path(a.out), a.repeats)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="the loop experiments tool")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def add(name, **flags):
+        p = sub.add_parser(name)
+        for flag, kw in flags.items():
+            p.add_argument("--" + flag.replace("_", "-"), **kw)
+        return p
+
+    add("plan", spec=dict(required=True))
+    add("smoke", spec=dict(required=True), models=dict(required=True), arm=dict(action="append", default=[]),
+        allow_not_fit=dict(action="store_true"))
+    add("run", spec=dict(required=True), out=dict(required=True), weights=dict(required=True),
+        models=dict(required=True), reuse=dict(default="ask", choices=["ask", "yes", "no"]),
+        reuse_from=dict(default=None))
+    add("score", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
+    add("report", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
+    add("extend", out=dict(required=True), repeats=dict(required=True, type=int))
+    a = ap.parse_args()
+    return {"plan": cmd_plan, "smoke": cmd_smoke, "run": cmd_run, "score": cmd_score,
+            "report": lambda x: cmd_score(x, write=True), "extend": cmd_extend}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
