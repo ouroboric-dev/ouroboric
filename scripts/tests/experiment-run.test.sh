@@ -48,7 +48,7 @@ assert recs == ["baseline-0.json", "iq3-100k-0.json", "iq3-256k-0.json", "iq3-51
 r = json.load(open(out / "cells" / "baseline-0.json"))
 assert r["class"] == "pass" and r["run_id"].startswith("run-") and r["ygg_build"] == "b1" and r["load_s"] == 1.5, r
 assert r["kpis"]["compactions"] == 2 and abs(r["kpis"]["active_time_min"] - 839000 / 60000) < 1e-9, r["kpis"]
-assert set(r["layer_hashes"]) == {"weights", "engine", "harness", "reasoning"} and len(r["comparability_key"]) == 64'
+assert set(r["layer_hashes"]) == {"weights", "engine", "harness", "reasoning"} and len(r["comparability_sha256"]) == 64'
 fresh
 check "a cell that is already written is not run again" py '
 spec = es.load_spec(FIX); eng = FakeEngine(); er.run_experiment(spec, FIX, eng, out, reuse="no")

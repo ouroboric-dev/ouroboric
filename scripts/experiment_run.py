@@ -92,7 +92,7 @@ def find_reusable(spec: es.Spec, env: dict, reuse_from: Path, exclude: Path):
             if ".invalid-" in path.name:
                 continue
             rec = json.loads(path.read_text())
-            if rec.get("comparability_key") == key and rec.get("class") in ("pass", "fail") and not rec.get("reused_from"):
+            if rec.get("comparability_sha256") == key and rec.get("class") in ("pass", "fail") and not rec.get("reused_from"):
                 recs.append(rec)
         if recs:
             return exp.name, recs
@@ -130,7 +130,7 @@ def run_experiment(spec, spec_path, engine, out, reuse="ask", reuse_from=None, a
         arm = arms[cell.arm]
         rec = {"schema": SCHEMA, "experiment": spec.id, "arm": arm.name, "repeat": cell.repeat,
                "position": cell.position, "layer_hashes": es.layer_hashes(arm),
-               "comparability_key": es.comparability_key(spec, arm, env), "spec_sha256": _sha(out / "experiment.yaml")}
+               "comparability_sha256": es.comparability_key(spec, arm, env), "spec_sha256": _sha(out / "experiment.yaml")}
         for attempt in range(1 + INVALID_RERUNS):
             done, loaded = _attempt(spec, arm, cell, engine, out, rec, loaded)
             if done["class"] != "invalid" or attempt == INVALID_RERUNS:
