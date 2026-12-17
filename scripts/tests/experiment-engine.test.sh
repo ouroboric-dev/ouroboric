@@ -36,7 +36,7 @@ cat > "$T/ygg" <<'EOF2'
 case "$1" in
   resume)
     project=""; while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; shift; done
-    cp "$project/../factory.yaml" "$FAKE_LOG.config"
+    cp "$project/../factory.yaml" "$FAKE_LOG.config"; echo $$ > "$FAKE_LOG.pid"
     [ -z "${FAKE_EVENT:-}" ] || echo "$FAKE_EVENT" >> "$project/.factory/runs/run-1/ledger.jsonl"
     echo "${FAKE_OUT:-resumed}"; [ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"; exit "${FAKE_RC:-0}" ;;
   metrics)
@@ -115,6 +115,22 @@ check "a run over the time cap is stopped and is the time cap" py '
 import time; t = time.time()
 o = engine(time_cap_s=1).run_cell(spec, arm, cell, T / "cells")
 assert o.failure == "time cap" and time.time() - t < 25, (o.failure, time.time() - t)'
+cellroot
+check "an interrupt during a cell stops its ygg run (B-479) and leaves no process behind" py '
+import os, signal, threading, time
+signal.signal(signal.SIGINT, er._raise_interrupted)
+threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+t = time.time()
+try:
+    engine(time_cap_s=60).run_cell(spec, arm, cell, T / "cells"); raise AssertionError("not interrupted")
+except er.Interrupted:
+    pass
+assert time.time() - t < 25, time.time() - t
+pid = int((T / "log.pid").read_text())
+try:
+    os.kill(pid, 0); raise AssertionError("ygg still runs")
+except ProcessLookupError:
+    pass'
 cellroot
 export FAKE_EVENT='{"event":"task_done","ygg.task.id":"leaf-t001"}'
 check "a cell stops its run when its task is done (the real implementer does not pause at the next task)" py '
