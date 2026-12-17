@@ -3,7 +3,7 @@
 # library graph `voluspa/software`, with SCRIPTED agents on a real container engine, and one verdict on whether the two
 # runs did the same. No model, no credentials, no money.
 #   ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME]
-#                        [--design DIR] [--no-build] [--any-ygg]
+#                        [--kit NAME] [--design DIR] [--no-build] [--any-ygg]
 # It makes two projects of a made-up Example Studio (an umbrella with no leaves), writes one factory.yaml from the kit's
 # example (odin/testdata/smoke-content/factory.example.yaml under --yggdrasil: its /home/OPERATOR/yggdrasil becomes
 # --yggdrasil, its /home/OPERATOR/ygg becomes DIR, its sandbox engine the one of DIR/factory.yaml), builds the sandbox
@@ -49,6 +49,13 @@
 # docs/scenarios as failed (Playwright's ✘ line), and whose next attempt's implementer was told of it (an open finding
 # of the source scenarios whose claim starts with the scenario's id, in the prompt of that session's transcript). The
 # smoke FAILs otherwise. A variant is the run of one graph: --variant needs --graph.
+# --kit NAME is the kit the run reads (odin/testdata/NAME): smoke-content (the default: a product with an API and a web
+# app) or smoke-content-go (B-478: a product with an API and no web app, whose one leaf is of helheim-go). The Go-only
+# kit's brief, scripted answers and example config are in its folder; its spec names no UI leaf, so no UI stage runs.
+# What it proves is the acceptance check of a Go-only product: the run FAILs unless a move of the run ran the check
+# accept of the realm helheim-go (ledger: a check_result line that names the realm) and it passed (accept: exit 0).
+# --kit needs --graph, and a graph that binds a contract is refused with it: the kit's API task has one attempt, and
+# a bound contract needs a second, which puts the contract back (the default kit has both).
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
 # checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realms (default: the yggdrasil folder beside this
@@ -67,8 +74,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph="" variant=""
-usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph="" variant="" kit_name=smoke-content
+usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME] [--kit NAME] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-content: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,6 +85,7 @@ while [ $# -gt 0 ]; do
     --library) [ $# -ge 2 ] || usage; library="$2"; shift 2 ;;
     --graph) [ $# -ge 2 ] || usage; graph="$2"; shift 2 ;;
     --variant) [ $# -ge 2 ] || usage; variant="$2"; shift 2 ;;
+    --kit) [ $# -ge 2 ] || usage; kit_name="$2"; shift 2 ;;
     --no-build) build=0; shift ;;
     --any-ygg) any_ygg=1; shift ;;
     *) usage ;;
@@ -89,6 +97,12 @@ done
 [ -z "$variant" ] || [[ "$variant" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || fail "--variant '$variant' is not a variant's name (no-api-prefix)"
 # A variant is one graph's run: with the two graphs of the comparison, both would run it, and fail after a full run.
 [ -z "$variant" ] || [ -n "$graph" ] || fail "--variant needs --graph: a variant is the run of one graph (--graph voluspa/software-scenarios)"
+# A kit is one of the two odin has; the Go-only kit is one graph's run, as a variant is.
+case "$kit_name" in
+  smoke-content) ;;
+  smoke-content-go) [ -n "$graph" ] || fail "--kit $kit_name needs --graph: the kit is the run of one graph (--graph voluspa/software)" ;;
+  *) fail "--kit '$kit_name' is not a kit (smoke-content, smoke-content-go)" ;;
+esac
 bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -108,7 +122,7 @@ if [ -n "$library" ]; then
   voluspa="$(cd "$library" 2>/dev/null && pwd)" || fail "no folder $library (--library)"
   [ -f "$voluspa/library.yaml" ] || fail "$voluspa/library.yaml is missing: --library is a Voluspa folder, which holds library.yaml"
 fi
-kit="$odin/testdata/smoke-content"
+kit="$odin/testdata/$kit_name"
 script="$kit/script.yaml"
 [ -z "$variant" ] || script="$kit/script-$variant.yaml"
 for f in "$kit/factory.example.yaml" "$kit/brief.md" "$kit/script.yaml"; do
@@ -193,6 +207,13 @@ for g in "${graphs[@]}"; do
   fi
   if how="$(binds_contract "$gf")"; then contract_graphs+="$g "; contract_how[$g]="$how"; fi
 done
+
+if [ "$kit_name" != smoke-content ] && [ "$contract_graphs" != " " ]; then
+  fail "--kit $kit_name: the graph $graph binds a contract (${contract_how[$graph]}), and the kit's script has no attempt that puts the contract back"
+fi
+# The realm whose acceptance check the run must show passing: the Go-only kit's one leaf is of helheim-go.
+accept_realm=""
+[ "$kit_name" != smoke-content-go ] || accept_realm=helheim-go
 
 work="$(mktemp -d "$dir/smoke-content-$(date +%Y%m%d-%H%M%S).XXXX")"
 chmod 755 "$work"
@@ -284,7 +305,28 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
     verdict 1 "the $3 run bound no contract: its graph has a node that writes ygg.contract/v1 (${contract_how[$2]}), and $p/docs/contract/openapi.yaml is missing (Odin publishes it from that node)"
   fi
   scenarios "$1" "$3"
+  [ -z "$accept_realm" ] || accepted "$3"
   [ "$variant" != no-api-prefix ] || browser_failed "$1" "$3"
+}
+
+# accepted LABEL: a move of the run R ran the acceptance check accept of the realm accept_realm, and it passed. The
+# move's line names the realm (the check of a leaf's own realm is no acceptance); a line is one check's result.
+accepted() {
+  local node result passed="" failed="" n=0
+  if [ -n "$R" ] && [ -f "$R/ledger.jsonl" ]; then
+    while IFS=$'\t' read -r node result; do
+      n=$((n + 1))
+      if [ "$result" = "accept: exit 0" ]; then passed+="${passed:+, }$node"; else failed+="${failed:+; }$node: $result"; fi
+    done < <(jq -r --arg realm "$accept_realm" 'select(.event == "check_result" and (."ygg.realm.name" // "") == $realm
+      and ((."ygg.result" // "") | startswith("accept:"))) | [."ygg.node.id", ."ygg.result"] | @tsv' "$R/ledger.jsonl")
+  fi
+  if [ "$n" -eq 0 ]; then
+    verdict 1 "no move of the $1 run ran the acceptance check accept of $accept_realm (a check_result line of the ledger that names the realm: Odin runs it at a pointer move; see ${R:-the run}/logs)"
+  elif [ -n "$failed" ]; then
+    verdict 1 "the acceptance check accept of $accept_realm did not pass at $failed (the logs are in $R/logs)"
+  else
+    verdict 0 "the acceptance check accept of $accept_realm passed at $passed in the $1 run"
+  fi
 }
 
 web_leaf=repos/web # the kit's web leaf: the layer of its web tasks, as the kit's spec names the leaves
