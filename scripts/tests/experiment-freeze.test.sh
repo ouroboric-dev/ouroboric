@@ -42,4 +42,38 @@ FRZ --outputs "$T/nope" --out "$T/x.yaml" > "$T/e.txt" 2>&1; rc=$?
 check "a missing outputs folder is exit 2" bash -c "[ $rc -eq 2 ]"
 rm -f "$O/plan.json"; FRZ --outputs "$O" --out "$T/y.yaml" > "$T/e2.txt" 2>&1; rc=$?
 check "a run with no plan has nothing to pause at: exit 2 and it says so" bash -c "[ $rc -eq 2 ] && grep -qi plan '$T/e2.txt'"
+# --realms DIR: the realms moved on since the source run, and the run refuses a spec that pins an older realm version.
+R="$T/realms"; mkdir -p "$R/helheim-go" "$R/niflheim-local"
+printf 'name: helheim-go\nversion: 0.2.0\n' > "$R/helheim-go/pack.yaml"
+printf 'name: niflheim-local\n# a comment\nversion: 0.3.0\ncompose_version: "2.40.3"\n' > "$R/niflheim-local/pack.yaml"
+O2="$T/outputs2"; mkdir -p "$O2"; cp "$O"/*.json "$O2/"; printf '{"tasks": [{"id": "demo-T001"}]}\n' > "$O2/plan.json"
+printf '{"title": "S", "leaves": {"runtime": {"realm": "niflheim-local", "realm_version": "0.1.0"}, "leaves": {"repos/api": {"realm": "helheim-go", "realm_version": "0.1.0", "description": "d"}}}}\n' > "$O2/spec.json"
+FRZ --outputs "$O2" --out "$T/re.yaml" --realms "$R" > "$T/re.txt" 2>&1; rc=$?
+re_ok() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "
+import yaml, json, sys
+d = yaml.safe_load(open(sys.argv[1])); s = json.loads(d['steps']['spec'][0]['result']['output'])
+assert s['leaves']['runtime']['realm_version'] == '0.3.0' and s['leaves']['leaves']['repos/api']['realm_version'] == '0.2.0', s
+assert s['leaves']['leaves']['repos/api']['description'] == 'd' and s['title'] == 'S'" "$T/re.yaml"; }
+check "--realms sets each leaf's realm_version in the spec to the store's version, and nothing else" bash -c "[ $rc -eq 0 ]" 
+check "the spec of the replay holds the store's versions" re_ok
+FRZ --outputs "$O2" --out "$T/re2.yaml" --realms "$T/none" > "$T/re2.txt" 2>&1; rc=$?
+check "a realms folder that is missing is exit 2" bash -c "[ $rc -eq 2 ]"
+# --describe-contracts: the realm's contract check (vacuum) fails an openapi.yaml whose info has no description, and the plan's
+# contract texts have none, so a task with a contract could never land.
+O3="$T/outputs3"; mkdir -p "$O3"; cp "$O"/*.json "$O3/"
+python3 -I -c "
+import json
+c1 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\npaths:\n  /api/x:\n    get: {}\n'
+c2 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  description: kept\n  version: 1.0.0\npaths:\n  /api/y:\n    get: {}\n'
+json.dump({'tasks': [{'id': 'demo-T001'}, {'id': 'demo-T002', 'contract': c1}, {'id': 'demo-T003', 'contract': c2}]}, open('$O3/plan.json', 'w'))"
+FRZ --outputs "$O3" --out "$T/dc.yaml" --describe-contracts > "$T/dc.txt" 2>&1; rc=$?
+dc_ok() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "
+import yaml, json, sys
+d = yaml.safe_load(open(sys.argv[1])); p = {t['id']: t for t in json.loads(d['steps']['plan'][0]['result']['output'])['tasks']}
+assert 'contract' not in p['demo-T001']
+c = yaml.safe_load(p['demo-T002']['contract']); assert c['info']['description'] and c['info']['title'] == 'slotbook' and c['servers'] == [{'url': '/'}], c
+assert p['demo-T003']['contract'].count('description') == 1 + 2, p['demo-T003']['contract']  # its own, and the two of healthz
+h = c['paths']['/api/healthz']['get']; assert h['operationId'] == 'getHealth' and set(h['responses']) == {'200', '503'}, h" "$T/dc.yaml"; }
+check "--describe-contracts gives a contract's info a description when it has none, keeps one it has, and keeps the template's /api/healthz" bash -c "[ $rc -eq 0 ]"
+check "the plan of the replay holds the described contracts" dc_ok
 exit "$fail"

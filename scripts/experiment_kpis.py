@@ -5,8 +5,7 @@
 
 The record holds usage per task but the clock only per run, so the active time is the run's less `upstream_ms`, the
 time the runner measured for the thawed upstream nodes. A KPI the record does not hold is None, never 0: a missing
-value must not look like a good one. The cell's `compactions` come from the runner (§5.4) and are None when opencode
-does not mark them. Standard library only.
+value must not look like a good one. The cell's `compactions` come from the runner (Odin's count in the task's usage) and are None when the task is not in the record. Standard library only.
 """
 from __future__ import annotations
 
@@ -26,14 +25,19 @@ def _task(metrics: dict, task_id: str) -> dict:
     raise NoTask(task_id)
 
 
-def cell_kpis(metrics: dict, task_id: str, compactions, upstream_ms: int = 0) -> dict:
+def harness_repairs(metrics: dict) -> int:
+    """The record's harness health of the whole run: repaired answers and blocked ones."""
+    harness = metrics.get("harness") or {}
+    return sum((harness.get("repaired") or {}).values()) + len(harness.get("blocked") or [])
+
+
+def cell_kpis(metrics: dict, task_id: str, compactions, upstream_ms: int = 0, upstream_repairs: int = 0) -> dict:
     task = _task(metrics, task_id)
     usage = task.get("usage") or {}
     attempts = task.get("attempts")
     findings = task.get("findings")
     raised = sum(f.get("raised", 0) for f in findings) if findings is not None else None
     closed = sum(f.get("closed", 0) for f in findings) if findings is not None else None
-    harness = metrics.get("harness") or {}
     active = (metrics.get("time") or {}).get("active_ms")
     return {
         "active_time_min": None if active is None else (active - upstream_ms) / 60000,
@@ -44,7 +48,7 @@ def cell_kpis(metrics: dict, task_id: str, compactions, upstream_ms: int = 0) ->
         "attempts": attempts,
         "first_pass": None if attempts is None else (1.0 if attempts == 1 else 0.0),
         "findings_per_attempt": None if (raised is None or not attempts) else raised / attempts,
-        "harness_repairs": sum((harness.get("repaired") or {}).values()) + len(harness.get("blocked") or []),
+        "harness_repairs": max(0, harness_repairs(metrics) - upstream_repairs),
         "compactions": compactions,
         # Shown, not scored (§5.3). Raised less closed can run below zero when a finding is reopened.
         "findings_open_at_landing": None if raised is None else max(0, raised - closed),

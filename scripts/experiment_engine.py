@@ -84,6 +84,7 @@ class ExperimentEngine:
         self.models_sh = models_sh or os.environ.get("YGG_MODELS_SH") or str(HERE / "ygg-models.sh")
         self.state, self.task = state, task
         self._upstream = None
+        self._upstream_repairs = 0
         self._env_cache = None
 
     # -- processes ---------------------------------------------------------------------------------------------
@@ -153,9 +154,16 @@ class ExperimentEngine:
 
     def upstream_ms(self) -> int:
         if self._upstream is None:
-            active = (self._metrics(self._frozen_run(), Path(self.frozen) / "project").get("time") or {}).get("active_ms")
-            self._upstream = int(active or 0)
+            m = self._metrics(self._frozen_run(), Path(self.frozen) / "project")
+            self._upstream = int((m.get("time") or {}).get("active_ms") or 0)
+            # The record's harness section is the run's, so the repairs of a setup that landed tasks for real are the
+            # frozen run's own, and a cell's are what it adds.
+            self._upstream_repairs = ek.harness_repairs(m)
         return self._upstream
+
+    def upstream_repairs(self) -> int:
+        self.upstream_ms()
+        return self._upstream_repairs
 
     def env(self) -> dict:
         if self._env_cache is not None:
@@ -234,7 +242,17 @@ class ExperimentEngine:
         upstream = self.upstream_ms()
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,
                        ledger_sha256=_sha(ledger) if ledger.exists() else "", upstream_ms=upstream,
-                       compactions=None, ygg_build=self.env()["ygg_build"], task_id=task_id)
+                       compactions=self._compactions(metrics, task_id), ygg_build=self.env()["ygg_build"],
+                       task_id=task_id, upstream_repairs=self.upstream_repairs())
+
+    @staticmethod
+    def _compactions(metrics: dict, task_id: str):
+        """The task's compactions: Odin's count in the task's usage (CP-T03; the key is left out when it is zero).
+        None only when the task is not in the record."""
+        for t in metrics.get("tasks") or []:
+            if t.get("id") == task_id:
+                return int((t.get("usage") or {}).get("compactions") or 0)
+        return None
 
     @staticmethod
     def _task_done(ledger: Path, task_id: str) -> bool:

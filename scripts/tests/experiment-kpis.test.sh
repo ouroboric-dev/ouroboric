@@ -25,6 +25,10 @@ assert k["findings_per_attempt"] == 2.0, k
 assert k["harness_repairs"] == 1, k
 assert k["compactions"] == 3, k
 assert k["findings_open_at_landing"] == 1, k'
+check "the repairs of the frozen run's own setup are taken off, never below zero" py '
+assert ek.cell_kpis(load("pass"), "leaf-T001", None, 0, upstream_repairs=1)["harness_repairs"] == 0
+assert ek.cell_kpis(load("pass"), "leaf-T001", None, 0, upstream_repairs=5)["harness_repairs"] == 0
+assert ek.cell_kpis(load("pass"), "leaf-T001", None, 0)["harness_repairs"] == 1'
 check "a task done on the first attempt has first_pass 1" py '
 d = load("pass"); d["tasks"][0]["attempts"] = 1
 assert ek.cell_kpis(d, "leaf-T001", compactions=None)["first_pass"] == 1.0'
