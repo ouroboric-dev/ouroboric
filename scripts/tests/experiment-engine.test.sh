@@ -36,12 +36,12 @@ cat > "$T/ygg" <<'EOF2'
 case "$1" in
   resume)
     project=""; while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; shift; done
-    cp "$project/../factory.yaml" "$FAKE_LOG.config"
+    cp "$project/../factory.yaml" "$FAKE_LOG.config"; echo $$ > "$FAKE_LOG.pid"
     [ -z "${FAKE_EVENT:-}" ] || echo "$FAKE_EVENT" >> "$project/.factory/runs/run-1/ledger.jsonl"
     echo "${FAKE_OUT:-resumed}"; [ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"; exit "${FAKE_RC:-0}" ;;
   metrics)
     project=""; while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; shift; done
-    case "$project" in */frozen/project) echo "{\"time\": {\"active_ms\": ${FAKE_FROZEN_ACTIVE:-1000}}}" ;; *) cat "$FAKE_METRICS" ;; esac ;;
+    case "$project" in */frozen/project) echo "{\"time\": {\"active_ms\": ${FAKE_FROZEN_ACTIVE:-1000}}, \"harness\": {\"repaired\": {\"implementer opencode local/q\": ${FAKE_FROZEN_REPAIRS:-0}}, \"blocked\": []}}" ;; *) cat "$FAKE_METRICS" ;; esac ;;
 esac
 EOF2
 cat > "$T/models.sh" <<'EOF2'
@@ -72,7 +72,7 @@ export FAKE_METRICS="$M/pass.json" FAKE_FROZEN_ACTIVE=1000 FAKE_RC=0
 check "a cell resumes the thawed project in a folder of its own and returns the run's record" py '
 e = engine(); o = e.run_cell(spec, arm, cell, T / "cells")
 assert o.run_id == "run-1" and o.failure is None and o.metrics["tasks"], o
-assert o.task_id == "leaf-T001" and len(o.ledger_sha256) == 64 and o.compactions is None, o
+assert o.task_id == "leaf-T001" and len(o.ledger_sha256) == 64 and o.compactions == 0, o  # the record has no compactions key: none were seen
 d = T / "cells" / f"{arm.name}-{cell.repeat}"
 assert (d / "project" / ".factory" / "runs" / "run-1" / "run.json").read_text().count(str(d / "project")) == 1
 assert (d / "resume.txt").read_text().strip() == "resumed"'
@@ -82,6 +82,15 @@ assert o.upstream_ms == 1000, o.upstream_ms
 import experiment_kpis as ek
 k = ek.cell_kpis(o.metrics, o.task_id, None, o.upstream_ms)
 assert abs(k["active_time_min"] - (o.metrics["time"]["active_ms"] - 1000) / 60000) < 1e-9'
+FAKE_METRICS="$M/pass-compacted.json"
+check "the cell's compactions are the task's usage in the record (Odin counts them, CP-T03)" py '
+o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.compactions == 3, o.compactions
+import experiment_kpis as ek
+assert ek.cell_kpis(o.metrics, o.task_id, o.compactions, o.upstream_ms)["compactions"] == 3'
+FAKE_METRICS="$M/pass.json"; export FAKE_FROZEN_REPAIRS=1; cellroot
+check "the harness repairs of the frozen run (the setup's) are taken off the cell's" py '
+o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.upstream_repairs == 1, o.upstream_repairs'
+unset FAKE_FROZEN_REPAIRS; cellroot
 check "the cell's config: the arm's local model for the implementer, the stop at an escalation, the base's other roles" py '
 import yaml
 e = engine(); e.run_cell(spec, arm, cell, T / "cells")
@@ -106,6 +115,22 @@ check "a run over the time cap is stopped and is the time cap" py '
 import time; t = time.time()
 o = engine(time_cap_s=1).run_cell(spec, arm, cell, T / "cells")
 assert o.failure == "time cap" and time.time() - t < 25, (o.failure, time.time() - t)'
+cellroot
+check "an interrupt during a cell stops its ygg run (B-479) and leaves no process behind" py '
+import os, signal, threading, time
+signal.signal(signal.SIGINT, er._raise_interrupted)
+threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+t = time.time()
+try:
+    engine(time_cap_s=60).run_cell(spec, arm, cell, T / "cells"); raise AssertionError("not interrupted")
+except er.Interrupted:
+    pass
+assert time.time() - t < 25, time.time() - t
+pid = int((T / "log.pid").read_text())
+try:
+    os.kill(pid, 0); raise AssertionError("ygg still runs")
+except ProcessLookupError:
+    pass'
 cellroot
 export FAKE_EVENT='{"event":"task_done","ygg.task.id":"leaf-t001"}'
 check "a cell stops its run when its task is done (the real implementer does not pause at the next task)" py '

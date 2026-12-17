@@ -84,6 +84,7 @@ class ExperimentEngine:
         self.models_sh = models_sh or os.environ.get("YGG_MODELS_SH") or str(HERE / "ygg-models.sh")
         self.state, self.task = state, task
         self._upstream = None
+        self._upstream_repairs = 0
         self._env_cache = None
 
     # -- processes ---------------------------------------------------------------------------------------------
@@ -104,23 +105,34 @@ class ExperimentEngine:
         reader.start()
         deadline = None if timeout is None else time.monotonic() + timeout
         timed_out = stopped = False
-        while proc.poll() is None:
-            if deadline is not None and time.monotonic() > deadline:
-                timed_out = True
-                break
-            if stop_when is not None and stop_when():
-                stopped = True
-                break
-            time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+        try:
+            while proc.poll() is None:
+                if deadline is not None and time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                if stop_when is not None and stop_when():
+                    stopped = True
+                    break
+                time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+        except BaseException:  # an interrupt (B-479): ygg is sent SIGINT as on a timeout, so it stops its sandboxes
+            self._stop(proc)
+            raise
         if timed_out or stopped:
-            os.killpg(proc.pid, signal.SIGINT)
-            try:
-                proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+            self._stop(proc)
         reader.join()
         return proc.returncode, "".join(chunks), timed_out
+
+    @staticmethod
+    def _stop(proc) -> None:
+        """SIGINT to ygg's group (it stops its sandboxes), then SIGKILL after two minutes."""
+        try:
+            os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        except ProcessLookupError:
+            proc.wait()
 
     def _metrics(self, run_id: str, project) -> dict:
         rc, out, _ = self._ygg("metrics", run_id, "--json", "--project", str(project), timeout=300)
@@ -142,9 +154,16 @@ class ExperimentEngine:
 
     def upstream_ms(self) -> int:
         if self._upstream is None:
-            active = (self._metrics(self._frozen_run(), Path(self.frozen) / "project").get("time") or {}).get("active_ms")
-            self._upstream = int(active or 0)
+            m = self._metrics(self._frozen_run(), Path(self.frozen) / "project")
+            self._upstream = int((m.get("time") or {}).get("active_ms") or 0)
+            # The record's harness section is the run's, so the repairs of a setup that landed tasks for real are the
+            # frozen run's own, and a cell's are what it adds.
+            self._upstream_repairs = ek.harness_repairs(m)
         return self._upstream
+
+    def upstream_repairs(self) -> int:
+        self.upstream_ms()
+        return self._upstream_repairs
 
     def env(self) -> dict:
         if self._env_cache is not None:
@@ -223,7 +242,17 @@ class ExperimentEngine:
         upstream = self.upstream_ms()
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,
                        ledger_sha256=_sha(ledger) if ledger.exists() else "", upstream_ms=upstream,
-                       compactions=None, ygg_build=self.env()["ygg_build"], task_id=task_id)
+                       compactions=self._compactions(metrics, task_id), ygg_build=self.env()["ygg_build"],
+                       task_id=task_id, upstream_repairs=self.upstream_repairs())
+
+    @staticmethod
+    def _compactions(metrics: dict, task_id: str):
+        """The task's compactions: Odin's count in the task's usage (CP-T03; the key is left out when it is zero).
+        None only when the task is not in the record."""
+        for t in metrics.get("tasks") or []:
+            if t.get("id") == task_id:
+                return int((t.get("usage") or {}).get("compactions") or 0)
+        return None
 
     @staticmethod
     def _task_done(ledger: Path, task_id: str) -> bool:

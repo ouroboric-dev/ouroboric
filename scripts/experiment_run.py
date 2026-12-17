@@ -17,6 +17,8 @@ import dataclasses
 import hashlib
 import json
 import shutil
+import signal
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +29,18 @@ from experiment_score import CellResult
 
 SCHEMA = "ygg.experiment-cell/v1"
 INVALID_RERUNS = 1  # an invalid cell is run once more (§5.3)
+
+
+class Interrupted(Exception):
+    """SIGINT or SIGTERM reached the run (B-479): the cell in flight is written as invalid, and no other cell starts."""
+
+    def __init__(self, signum: int):
+        super().__init__(f"interrupted by {signal.Signals(signum).name}")
+        self.signum = signum
+
+
+def _raise_interrupted(signum, _frame):
+    raise Interrupted(signum)
 
 
 class SpecChanged(Exception):
@@ -43,6 +57,7 @@ class Outcome:
     compactions: int | None
     ygg_build: str
     task_id: str
+    upstream_repairs: int = 0  # the frozen run's own harness repairs (a setup that landed tasks for real); taken off
 
 
 def _sha(path) -> str:
@@ -116,6 +131,19 @@ def _reuse(spec, env, out, reuse, reuse_from, ask) -> None:
 
 
 def run_experiment(spec, spec_path, engine, out, reuse="ask", reuse_from=None, ask=None) -> None:
+    """Runs the cells. A SIGINT or SIGTERM raises Interrupted: a shell that backgrounds the run starts it with SIGINT
+    ignored, so the handlers are set here, and put back when the loop ends."""
+    if threading.current_thread() is not threading.main_thread():
+        return _run_experiment(spec, spec_path, engine, out, reuse, reuse_from, ask)
+    old = {s: signal.signal(s, _raise_interrupted) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return _run_experiment(spec, spec_path, engine, out, reuse, reuse_from, ask)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+def _run_experiment(spec, spec_path, engine, out, reuse, reuse_from, ask) -> None:
     out = Path(out)
     _guard(spec_path, out)
     spec = effective_spec(spec, out)
@@ -132,7 +160,13 @@ def run_experiment(spec, spec_path, engine, out, reuse="ask", reuse_from=None, a
                "position": cell.position, "layer_hashes": es.layer_hashes(arm),
                "comparability_sha256": es.comparability_key(spec, arm, env), "spec_sha256": _sha(out / "experiment.yaml")}
         for attempt in range(1 + INVALID_RERUNS):
-            done, loaded = _attempt(spec, arm, cell, engine, out, rec, loaded)
+            try:
+                done, loaded = _attempt(spec, arm, cell, engine, out, rec, loaded)
+            except Interrupted:
+                # not the cell's record: a rerun starts the cell again; the scorer skips ".invalid-" files
+                _write(out / "cells" / f"{cell.arm}-{cell.repeat}.invalid-interrupted.json",
+                       dict(rec, load_s=0.0, kpis={}, **{"class": "invalid", "reason": "interrupted"}))
+                raise
             if done["class"] != "invalid" or attempt == INVALID_RERUNS:
                 break
             _write(out / "cells" / f"{cell.arm}-{cell.repeat}.invalid-{attempt + 1}.json", done)
@@ -149,10 +183,11 @@ def _attempt(spec, arm, cell, engine, out, rec, loaded):
             return dict(rec, **{"class": "invalid", "reason": why, "kpis": {}}), None
     outcome = engine.run_cell(spec, arm, cell, out / "project")
     rec.update(run_id=outcome.run_id, ygg_build=outcome.ygg_build, ledger_sha256=outcome.ledger_sha256,
-               upstream_ms=outcome.upstream_ms, task_id=outcome.task_id)
+               upstream_ms=outcome.upstream_ms, upstream_repairs=outcome.upstream_repairs, task_id=outcome.task_id)
     cls, why = ek.classify(outcome.metrics, outcome.task_id, outcome.failure)
     try:
-        kpis = ek.cell_kpis(outcome.metrics, outcome.task_id, outcome.compactions, outcome.upstream_ms)
+        kpis = ek.cell_kpis(outcome.metrics, outcome.task_id, outcome.compactions, outcome.upstream_ms,
+                             outcome.upstream_repairs)
     except ek.NoTask:
         kpis = {}
     return dict(rec, **{"class": cls, "reason": why, "kpis": kpis}), arm.entry
