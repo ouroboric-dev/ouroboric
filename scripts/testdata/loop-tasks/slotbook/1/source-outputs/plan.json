@@ -1,0 +1,136 @@
+{
+ "title": "slotbook",
+ "slug": "slotbook",
+ "goal": "Deliver the slotbook API (check, free and next routes over a stateless booking-sheet parser) and the one-sentence wall-screen web page.",
+ "decisions": [
+  {
+   "date": "2026-12-17",
+   "decision": "Build the parser first in three small tasks (line faults, overlap, free/next), then the routes, then the web page.",
+   "reason": "Pure code is the base of every route; the web leaf only needs the final contract copy."
+  },
+  {
+   "date": "2026-12-17",
+   "decision": "Task 4 writes the contract with the check route only; task 5 replaces it with the full contract.",
+   "reason": "Each route is described in the commit that adds it, as the realm rules ask."
+  }
+ ],
+ "risks": [
+  "The contract copy in the web leaf must equal openapi.yaml byte for byte; a drift fails the acceptance run.",
+  "Name and body content must never reach logs or answers.",
+  "The helheim-go rules mention a bucket and a database the spec says this API does not use; tasks add neither."
+ ],
+ "tasks": [
+  {
+   "id": "slotbook-T001",
+   "title": "Sheet parser: line faults",
+   "criteria": [
+    "A valid line gives a booking and no fault; empty, space/tab-only and lines starting with # are ignored; a line with leading spaces before # is not a comment",
+    "Format fault for a tab or second space at a separator, a missing name, a bad shape or invalid UTF-8; 2026-02-30 gives the date fault",
+    "10:10-11:00 and 25:00-26:00 give the time fault; 11:00-10:00 and 11:00-11:00 give 'end must be after start'; 08:45-10:00 and 17:00-18:15 give the hours fault; 09:00-18:00 gives none",
+    "A 60-code-point name (also multi-byte) is valid, 61 gives the name fault; only the first fault of a line is reported and no message holds the name",
+    "CRLF and LF give the same line numbers; a final line end starts no extra line"
+   ],
+   "named_test": "repos/api/internal/sheet/parse_test.go: TestParseLineFaults",
+   "layer": "repos/api",
+   "size": "M",
+   "depends_on": [],
+   "text": "Create package internal/sheet (module api, import api/internal/sheet). Pure code, no I/O, one pass, no recursion, never panics on any bytes (NUL, huge lines).\nTypes: Booking{Date string; Start, End int (minutes since midnight); Line int} (the name is checked and dropped); Fault{Line int; Message string}.\nFunc Parse(sheet []byte) (bookings []Booking, faults []Fault). Faults is a non-nil empty slice when none, in line order.\nSplit at LF; remove one CR before the LF; a final line end starts no further line; lines count from 1. Ignore a line that is empty, holds only spaces and tabs, or whose first character is #.\nBooking line: DATE SP START-END SP NAME. DATE is dddd-dd-dd, START and END are dd:dd. NAME is the rest of the line; remove its trailing spaces.\nFirst fault per line only, in this order: (1) format: shape wrong, a tab or second space where one space belongs (rest after a separator begins with space or tab), name part missing, or line not valid UTF-8; (2) date: not a real calendar date; (3) time: hour 00-23 and minute 00/15/30/45 else the time fault, then end must be after start; (4) hours: start >= 09:00 and end <= 18:00; (5) name: 1 to 60 Unicode code points after trimming trailing spaces. Messages (exact): format \"line must be a date, a time range and a name, separated by single spaces\"; date \"date is not a real calendar date\"; time \"time must be HH:MM on a quarter of an hour\" then \"end must be after start\"; hours \"booking must be within 09:00 and 18:00\"; name \"name must be 1 to 60 characters\"; overlap \"overlaps the booking on line N\". A line with a fault is not a booking. Overlap is added in the next task; here no overlap check. Never put a name in a fault."
+  },
+  {
+   "id": "slotbook-T002",
+   "title": "Sheet parser: overlap check",
+   "criteria": [
+    "09:00-10:30 then 10:00-11:00 on one date gives exactly one fault on line 2 'overlaps the booking on line 1'",
+    "The same times on different dates give no fault; 09:00-10:00 then 10:00-11:00 give no fault and 2 bookings",
+    "With several earlier overlapping bookings the fault names the lowest-numbered one",
+    "A line with a fault is not counted and takes no part in the overlap check of later lines"
+   ],
+   "named_test": "repos/api/internal/sheet/parse_test.go: TestParseOverlap",
+   "layer": "repos/api",
+   "size": "S",
+   "depends_on": [
+    "slotbook-T001"
+   ],
+   "text": "In internal/sheet.Parse, after a line passes the checks of format, date, time, hours and name, check overlap against earlier valid bookings of the same date. Two bookings overlap when each starts before the other ends. Report fault {line, \"overlaps the booking on line N\"} with N the lowest-numbered earlier valid booking on that date that overlaps. A line with any fault is not added to the bookings and takes no part in later overlap checks. It is the last check in the order, so it applies only to a line without another fault."
+  },
+  {
+   "id": "slotbook-T003",
+   "title": "Sheet free ranges and next slot",
+   "criteria": [
+    "Free on no bookings of the date gives [09:00,18:00]; booking 10:00-11:00 gives 09:00-10:00 and 11:00-18:00",
+    "Touching bookings 09:00-10:00 and 10:00-11:00 give only 11:00-18:00; ranges are in time order, maximal, never touch",
+    "A full date gives an empty non-nil slice; bookings of other dates change nothing",
+    "Next with bookings 09:00-10:00 and 10:30-18:00: 45 gives none, 30 gives 10:00; empty sheet with 540 gives 09:00"
+   ],
+   "named_test": "repos/api/internal/sheet/free_test.go: TestFreeAndNext",
+   "layer": "repos/api",
+   "size": "S",
+   "depends_on": [
+    "slotbook-T002"
+   ],
+   "text": "In internal/sheet add: type Range{Start, End int}. Func Free(bookings []Booking, date string) []Range returns the free ranges of date inside 09:00-18:00 (540 to 1080 minutes), in time order, maximal, never touching, as a non-nil slice (empty for a full date). Func Next(free []Range, minutes int) (start int, ok bool) returns the start of the first range whose length is at least minutes. Add func FormatTime(min int) string giving HH:MM and func (r Range) String() giving \"HH:MM-HH:MM\". Pure code, no I/O."
+  },
+  {
+   "id": "slotbook-T004",
+   "title": "API server and POST /api/check",
+   "criteria": [
+    "POST /api/check with two valid bookings answers 200 {\"bookings\":2,\"faults\":[]} as application/json; an empty body gives bookings 0 and faults [] (never null); a faulty sheet lists faults in line order",
+    "A body of 65536 bytes is accepted; 65537 bytes answers 413 {\"error\":\"request body too large\"}",
+    "GET /api/check answers 405 {\"error\":\"method not allowed\"} with header Allow: POST; POST /api/other answers 404 {\"error\":\"not found\"}; the request Content-Type is ignored",
+    "The program starts with only PORT set (HOST optional), serves plain HTTP, and run.sh starts it; openapi.yaml lists the check route with operationId check",
+    "No answer holds a customer name, stack trace or file path"
+   ],
+   "named_test": "repos/api/internal/httpapi/check_test.go: TestCheckRoute",
+   "layer": "repos/api",
+   "size": "M",
+   "depends_on": [
+    "slotbook-T002"
+   ],
+   "text": "Build the server in repos/api. internal/httpapi: func New() http.Handler using the Go 1.22 pattern mux, registering \"POST /api/check\" at that exact path. A catch-all gives 404 {\"error\":\"not found\"}; a listed path with another method gives 405 {\"error\":\"method not allowed\"} with Allow: POST. All answers are JSON with Content-Type application/json.\nBody limit 65,536 bytes: reject by Content-Length when it is over, and wrap the body in http.MaxBytesReader; over the limit answers 413 {\"error\":\"request body too large\"}; exactly 65,536 is accepted. Read the whole body as the sheet whatever the Content-Type. Call sheet.Parse. Answer 200 {\"bookings\": number of bookings, \"faults\": [...]} (faults [] never null; Fault is {\"line\",\"message\"}).\nRecover from panics with a 500 {\"error\":\"internal error\"} that holds no detail. Log at most method, path, status and duration; never the query values, body or names.\ncmd/api only wires: read PORT (required) and HOST (optional, all interfaces when unset), build the handler, start plain HTTP with read-header, read and write timeouts. It reads no other variable. Make sure run.sh and release.sh in the leaf still work with the program. openapi.yaml at the leaf root is the contract source: write the contract below to it. A contract test checks it lists the check route with its statuses.",
+   "contract": "openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\npaths:\n  /api/check:\n    post:\n      operationId: check\n      summary: Check a booking sheet\n      requestBody:\n        required: true\n        content:\n          text/plain:\n            schema:\n              type: string\n              maxLength: 65536\n      responses:\n        \"200\":\n          description: The sheet was read\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/CheckResult\"\n              example:\n                bookings: 2\n                faults: []\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\ncomponents:\n  schemas:\n    Fault:\n      type: object\n      required: [line, message]\n      properties:\n        line:\n          type: integer\n          minimum: 1\n        message:\n          type: string\n    Error:\n      type: object\n      required: [error]\n      properties:\n        error:\n          type: string\n    CheckResult:\n      type: object\n      required: [bookings, faults]\n      properties:\n        bookings:\n          type: integer\n          minimum: 0\n        faults:\n          type: array\n          items:\n            $ref: \"#/components/schemas/Fault\"\n  responses:\n    TooLarge:\n      description: Body of more than 65536 bytes\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: request body too large\n    NotAllowed:\n      description: Method other than POST\n      headers:\n        Allow:\n          schema:\n            type: string\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: method not allowed\n"
+  },
+  {
+   "id": "slotbook-T005",
+   "title": "POST /api/free and POST /api/next",
+   "criteria": [
+    "free: empty sheet gives 200 {\"date\":D,\"free\":[\"09:00-18:00\"]}; a full date gives \"free\":[]; touching bookings leave no free range between them",
+    "next: booking 09:00-10:00 with minutes=60 gives start \"10:00\"; a full date gives {\"start\":null} with 200; minutes=15 and 540 are accepted",
+    "400 {\"error\":...} with the exact messages for date missing, repeated, empty or not real (2026-02-30, 2026-3-1) and for minutes missing, repeated or not a multiple of 15 from 15 to 540 (0, 10, 555, 15.5, -15, abc, empty); the date is reported first",
+    "A faulty sheet with good parameters gives 422 {\"faults\":[...]} with no free field; a faulty sheet with a bad parameter gives 400; 65537 bytes with date=bad gives 413",
+    "GET on these paths gives 405 with Allow: POST; openapi.yaml lists exactly the three routes with their statuses"
+   ],
+   "named_test": "repos/api/internal/httpapi/free_next_test.go: TestFreeAndNextRoutes",
+   "layer": "repos/api",
+   "size": "M",
+   "depends_on": [
+    "slotbook-T003",
+    "slotbook-T004"
+   ],
+   "text": "Add routes \"POST /api/free\" and \"POST /api/next\" in internal/httpapi, and replace openapi.yaml with the full contract below.\nOrder of checks: route and method (404, 405); body size (413, wins over a bad parameter); parameters (400); parse sheet; 422 when the sheet has faults; compute.\nParameters: date must be given exactly once and be a real date in the form YYYY-MM-DD. Messages: missing or empty \"date is required\" (an empty value counts as missing); repeated \"date must be given once\"; not real or wrong form \"date must be a real date as YYYY-MM-DD\". minutes (next only): missing \"minutes is required\"; repeated \"minutes must be given once\"; otherwise it must match ^[1-9][0-9]*$ and be a multiple of 15 from 15 to 540, else \"minutes must be a multiple of 15 from 15 to 540\". When several are bad, report the date first. Other query parameters are ignored. Parse the number safely (no overflow panic).\nfree answers 200 {\"date\": D, \"free\": [\"HH:MM-HH:MM\", ...]} using sheet.Free with ranges as strings; free is [] never null. next answers 200 {\"date\": D, \"start\": \"HH:MM\" or null} using sheet.Free and sheet.Next. 422 body is {\"faults\": [...]} only. The contract test checks the three routes and their statuses.",
+   "contract": "openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\npaths:\n  /api/check:\n    post:\n      operationId: check\n      summary: Check a booking sheet\n      requestBody:\n        required: true\n        content:\n          text/plain:\n            schema:\n              type: string\n              maxLength: 65536\n      responses:\n        \"200\":\n          description: The sheet was read\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/CheckResult\"\n              example:\n                bookings: 2\n                faults: []\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n  /api/free:\n    post:\n      operationId: free\n      summary: List the free ranges of one date\n      parameters:\n        - $ref: \"#/components/parameters/Date\"\n      requestBody:\n        $ref: \"#/components/requestBodies/Sheet\"\n      responses:\n        \"200\":\n          description: Free ranges, in time order, inside 09:00-18:00\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/FreeResult\"\n              example:\n                date: \"2026-03-14\"\n                free: [\"09:00-10:00\", \"11:00-18:00\"]\n        \"400\":\n          $ref: \"#/components/responses/BadRequest\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"422\":\n          $ref: \"#/components/responses/Faulty\"\n  /api/next:\n    post:\n      operationId: next\n      summary: Find the earliest free start of at least M minutes\n      parameters:\n        - $ref: \"#/components/parameters/Date\"\n        - name: minutes\n          in: query\n          required: true\n          description: A multiple of 15 from 15 to 540, matching ^[1-9][0-9]*$. Given once.\n          schema:\n            type: string\n            pattern: \"^[1-9][0-9]*$\"\n      requestBody:\n        $ref: \"#/components/requestBodies/Sheet\"\n      responses:\n        \"200\":\n          description: The start, or null when no free time is long enough\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/NextResult\"\n              example:\n                date: \"2026-03-14\"\n                start: \"10:00\"\n        \"400\":\n          $ref: \"#/components/responses/BadRequest\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"422\":\n          $ref: \"#/components/responses/Faulty\"\ncomponents:\n  parameters:\n    Date:\n      name: date\n      in: query\n      required: true\n      description: A real date as YYYY-MM-DD. Given once.\n      schema:\n        type: string\n        pattern: \"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\"\n  requestBodies:\n    Sheet:\n      required: true\n      content:\n        text/plain:\n          schema:\n            type: string\n            maxLength: 65536\n  schemas:\n    Fault:\n      type: object\n      required: [line, message]\n      properties:\n        line:\n          type: integer\n          minimum: 1\n        message:\n          type: string\n    Error:\n      type: object\n      required: [error]\n      properties:\n        error:\n          type: string\n    CheckResult:\n      type: object\n      required: [bookings, faults]\n      properties:\n        bookings:\n          type: integer\n          minimum: 0\n        faults:\n          type: array\n          items:\n            $ref: \"#/components/schemas/Fault\"\n    FaultList:\n      type: object\n      required: [faults]\n      properties:\n        faults:\n          type: array\n          items:\n            $ref: \"#/components/schemas/Fault\"\n    FreeResult:\n      type: object\n      required: [date, free]\n      properties:\n        date:\n          type: string\n        free:\n          type: array\n          items:\n            type: string\n            pattern: \"^[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}$\"\n    NextResult:\n      type: object\n      required: [date, start]\n      properties:\n        date:\n          type: string\n        start:\n          type: string\n          nullable: true\n          pattern: \"^[0-9]{2}:[0-9]{2}$\"\n  responses:\n    TooLarge:\n      description: Body of more than 65536 bytes\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: request body too large\n    NotAllowed:\n      description: Method other than POST\n      headers:\n        Allow:\n          schema:\n            type: string\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: method not allowed\n    BadRequest:\n      description: A bad date or minutes parameter\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: date is required\n    Faulty:\n      description: The sheet has faults\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/FaultList\"\n          example:\n            faults:\n              - line: 2\n                message: overlaps the booking on line 1\n"
+  },
+  {
+   "id": "slotbook-T006",
+   "title": "Wall-screen home page",
+   "criteria": [
+    "GET / renders one heading whose text is exactly: Example Studio is open from 09:00 to 18:00, and slotbook checks its booking sheet.",
+    "The home view has no form, input, button or link, shows no booking data, and the page makes no request to /api/",
+    "/styleguide still loads, and no page links to it",
+    "contracts/api.openapi.yaml equals the contract below exactly and src/api/schema.d.ts is regenerated by npm run gen:api and committed"
+   ],
+   "named_test": "repos/web/src/screens/home/view.test.tsx: renders the sentence and no form, input or button",
+   "layer": "repos/web",
+   "size": "M",
+   "depends_on": [
+    "slotbook-T005"
+   ],
+   "text": "Change the home screen in repos/web (src/screens/home: view.tsx and its test; the hook calls nothing). Prototype: docs/2-engineering/ui/2026-12-17-slotbook/ui/home.html. Screen \"home\" at route /, density spacious, no base components, no product components, no states.\nLayout: one design-system page frame (ds-page) with one spacious ds-stack. Inside it a single large heading (h1, the theme's heading font and size names, no literal values) with exactly this sentence: \"Example Studio is open from 09:00 to 18:00, and slotbook checks its booking sheet.\" The same layout on a phone and on a wide screen. Nothing else: no form, input, button, link, login or booking data. Do not link to /styleguide. Keep the /styleguide route, the /api/ forwarding and the bucket forwarding of serve.mjs unchanged.\nTests: a Vitest test renders the home view and checks the sentence and that no form, input, button or link exists. Playwright specs in e2e/: one opens / and checks the sentence and records that no request goes to a path starting /api/; one opens /styleguide and checks it loads.\nContract: write the contract below exactly into contracts/api.openapi.yaml (a copy of the API's openapi.yaml), then run npm run gen:api and commit src/api/schema.d.ts. The page does not call the API.",
+   "contract": "openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\npaths:\n  /api/check:\n    post:\n      operationId: check\n      summary: Check a booking sheet\n      requestBody:\n        required: true\n        content:\n          text/plain:\n            schema:\n              type: string\n              maxLength: 65536\n      responses:\n        \"200\":\n          description: The sheet was read\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/CheckResult\"\n              example:\n                bookings: 2\n                faults: []\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n  /api/free:\n    post:\n      operationId: free\n      summary: List the free ranges of one date\n      parameters:\n        - $ref: \"#/components/parameters/Date\"\n      requestBody:\n        $ref: \"#/components/requestBodies/Sheet\"\n      responses:\n        \"200\":\n          description: Free ranges, in time order, inside 09:00-18:00\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/FreeResult\"\n              example:\n                date: \"2026-03-14\"\n                free: [\"09:00-10:00\", \"11:00-18:00\"]\n        \"400\":\n          $ref: \"#/components/responses/BadRequest\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"422\":\n          $ref: \"#/components/responses/Faulty\"\n  /api/next:\n    post:\n      operationId: next\n      summary: Find the earliest free start of at least M minutes\n      parameters:\n        - $ref: \"#/components/parameters/Date\"\n        - name: minutes\n          in: query\n          required: true\n          description: A multiple of 15 from 15 to 540, matching ^[1-9][0-9]*$. Given once.\n          schema:\n            type: string\n            pattern: \"^[1-9][0-9]*$\"\n      requestBody:\n        $ref: \"#/components/requestBodies/Sheet\"\n      responses:\n        \"200\":\n          description: The start, or null when no free time is long enough\n          content:\n            application/json:\n              schema:\n                $ref: \"#/components/schemas/NextResult\"\n              example:\n                date: \"2026-03-14\"\n                start: \"10:00\"\n        \"400\":\n          $ref: \"#/components/responses/BadRequest\"\n        \"405\":\n          $ref: \"#/components/responses/NotAllowed\"\n        \"413\":\n          $ref: \"#/components/responses/TooLarge\"\n        \"422\":\n          $ref: \"#/components/responses/Faulty\"\ncomponents:\n  parameters:\n    Date:\n      name: date\n      in: query\n      required: true\n      description: A real date as YYYY-MM-DD. Given once.\n      schema:\n        type: string\n        pattern: \"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\"\n  requestBodies:\n    Sheet:\n      required: true\n      content:\n        text/plain:\n          schema:\n            type: string\n            maxLength: 65536\n  schemas:\n    Fault:\n      type: object\n      required: [line, message]\n      properties:\n        line:\n          type: integer\n          minimum: 1\n        message:\n          type: string\n    Error:\n      type: object\n      required: [error]\n      properties:\n        error:\n          type: string\n    CheckResult:\n      type: object\n      required: [bookings, faults]\n      properties:\n        bookings:\n          type: integer\n          minimum: 0\n        faults:\n          type: array\n          items:\n            $ref: \"#/components/schemas/Fault\"\n    FaultList:\n      type: object\n      required: [faults]\n      properties:\n        faults:\n          type: array\n          items:\n            $ref: \"#/components/schemas/Fault\"\n    FreeResult:\n      type: object\n      required: [date, free]\n      properties:\n        date:\n          type: string\n        free:\n          type: array\n          items:\n            type: string\n            pattern: \"^[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}$\"\n    NextResult:\n      type: object\n      required: [date, start]\n      properties:\n        date:\n          type: string\n        start:\n          type: string\n          nullable: true\n          pattern: \"^[0-9]{2}:[0-9]{2}$\"\n  responses:\n    TooLarge:\n      description: Body of more than 65536 bytes\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: request body too large\n    NotAllowed:\n      description: Method other than POST\n      headers:\n        Allow:\n          schema:\n            type: string\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: method not allowed\n    BadRequest:\n      description: A bad date or minutes parameter\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/Error\"\n          example:\n            error: date is required\n    Faulty:\n      description: The sheet has faults\n      content:\n        application/json:\n          schema:\n            $ref: \"#/components/schemas/FaultList\"\n          example:\n            faults:\n              - line: 2\n                message: overlaps the booking on line 1\n",
+   "screens": [
+    {
+     "screen": "home"
+    }
+   ]
+  }
+ ]
+}
