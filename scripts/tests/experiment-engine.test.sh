@@ -41,7 +41,7 @@ case "$1" in
     echo "${FAKE_OUT:-resumed}"; [ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"; exit "${FAKE_RC:-0}" ;;
   metrics)
     project=""; while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; shift; done
-    case "$project" in */frozen/project) echo "{\"time\": {\"active_ms\": ${FAKE_FROZEN_ACTIVE:-1000}}}" ;; *) cat "$FAKE_METRICS" ;; esac ;;
+    case "$project" in */frozen/project) echo "{\"time\": {\"active_ms\": ${FAKE_FROZEN_ACTIVE:-1000}}, \"harness\": {\"repaired\": {\"implementer opencode local/q\": ${FAKE_FROZEN_REPAIRS:-0}}, \"blocked\": []}}" ;; *) cat "$FAKE_METRICS" ;; esac ;;
 esac
 EOF2
 cat > "$T/models.sh" <<'EOF2'
@@ -72,7 +72,7 @@ export FAKE_METRICS="$M/pass.json" FAKE_FROZEN_ACTIVE=1000 FAKE_RC=0
 check "a cell resumes the thawed project in a folder of its own and returns the run's record" py '
 e = engine(); o = e.run_cell(spec, arm, cell, T / "cells")
 assert o.run_id == "run-1" and o.failure is None and o.metrics["tasks"], o
-assert o.task_id == "leaf-T001" and len(o.ledger_sha256) == 64 and o.compactions is None, o
+assert o.task_id == "leaf-T001" and len(o.ledger_sha256) == 64 and o.compactions == 0, o  # the record has no compactions key: none were seen
 d = T / "cells" / f"{arm.name}-{cell.repeat}"
 assert (d / "project" / ".factory" / "runs" / "run-1" / "run.json").read_text().count(str(d / "project")) == 1
 assert (d / "resume.txt").read_text().strip() == "resumed"'
@@ -82,6 +82,15 @@ assert o.upstream_ms == 1000, o.upstream_ms
 import experiment_kpis as ek
 k = ek.cell_kpis(o.metrics, o.task_id, None, o.upstream_ms)
 assert abs(k["active_time_min"] - (o.metrics["time"]["active_ms"] - 1000) / 60000) < 1e-9'
+FAKE_METRICS="$M/pass-compacted.json"
+check "the cell's compactions are the task's usage in the record (Odin counts them, CP-T03)" py '
+o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.compactions == 3, o.compactions
+import experiment_kpis as ek
+assert ek.cell_kpis(o.metrics, o.task_id, o.compactions, o.upstream_ms)["compactions"] == 3'
+FAKE_METRICS="$M/pass.json"; export FAKE_FROZEN_REPAIRS=1; cellroot
+check "the harness repairs of the frozen run (the setup's) are taken off the cell's" py '
+o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.upstream_repairs == 1, o.upstream_repairs'
+unset FAKE_FROZEN_REPAIRS; cellroot
 check "the cell's config: the arm's local model for the implementer, the stop at an escalation, the base's other roles" py '
 import yaml
 e = engine(); e.run_cell(spec, arm, cell, T / "cells")

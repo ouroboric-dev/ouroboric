@@ -43,6 +43,7 @@ class Outcome:
     compactions: int | None
     ygg_build: str
     task_id: str
+    upstream_repairs: int = 0  # the frozen run's own harness repairs (a setup that landed tasks for real); taken off
 
 
 def _sha(path) -> str:
@@ -149,10 +150,11 @@ def _attempt(spec, arm, cell, engine, out, rec, loaded):
             return dict(rec, **{"class": "invalid", "reason": why, "kpis": {}}), None
     outcome = engine.run_cell(spec, arm, cell, out / "project")
     rec.update(run_id=outcome.run_id, ygg_build=outcome.ygg_build, ledger_sha256=outcome.ledger_sha256,
-               upstream_ms=outcome.upstream_ms, task_id=outcome.task_id)
+               upstream_ms=outcome.upstream_ms, upstream_repairs=outcome.upstream_repairs, task_id=outcome.task_id)
     cls, why = ek.classify(outcome.metrics, outcome.task_id, outcome.failure)
     try:
-        kpis = ek.cell_kpis(outcome.metrics, outcome.task_id, outcome.compactions, outcome.upstream_ms)
+        kpis = ek.cell_kpis(outcome.metrics, outcome.task_id, outcome.compactions, outcome.upstream_ms,
+                             outcome.upstream_repairs)
     except ek.NoTask:
         kpis = {}
     return dict(rec, **{"class": cls, "reason": why, "kpis": kpis}), arm.entry
