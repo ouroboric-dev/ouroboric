@@ -20,7 +20,7 @@ Failures (Outcome.failure, experiment_kpis.INFRASTRUCTURE and TIME_CAP): the wal
 run that stops (exit 3) at an escalation whose reason starts with `check-unavailable` is "check-unavailable"; an
 `attempts-exhausted` escalation is the model's: the task is shown blocked in the metrics of the cell. A resume that ygg refuses (exit 2) raises ResumeRefused. A resume that fails
 (exit 1) with "out of memory" in its output is "out of memory", and with "unreachable", "connection refused" or "timed
-out" in it "server unreachable". Exit 4 is fine when the cell's task is done (the freeze pauses at the next task too).
+out" in it "server unreachable". Exit 4 is fine when the cell's task is done (the freeze pauses at the next task too). The cell stops the run itself, with SIGINT, as soon as the ledger has task_done for its task (the real implementer does not pause at the next task).
 The task of a cell is TASK, else the first task of the frozen project's features.json that is not done. Standard
 library plus PyYAML.
 """
@@ -34,6 +34,7 @@ import re
 import shlex
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -92,21 +93,34 @@ class ExperimentEngine:
             env["XDG_STATE_HOME"] = str(self.state)
         return env
 
-    def _ygg(self, *args, timeout=None):
-        """Runs ygg; on a timeout it is sent SIGINT (it stops its sandboxes), then killed. Returns (rc, output, timed_out)."""
+    def _ygg(self, *args, timeout=None, stop_when=None):
+        """Runs ygg; on a timeout it is sent SIGINT (it stops its sandboxes), then killed. Returns (rc, output, timed_out).
+        stop_when, polled every 2 seconds, says the run has what it was for: ygg is sent SIGINT then, and it is no timeout."""
         proc = subprocess.Popen([*self.ygg, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 env=self._env(), start_new_session=True)
-        try:
-            out, _ = proc.communicate(timeout=timeout)
-            return proc.returncode, out, False
-        except subprocess.TimeoutExpired:
+        # the output is read on a thread, so that a full pipe cannot stop ygg while this loop polls
+        chunks = []
+        reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
+        reader.start()
+        deadline = None if timeout is None else time.monotonic() + timeout
+        timed_out = stopped = False
+        while proc.poll() is None:
+            if deadline is not None and time.monotonic() > deadline:
+                timed_out = True
+                break
+            if stop_when is not None and stop_when():
+                stopped = True
+                break
+            time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+        if timed_out or stopped:
             os.killpg(proc.pid, signal.SIGINT)
             try:
-                out, _ = proc.communicate(timeout=120)
+                proc.wait(timeout=120)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
-                out, _ = proc.communicate()
-            return proc.returncode, out or "", True
+                proc.wait()
+        reader.join()
+        return proc.returncode, "".join(chunks), timed_out
 
     def _metrics(self, run_id: str, project) -> dict:
         rc, out, _ = self._ygg("metrics", run_id, "--json", "--project", str(project), timeout=300)
@@ -189,11 +203,12 @@ class ExperimentEngine:
         base = yaml.safe_load(Path(self.ygg_config).read_text())
         cfg = cell_config(base, arm, self.models)
         (cell_dir / "factory.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
-        rc, out, timed_out = self._ygg("resume", run_id, "--project", str(proj), timeout=self.time_cap_s)
-        (cell_dir / "resume.txt").write_text(out)
-        metrics = self._metrics(run_id, proj)
         ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
         task_id = self.task_id()
+        rc, out, timed_out = self._ygg("resume", run_id, "--project", str(proj), timeout=self.time_cap_s,
+                                       stop_when=lambda: self._task_done(ledger, task_id))
+        (cell_dir / "resume.txt").write_text(out)
+        metrics = self._metrics(run_id, proj)
         failure = None
         if timed_out:
             failure = ek.TIME_CAP
@@ -209,6 +224,20 @@ class ExperimentEngine:
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,
                        ledger_sha256=_sha(ledger) if ledger.exists() else "", upstream_ms=upstream,
                        compactions=None, ygg_build=self.env()["ygg_build"], task_id=task_id)
+
+    @staticmethod
+    def _task_done(ledger: Path, task_id: str) -> bool:
+        """The ledger has the cell's task done. A real implementer does not pause at the next task as the frozen one does,
+        so the run would go on through the plan: the cell stops it here, and its active time is the task's."""
+        try:
+            for line in ledger.read_text().splitlines():
+                if '"task_done"' in line:
+                    ev = json.loads(line)
+                    if ev.get("event") == "task_done" and str(ev.get("ygg.task.id", "")).lower() == task_id.lower():
+                        return True
+        except (OSError, ValueError):
+            pass
+        return False
 
     @staticmethod
     def _escalation(ledger: Path, task_id: str, metrics: dict):

@@ -106,6 +106,12 @@ check "a run over the time cap is stopped and is the time cap" py '
 import time; t = time.time()
 o = engine(time_cap_s=1).run_cell(spec, arm, cell, T / "cells")
 assert o.failure == "time cap" and time.time() - t < 25, (o.failure, time.time() - t)'
+cellroot
+export FAKE_EVENT='{"event":"task_done","ygg.task.id":"leaf-t001"}'
+check "a cell stops its run when its task is done (the real implementer does not pause at the next task)" py '
+import time; t = time.time()
+o = engine(time_cap_s=60).run_cell(spec, arm, cell, T / "cells")
+assert o.failure is None and time.time() - t < 25, (o.failure, time.time() - t)'
 unset FAKE_SLEEP; cellroot
 export FAKE_RC=3 FAKE_EVENT='{"event":"escalation","ygg.node.id":"leaf-t001-implement","ygg.note":"check-unavailable: the database is down"}'
 check "a stop at an escalation of check-unavailable is that failure" py '
