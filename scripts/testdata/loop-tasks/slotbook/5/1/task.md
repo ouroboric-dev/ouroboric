@@ -26,6 +26,13 @@ code. That setup is part of the frozen task and not a cell: it is not scored, an
 counted from the point where the setup ended. The code of those four tasks stays in the operator's frozen project, outside
 every repository; what is repeatable is the replay up to the plan, not the landing of the four tasks.
 
+## Roles of the runs
+
+Implementer: a local model through OpenCode. Reviewers (spec compliance, simplicity, quality): Claude Code `sonnet`, hosted, on
+a subscription. A run of this task is therefore not fully local, and the reviewer is a constant across the arms of an
+experiment. The planner and the other upstream steps are replayed from the freeze: a real Claude Code planner wrote them
+once, when the source run was made, and they are scripted afterwards.
+
 ## The task text
 
 ```text
