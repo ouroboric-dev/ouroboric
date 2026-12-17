@@ -9,8 +9,9 @@
 # The files of the tasks (<task id lower-cased>-implement*.json, one for each node) and retro.json are not replayed:
 # each task's implement node pauses instead. The tasks are those of plan.json. --images says the script reads images
 # (a UI graph). --realms DIR sets the `realm_version` of each leaf in spec.json to the `version` of that realm's pack.yaml in DIR: the
-# realms move on, and `ygg run` refuses a spec that pins an older version than the store holds. --describe-contracts adds `description:` to the `info` of each task's contract in plan.json when it has none (the realms'
-# contract check fails an API contract without one, so such a task could never land). Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
+# realms move on, and `ygg run` refuses a spec that pins an older version than the store holds. --describe-contracts makes the contracts of plan.json fit the realms of today: it adds `description:` to the `info` of each task's
+# contract when it has none (the realms' contract check fails one without) and keeps the template's `/api/healthz` route (the
+# pointer-contract gate blocks a task that removes it), so that such a task can land. Exit 2: DIR is missing, holds no plan.json with tasks, or a file is not JSON. Needs PyYAML.
 import argparse
 import json
 import os
@@ -37,17 +38,51 @@ def _repin(spec, versions):
             pin["realm_version"] = versions[pin["realm"]]
 
 
+# The route the realm's API template ships in its openapi.yaml: a plan that replaces the file without it removes a route the
+# web leaf reads, and the pointer-contract gate blocks the task.
+HEALTHZ = """  /api/healthz:
+    get:
+      operationId: getHealth
+      summary: Is the server up
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        "503":
+          description: The server is up but its database does not answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [database unavailable]
+"""
+
+
 def _describe(plan):
     for task in plan.get("tasks") or []:
         text = task.get("contract")
         if not isinstance(text, str):
             continue
         m = re.search(r"^info:\n((?:[ \t]+.*\n)+)", text, re.M)
-        if not m or re.search(r"^[ \t]+description:", m.group(1), re.M):
-            continue
-        title = re.search(r"^[ \t]+title:[ \t]*(.+)$", m.group(1), re.M)
-        name = title.group(1).strip().strip("\"'") if title else "the API"
-        task["contract"] = text[:m.end(1)] + f"  description: The {name} API.\n" + text[m.end(1):]
+        if m and not re.search(r"^[ \t]+description:", m.group(1), re.M):
+            title = re.search(r"^[ \t]+title:[ \t]*(.+)$", m.group(1), re.M)
+            name = title.group(1).strip().strip("\"'") if title else "the API"
+            text = text[:m.end(1)] + f"  description: The {name} API.\n" + text[m.end(1):]
+        if "/api/healthz:" not in text:
+            text = re.sub(r"^paths:\n", lambda mm: mm.group(0) + HEALTHZ, text, count=1, flags=re.M)
+        task["contract"] = text
 
 
 def main() -> int:

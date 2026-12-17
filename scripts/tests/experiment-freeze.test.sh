@@ -63,8 +63,8 @@ check "a realms folder that is missing is exit 2" bash -c "[ $rc -eq 2 ]"
 O3="$T/outputs3"; mkdir -p "$O3"; cp "$O"/*.json "$O3/"
 python3 -I -c "
 import json
-c1 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\n'
-c2 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  description: kept\n  version: 1.0.0\n'
+c1 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  version: 1.0.0\nservers:\n  - url: /\npaths:\n  /api/x:\n    get: {}\n'
+c2 = 'openapi: 3.0.3\ninfo:\n  title: slotbook\n  description: kept\n  version: 1.0.0\npaths:\n  /api/y:\n    get: {}\n'
 json.dump({'tasks': [{'id': 'demo-T001'}, {'id': 'demo-T002', 'contract': c1}, {'id': 'demo-T003', 'contract': c2}]}, open('$O3/plan.json', 'w'))"
 FRZ --outputs "$O3" --out "$T/dc.yaml" --describe-contracts > "$T/dc.txt" 2>&1; rc=$?
 dc_ok() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "
@@ -72,7 +72,8 @@ import yaml, json, sys
 d = yaml.safe_load(open(sys.argv[1])); p = {t['id']: t for t in json.loads(d['steps']['plan'][0]['result']['output'])['tasks']}
 assert 'contract' not in p['demo-T001']
 c = yaml.safe_load(p['demo-T002']['contract']); assert c['info']['description'] and c['info']['title'] == 'slotbook' and c['servers'] == [{'url': '/'}], c
-assert p['demo-T003']['contract'].count('description') == 1" "$T/dc.yaml"; }
-check "--describe-contracts gives a contract's info a description when it has none, and keeps one it has" bash -c "[ $rc -eq 0 ]"
+assert p['demo-T003']['contract'].count('description') == 1 + 2, p['demo-T003']['contract']  # its own, and the two of healthz
+h = c['paths']['/api/healthz']['get']; assert h['operationId'] == 'getHealth' and set(h['responses']) == {'200', '503'}, h" "$T/dc.yaml"; }
+check "--describe-contracts gives a contract's info a description when it has none, keeps one it has, and keeps the template's /api/healthz" bash -c "[ $rc -eq 0 ]"
 check "the plan of the replay holds the described contracts" dc_ok
 exit "$fail"
