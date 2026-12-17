@@ -125,6 +125,37 @@ eng2 = FakeEngine(); er.run_experiment(spec, FIX, eng2, out, reuse="no")
 assert len(eng2.runs) == 8 and all(r >= 1 for _, r in eng2.runs), eng2.runs
 assert sorted(p.name for p in (out / "cells").glob("baseline-*.json")) == ["baseline-0.json", "baseline-1.json", "baseline-2.json"]'
 fresh
+# B-479: a shell that backgrounds the run starts python with SIGINT ignored, so the test ignores it too.
+check "SIGINT or SIGTERM during a cell stops the loop: the cell is invalid (interrupted), no second cell starts" py '
+import signal
+spec = es.load_spec(FIX)
+for sig in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(signal.SIGINT, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    sub = out / sig.name; eng = FakeEngine()
+    inner = eng.run_cell
+    def run_cell(spec, arm, cell, project, inner=inner, sig=sig):
+        eng.runs.append((arm.name, cell.repeat)); os.kill(os.getpid(), sig); import time; time.sleep(2)
+        raise AssertionError("the signal did not stop the cell")
+    eng.run_cell = run_cell
+    try:
+        er.run_experiment(spec, FIX, eng, sub, reuse="no")
+        raise AssertionError("no Interrupted")
+    except er.Interrupted:
+        pass
+    assert len(eng.runs) == 1 and len(eng.loads) == 1, (eng.runs, eng.loads)
+    recs = sorted(p.name for p in (sub / "cells").glob("*.json"))
+    assert len(recs) == 1 and ".invalid-" in recs[0], recs
+    r = json.load(open(sub / "cells" / recs[0])); assert (r["class"], r["reason"]) == ("invalid", "interrupted"), r
+    assert er.load_cells(sub) == []
+    eng2 = FakeEngine(); er.run_experiment(spec, FIX, eng2, sub, reuse="no")
+    assert len(eng2.runs) == 4, eng2.runs  # a rerun starts the interrupted cell again'
+fresh
+check "run_experiment puts the signal handlers back when it ends" py '
+import signal
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+er.run_experiment(es.load_spec(FIX), FIX, FakeEngine(), out, reuse="no")
+assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN'
+fresh
 check "a run reads no results folder of Mimir and the module never names it" bash -c "! grep -qi mimir '$SCRIPTS/experiment_run.py'"
 check "load_cells gives CellResults for the scorer" py '
 spec = es.load_spec(FIX); er.run_experiment(spec, FIX, FakeEngine(), out, reuse="no")
