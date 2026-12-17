@@ -86,7 +86,7 @@ check "the cell's config: the arm's local model for the implementer, the stop at
 import yaml
 e = engine(); e.run_cell(spec, arm, cell, T / "cells")
 c = yaml.safe_load((T / "cells" / f"{arm.name}-{cell.repeat}" / "factory.yaml").read_text())
-assert c["roles"]["implementer"] == {"agent": "opencode", "model": "local/" + arm.entry, "reasoning": "low"}, c["roles"]
+assert c["roles"]["implementer"] == {"agent": "opencode", "model": "local/" + arm.entry}, c["roles"]  # a local model takes its effort from the model list
 assert c["roles"]["reviewer"]["model"] == "local/ref-reviewer" and c["roles"]["planner"]["agent"] == "scripted", c["roles"]
 assert c["gates"] == {"design": "auto", "escalation": "stop"} and c["models"] == {"file": str(T / "models.yaml")}, c
 assert c["sandbox"] == {"engine": "unix:///x.sock"}'
@@ -106,6 +106,12 @@ check "a run over the time cap is stopped and is the time cap" py '
 import time; t = time.time()
 o = engine(time_cap_s=1).run_cell(spec, arm, cell, T / "cells")
 assert o.failure == "time cap" and time.time() - t < 25, (o.failure, time.time() - t)'
+cellroot
+export FAKE_EVENT='{"event":"task_done","ygg.task.id":"leaf-t001"}'
+check "a cell stops its run when its task is done (the real implementer does not pause at the next task)" py '
+import time; t = time.time()
+o = engine(time_cap_s=60).run_cell(spec, arm, cell, T / "cells")
+assert o.failure is None and time.time() - t < 25, (o.failure, time.time() - t)'
 unset FAKE_SLEEP; cellroot
 export FAKE_RC=3 FAKE_EVENT='{"event":"escalation","ygg.node.id":"leaf-t001-implement","ygg.note":"check-unavailable: the database is down"}'
 check "a stop at an escalation of check-unavailable is that failure" py '
@@ -124,6 +130,15 @@ cellroot
 export FAKE_OUT="the model server: connection refused"
 check "a failed run that cannot reach the server is that failure" py '
 o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.failure == "server unreachable", o.failure'
+cellroot
+export FAKE_RC=2 FAKE_OUT="ygg: factory.yaml: role implementer: refused"
+check "a resume that ygg refuses (exit 2) stops the experiment with its message, not an invalid cell" py '
+try:
+    engine().run_cell(spec, arm, cell, T / "cells")
+except ee.ResumeRefused as e:
+    assert "role implementer: refused" in str(e), str(e)
+else:
+    raise AssertionError("no ResumeRefused")'
 cellroot
 export FAKE_RC=4 FAKE_OUT="paused at status-T002"
 check "exit 4 with the task done is no failure (the freeze pauses at the next task too)" py '
