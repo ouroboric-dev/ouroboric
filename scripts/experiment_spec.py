@@ -32,6 +32,7 @@ class SpecError(Exception):
 class Arm:
     name: str
     layers: dict
+    entry: str = ""  # the entry of the operator's model list that serves this arm; not a layer, so it is not hashed
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ def load_spec(path) -> Spec:
         _need(isinstance(layers, dict), f"arm {name} is not a mapping")
         for layer in LAYERS:
             _need(isinstance(layers.get(layer), dict), f"arm {name} has no layer {layer}")
-        arms.append(Arm(str(name), {layer: layers[layer] for layer in LAYERS}))
+        arms.append(Arm(str(name), {layer: layers[layer] for layer in LAYERS}, str(layers.get("entry", ""))))
     names = [a.name for a in arms]
     _need(doc["baseline"] in names, f"baseline {doc['baseline']!r} is not one of the arms")
     for i, a in enumerate(arms):
