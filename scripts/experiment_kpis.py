@@ -1,0 +1,68 @@
+"""The KPIs and the class of one cell (loop experiments design §5.3, §5.4), read from `ygg metrics --json`.
+
+    cell_kpis(metrics, task_id, compactions, upstream_ms=0)   the rows of §5.4 for the cell's task
+    classify(metrics, task_id, run_failure)                   ("pass" | "fail" | "invalid", reason)
+
+The record holds usage per task but the clock only per run, so the active time is the run's less `upstream_ms`, the
+time the runner measured for the thawed upstream nodes. A KPI the record does not hold is None, never 0: a missing
+value must not look like a good one. The cell's `compactions` come from the runner (§5.4) and are None when opencode
+does not mark them. Standard library only.
+"""
+from __future__ import annotations
+
+# What the runner reports when it, and not the model, broke the cell (§5.3). The time cap is the model's.
+INFRASTRUCTURE = ("out of memory", "server unreachable", "check-unavailable")
+TIME_CAP = "time cap"
+
+
+class NoTask(Exception):
+    """The record has no task with that id."""
+
+
+def _task(metrics: dict, task_id: str) -> dict:
+    for t in metrics.get("tasks") or []:
+        if t.get("id") == task_id:
+            return t
+    raise NoTask(task_id)
+
+
+def cell_kpis(metrics: dict, task_id: str, compactions, upstream_ms: int = 0) -> dict:
+    task = _task(metrics, task_id)
+    usage = task.get("usage") or {}
+    attempts = task.get("attempts")
+    findings = task.get("findings")
+    raised = sum(f.get("raised", 0) for f in findings) if findings is not None else None
+    closed = sum(f.get("closed", 0) for f in findings) if findings is not None else None
+    harness = metrics.get("harness") or {}
+    active = (metrics.get("time") or {}).get("active_ms")
+    return {
+        "active_time_min": None if active is None else (active - upstream_ms) / 60000,
+        "turns": usage.get("turns"),
+        "tokens_in": usage.get("in_tokens"),
+        "tokens_out": usage.get("out_tokens"),
+        "cost_usd": usage.get("cost_usd"),
+        "attempts": attempts,
+        "first_pass": None if attempts is None else (1.0 if attempts == 1 else 0.0),
+        "findings_per_attempt": None if (raised is None or not attempts) else raised / attempts,
+        "harness_repairs": sum((harness.get("repaired") or {}).values()) + len(harness.get("blocked") or []),
+        "compactions": compactions,
+        # Shown, not scored (§5.3). Raised less closed can run below zero when a finding is reopened.
+        "findings_open_at_landing": None if raised is None else max(0, raised - closed),
+    }
+
+
+def classify(metrics: dict, task_id: str, run_failure) -> tuple:
+    if run_failure in INFRASTRUCTURE:
+        return "invalid", run_failure
+    if run_failure == TIME_CAP:
+        return "fail", TIME_CAP
+    try:
+        task = _task(metrics, task_id)
+    except NoTask:
+        return "invalid", "task not in the record"
+    status = task.get("status")
+    if status == "done":
+        return "pass", ""
+    if status == "blocked":
+        return "fail", "task blocked"
+    return "invalid", f"task {status or 'unknown'}, not finished"

@@ -1,0 +1,67 @@
+{
+ "blocked_tasks": [],
+ "harness": {
+  "blocked": [],
+  "notes": [],
+  "questions_left_to_spec": 0,
+  "refused": {
+   "implementer opencode local/q": 2
+  },
+  "repaired": {
+   "implementer opencode local/q": 1
+  },
+  "turn_limited": {}
+ },
+ "loops": {
+  "avg_attempts": 2.0,
+  "finished": 1,
+  "first_pass": {
+   "d": 1,
+   "n": 0
+  },
+  "gave_up": 0,
+  "passed": 1
+ },
+ "mode": "key-points",
+ "retries": 0,
+ "run": "20260101-000000-aaaaaa",
+ "status": "stopped",
+ "tasks": [
+  {
+   "id": "leaf-T001",
+   "leaf": "repos/api",
+   "size": "M",
+   "status": "done",
+   "title": "A task",
+   "usage": {
+    "billed_usd": 0.0,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.0,
+    "estimated_usd": 0.0,
+    "in_tokens": 4000,
+    "out_tokens": 900,
+    "sessions": 7,
+    "turns": 48,
+    "unpriced_sessions": 0
+   }
+  }
+ ],
+ "time": {
+  "active_ms": 840000,
+  "approval_wait_ms": 0,
+  "elapsed_ms": 900000,
+  "stopped_ms": 0
+ },
+ "usage": {
+  "billed_usd": 0.0,
+  "cache_read_tokens": 0,
+  "cost_usd": 0.0,
+  "estimated_usd": 0.0,
+  "in_tokens": 5000,
+  "out_tokens": 1000,
+  "sessions": 9,
+  "turns": 60,
+  "unpriced_sessions": 0
+ },
+ "warnings": []
+}
