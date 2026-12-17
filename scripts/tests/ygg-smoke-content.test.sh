@@ -3,7 +3,7 @@
 # A stub `ygg` stands in for the factory and its engine: it logs its arguments and writes the ledger of a run in the
 # project it is given, with the faults a case asks for. No model, no engine, no network, no money.
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: equal grouped verdicts one bound contract gitlib scenarios variant refusals.
+# Sections: equal grouped verdicts one bound contract gitlib scenarios variant gokit refusals.
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -107,6 +107,7 @@ EOF
 # scenarios_not_run. Faults of the browser failure: FAKE_BROWSER_MARK, the failing scenario's mark in the log
 # (default ✘); FAKE_T002_FIRST, the result of the web task's first rung (default "scenarios: exit status 1");
 # FAKE_BROWSER_AT=move, the failure, its log and the told next attempt are the web task's move's, not its loop's.
+# FAKE_ACCEPT: the API task's move ran the acceptance check of helheim-go, with this result ("accept: exit 0" passes).
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -140,6 +141,9 @@ mkdir -p "$R"
   fi
   { [ "$graph" = software ] || [ -z "${FAKE_LIBS_EXTRA:-}" ]; } || ev node_started extra
   ev check_result lint
+  if [ -n "${FAKE_ACCEPT:-}" ]; then
+    jq -cn --arg r "$FAKE_ACCEPT" '{event: "check_result", "ygg.node.id": "version-t001-move", "ygg.attempt": 1, "ygg.result": $r, "ygg.realm.name": "helheim-go"}'
+  fi
   if [ -n "${FAKE_BOUND:-}" ]; then
     mkdir -p "$proj/docs/contract" "$proj/repos/api" "$proj/repos/web/contracts" "$R/logs"
     printf 'openapi: 3.1.0\n' | tee "$proj/docs/contract/openapi.yaml" "$proj/repos/api/openapi.yaml" >"$proj/repos/web/contracts/api.openapi.yaml"
@@ -527,6 +531,55 @@ new_case; smoke --library "$LIB" --variant no-api-prefix
 check "--variant without --graph: exit 2" [ "$rc" -eq 2 ]
 check "--variant without --graph: says so" has "--variant needs --graph"
 check "--variant without --graph makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+
+fi
+if shard gokit; then
+# --- the Go-only kit (--kit smoke-content-go, B-478): the brief, the script and the config of the kit's folder; the run
+# must show the acceptance check of helheim-go passing at a move ---
+G="$U/odin/testdata/smoke-content-go"
+mkdir -p "$G"
+printf '# Brief: an API alone\n' >"$G/brief.md"
+printf 'sessions: {}\n' >"$G/script.yaml"
+sed 's#smoke-content/script.yaml#smoke-content-go/script.yaml#g' "$K/factory.example.yaml" >"$G/factory.example.yaml"
+gokit() { smoke --graph voluspa/software --library "$LIB" --kit smoke-content-go; }
+new_case; FAKE_ACCEPT="accept: exit 0" gokit
+WG="$(find "$C/it" -mindepth 1 -maxdepth 1 -name 'smoke-content-*')"
+check "the Go-only kit: exit 0" [ "$rc" -eq 0 ]
+check "the Go-only kit: the config's roles answer from the kit's script" bash -c '[ "$(grep -c -F "script: $1/script.yaml" "$2")" -eq 2 ] && ! grep -q -F "smoke-content/script.yaml" "$2"' _ "$G" "$WG/factory.yaml"
+check "the Go-only kit: the run is given the kit's brief" bash -c 'grep -q -F -- "--brief $1/brief.md" "$2"' _ "$G" "$C/args"
+check "the Go-only kit: the acceptance check passed in helheim-go" passes "the acceptance check accept of helheim-go passed at version-t001-move in the voluspa/software run"
+check "the Go-only kit: no web leaf is asked of it" hasnt "repos/web"
+new_case; gokit
+check "the Go-only kit, no acceptance in the ledger: exit 1" [ "$rc" -eq 1 ]
+check "the Go-only kit, no acceptance in the ledger: FAIL says which check and realm" fails "no move of the voluspa/software run ran the acceptance check accept of helheim-go"
+new_case; FAKE_ACCEPT="accept: exit status 1" gokit
+check "the Go-only kit, the acceptance failed: exit 1" [ "$rc" -eq 1 ]
+check "the Go-only kit, the acceptance failed: FAIL says the result" fails "the acceptance check accept of helheim-go did not pass at version-t001-move: accept: exit status 1"
+# The default kit asks for no acceptance of a realm: the run's ledger has none, and it passes.
+new_case; smoke --graph voluspa/software --library "$LIB"
+check "the default kit asks for no acceptance line: exit 0" [ "$rc" -eq 0 ]
+check "the default kit asks for no acceptance line: no verdict on it" hasnt "the acceptance check accept of"
+new_case; smoke --kit smoke-content-go
+check "--kit without --graph: exit 2" [ "$rc" -eq 2 ]
+check "--kit without --graph: says so" has "needs --graph"
+for bad in 'No' 'a/b' '../x' '-x' 'smoke-content-other'; do
+  new_case; smoke --graph voluspa/software --library "$LIB" --kit "$bad"
+  check "a kit named $bad is refused: exit 2" [ "$rc" -eq 2 ]
+  check "a kit named $bad makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+done
+new_case; smoke --graph voluspa/software --library "$LIB" --kit
+check "--kit with no name: exit 2" [ "$rc" -eq 2 ]
+# The kit's script has one attempt for the API task: a graph that binds a contract needs the second, which puts the
+# contract back, so the Go-only kit refuses it before any run.
+new_case; smoke --graph voluspa/software-contract --library "$LIB" --kit smoke-content-go
+check "the Go-only kit with a graph that binds a contract: exit 2" [ "$rc" -eq 2 ]
+check "the Go-only kit with a graph that binds a contract: says so" has "binds a contract"
+check "the Go-only kit with a graph that binds a contract makes nothing" bash -c '[ -z "$(find "$1" -mindepth 1 -maxdepth 1 -name "smoke-content-*")" ] && [ ! -s "$2" ]' _ "$C/it" "$C/args"
+mv "$G" "$G.away"
+new_case; smoke --graph voluspa/software --library "$LIB" --kit smoke-content-go
+check "a kit whose folder is missing: exit 2" [ "$rc" -eq 2 ]
+check "a kit whose folder is missing: names the file" has "$G/factory.example.yaml is missing"
+mv "$G.away" "$G"
 
 fi
 if shard refusals; then
