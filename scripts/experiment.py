@@ -105,6 +105,14 @@ def cmd_run(a) -> int:
     return 0
 
 
+def report_text(spec, cells, results, out: Path) -> str:
+    """The text of OUT/report.md: derived from the cells alone, so a record can be checked against it."""
+    notes = [f"{sum(c.cls == 'invalid' for c in cells)} invalid cell(s)"]
+    first = next(iter(sorted((out / "cells").glob("*.json"))), None)
+    build = json.loads(first.read_text()).get("ygg_build", "") if first else ""
+    return er.render_report(spec, results, cells, notes, setup={"ygg_build": build})
+
+
 def cmd_score(a, write: bool = False) -> int:
     spec = load(a.spec)
     weights = load_weights(a.weights, spec)
@@ -118,10 +126,7 @@ def cmd_score(a, write: bool = False) -> int:
         print(f"{name}: pass rate {r.pass_rate if r.pass_rate is None else round(r.pass_rate, 2)}, "
               f"{r.closeness}, score {score}")
     if write:
-        notes = [f"{sum(c.cls == 'invalid' for c in cells)} invalid cell(s)"]
-        first = next(iter(sorted((out / "cells").glob("*.json"))), None)
-        build = json.loads(first.read_text()).get("ygg_build", "") if first else ""
-        (out / "report.md").write_text(er.render_report(spec, results, cells, notes, setup={"ygg_build": build}))
+        (out / "report.md").write_text(report_text(spec, cells, results, out))
         print(f"wrote {out / 'report.md'}")
     return 0
 
