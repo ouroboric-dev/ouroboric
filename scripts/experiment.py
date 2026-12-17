@@ -3,6 +3,8 @@
 #   experiment.py plan   --spec FILE
 #   experiment.py smoke  --spec FILE --models FILE [--arm NAME] [--allow-not-fit]
 #   experiment.py run    --spec FILE --out DIR --weights FILE --models FILE [--reuse ask|yes|no] [--reuse-from DIR]
+#     run's real engine: --frozen DIR (project/ and factory.yaml of the free phase's pause) --ygg-config FILE (the cells'
+#     base factory.yaml) [--ygg CMD (default $YGG_CMD or ygg)] [--time-cap SECONDS (1800)] [--lab DIR] [--state DIR] [--task ID]
 #   experiment.py score  --spec FILE --out DIR --weights FILE
 #   experiment.py report --spec FILE --out DIR --weights FILE
 #   experiment.py diagnose --spec FILE --out DIR --weights FILE [--judge-model NAME]   writes OUT/diagnostics.json
@@ -88,11 +90,12 @@ def cmd_smoke(a) -> int:
 def cmd_run(a) -> int:
     spec = load(a.spec)
     load_weights(a.weights, spec)
-    try:
-        import experiment_engine  # noqa: PLC0415
-    except ImportError:
-        die("the real engine (experiment_engine.py) is not here yet: it arrives with the freeze (LX-T07)")
-    engine = experiment_engine.ExperimentEngine(models=a.models)
+    import experiment_engine  # noqa: PLC0415
+    if not a.frozen or not a.ygg_config:
+        die("the real engine needs --frozen DIR (the frozen project; see experiment-freeze-proof.sh) and --ygg-config FILE")
+    engine = experiment_engine.ExperimentEngine(
+        models=a.models, frozen=a.frozen, ygg_config=a.ygg_config, ygg=a.ygg or os.environ.get("YGG_CMD", "ygg"),
+        time_cap_s=a.time_cap, lab=a.lab, state=a.state, task=a.task)
 
     def ask(exp: str, n: int) -> bool:
         if not sys.stdin.isatty():
@@ -166,7 +169,9 @@ def main() -> int:
         allow_not_fit=dict(action="store_true"))
     add("run", spec=dict(required=True), out=dict(required=True), weights=dict(required=True),
         models=dict(required=True), reuse=dict(default="ask", choices=["ask", "yes", "no"]),
-        reuse_from=dict(default=None))
+        reuse_from=dict(default=None), frozen=dict(default=None), ygg_config=dict(default=None),
+        ygg=dict(default=None), time_cap=dict(default=1800, type=int), lab=dict(default=None), state=dict(default=None),
+        task=dict(default=None))
     add("score", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
     add("report", spec=dict(required=True), out=dict(required=True), weights=dict(required=True))
     add("diagnose", spec=dict(required=True), out=dict(required=True), weights=dict(required=True),
