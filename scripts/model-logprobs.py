@@ -12,8 +12,9 @@ reported model and build fields (the response's `model` and `system_fingerprint`
 The URL is --url, else the one `ygg-models.sh --models FILE status` prints. The tool never loads a model unless
 --load is given (then it runs `ygg-models.sh load NAME` first); without --load, a server whose loaded model is not
 NAME is an error. FILE (the models list) is only passed to ygg-models.sh, never read or printed here. YGG_MODELS_SH
-replaces the ygg-models.sh beside this script (the test does). Thinking is switched off in the chat template
-(enable_thinking false) so the 32 tokens are the answer's start; --think leaves the template alone.
+replaces the ygg-models.sh beside this script (the test does). Every request names the model (the router needs it). The chat template is left alone, so the 32 tokens
+may be the start of the thinking; --no-think sends enable_thinking false (it fails on a server whose preset sets a
+reasoning effort).
 
 compare reads two captures of the same prompts (it refuses different prompts hashes) and prints, for a reader who
 does not know KLD:
@@ -109,9 +110,9 @@ def cmd_capture(a):
     server = {"build_info": props.get("build_info"), "model_path": props.get("model_path")}
     results = []
     for p in prompts:
-        body = {"messages": [{"role": "user", "content": p["text"]}], "temperature": 0, "seed": SEED,
+        body = {"model": a.model, "messages": [{"role": "user", "content": p["text"]}], "temperature": 0, "seed": SEED,
                 "max_tokens": a.max_tokens, "logprobs": True, "top_logprobs": TOP, "stream": False}
-        if not a.think:
+        if a.no_think:
             body["chat_template_kwargs"] = {"enable_thinking": False}
         try:
             resp = post(url + "/v1/chat/completions", body)
@@ -126,7 +127,7 @@ def cmd_capture(a):
         results.append({"id": p["id"], "tokens": toks, "first_top": toks[0]["top"],
                         "text": "".join(t["token"] for t in toks)})
     doc = {"tool": "model-logprobs/1", "model_entry": a.model, "prompts_sha256": digest, "seed": SEED,
-           "max_tokens": a.max_tokens, "thinking": bool(a.think), "server": server, "results": results}
+           "max_tokens": a.max_tokens, "thinking": not a.no_think, "server": server, "results": results}
     with open(a.out, "w") as f:
         json.dump(doc, f, indent=1)
     print(f"captured {len(results)} prompts of {a.model} to {a.out}")
@@ -222,7 +223,8 @@ def main(argv):
     c.add_argument("--url")
     c.add_argument("--max-tokens", type=int, default=32)
     c.add_argument("--load", action="store_true")
-    c.add_argument("--think", action="store_true")
+    c.add_argument("--no-think", action="store_true", help="send enable_thinking=false (fails on a server whose preset sets a reasoning effort)")
+    c.add_argument("--think", action="store_true", help=argparse.SUPPRESS)
     k = sub.add_parser("compare")
     k.add_argument("--a", required=True)
     k.add_argument("--b", required=True)
