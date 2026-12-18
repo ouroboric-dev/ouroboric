@@ -51,6 +51,7 @@ change to the factory carries the tag `factory-change`; once it is resolved, its
 | 2026-10-19 | [one graph for every run](2026-10-19-one-graph-for-every-run.md) | graph, realms, architecture, voluspa | resolved | yes |
 | 2026-10-20 | [choosing the reviewer model](2026-10-20-choosing-the-reviewer-model.md) | models, review, routing, measurement, cost, sandbox | open | yes |
 | 2026-12-14 | [the local Qwen4 loop](2026-12-14-local-qwen4-loop.md) | harness, models, review, measurement, local | resolved | yes |
+| 2026-12-18 | [Qwen4 quant and context window](2026-12-18-qwen4-quant-and-context-window.md) | models, local, measurement, context, quantization | resolved | yes |
 
 ## When to write an entry
 
