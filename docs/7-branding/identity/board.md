@@ -7,7 +7,7 @@ style: reference
 ---
 
 <!-- Generated from the brand inputs: do not edit; make the board again instead. -->
-<!-- inputs: sha256:4f33747b3909a92240124255412179d7322ef2652add0bc454bb9f509778f426 -->
+<!-- inputs: sha256:f2adec04bdf866554162be4dc9b00d2cec90ec12213eec49985e744d9ba26e44 -->
 
 # Brand board
 
