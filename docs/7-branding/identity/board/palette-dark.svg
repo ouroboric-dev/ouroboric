@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 320" width="940" height="320">
+<rect x="0" y="0" width="940" height="320" fill="#0B0D12"/>
+<text x="20" y="34" font-family="sans-serif" font-size="20" fill="#EDEFF3">Dark palette</text>
+<g transform="translate(20,50)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#0B0D12" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">bg</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#0B0D12</text>
+</g>
+<g transform="translate(250,50)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#14171F" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">surface</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#14171F</text>
+</g>
+<g transform="translate(480,50)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#2A303C" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">border</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#2A303C</text>
+</g>
+<g transform="translate(710,50)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#EDEFF3" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">text</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#EDEFF3</text>
+</g>
+<g transform="translate(20,180)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#9AA3B2" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">muted</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#9AA3B2</text>
+</g>
+<g transform="translate(250,180)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#FF4F00" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">accent</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#FF4F00</text>
+</g>
+<g transform="translate(480,180)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#F24B00" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">accent-text</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#F24B00</text>
+</g>
+<g transform="translate(710,180)">
+<rect x="0" y="0" width="210" height="70" rx="6" fill="#0B0D12" stroke="#EDEFF3" stroke-opacity="0.25"/>
+<text x="0" y="92" font-family="sans-serif" font-size="15" fill="#EDEFF3">on-accent</text>
+<text x="0" y="112" font-family="monospace" font-size="14" fill="#EDEFF3">#0B0D12</text>
+</g>
+</svg>

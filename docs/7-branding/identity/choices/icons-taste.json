@@ -1,0 +1,23 @@
+{
+  "step": "icons-taste",
+  "choice": {
+    "like-line": "lucide",
+    "like-rounded": "phosphor",
+    "like-solid": "carbon"
+  },
+  "reason": "",
+  "date": "2026-12-17",
+  "result": {
+    "likes": [
+      "lucide",
+      "phosphor",
+      "carbon"
+    ],
+    "groups": [
+      "line",
+      "rounded",
+      "solid"
+    ]
+  },
+  "theme": "dark"
+}

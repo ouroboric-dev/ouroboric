@@ -1,0 +1,44 @@
+{
+  "step": "type-taste",
+  "choice": {
+    "like-geometric-sans": "neither",
+    "like-humanist-sans": "neither",
+    "like-rounded-sans": "neither",
+    "like-neutral-sans": "inter",
+    "like-quirky-sans": "spacegrotesk",
+    "like-elegant-sans": "josefinsans",
+    "like-old-style-serif": "lora",
+    "like-text-serif": "literata",
+    "like-high-contrast-serif": "neither",
+    "like-soft-serif": "neither",
+    "like-slab-serif": "rokkitt",
+    "like-formal-script": "neither",
+    "like-casual-script": "neither",
+    "like-handwriting": "neither",
+    "like-condensed-display": "neither",
+    "like-mono": "jetbrainsmono"
+  },
+  "reason": "",
+  "date": "2026-12-16",
+  "result": {
+    "likes": [
+      "inter",
+      "spacegrotesk",
+      "josefinsans",
+      "lora",
+      "literata",
+      "rokkitt",
+      "jetbrainsmono"
+    ],
+    "directions": [
+      "neutral-sans",
+      "quirky-sans",
+      "elegant-sans",
+      "old-style-serif",
+      "text-serif",
+      "slab-serif",
+      "mono"
+    ]
+  },
+  "theme": "dark"
+}

@@ -1,0 +1,344 @@
+{
+  "round": 1,
+  "presets": [
+    {
+      "id": "ouroboric",
+      "name": "Ouroboric brand",
+      "light": {
+        "bg": "#FFFFFF",
+        "surface": "#F4F5F7",
+        "border": "#D8DCE3",
+        "text": "#0B0D12",
+        "muted": "#4F5868",
+        "accent": "#FF4F00",
+        "accent-text": "#B83A00",
+        "on-accent": "#0B0D12",
+        "ok": "#1A7F37",
+        "warn": "#9A6700",
+        "crit": "#CF222E"
+      },
+      "dark": {
+        "bg": "#0B0D12",
+        "surface": "#14171F",
+        "border": "#2A303C",
+        "text": "#EDEFF3",
+        "muted": "#9AA3B2",
+        "accent": "#FF4F00",
+        "accent-text": "#FF4F00",
+        "on-accent": "#0B0D12",
+        "ok": "#3FB950",
+        "warn": "#D29922",
+        "crit": "#F85149"
+      },
+      "contrast": [
+        {
+          "mode": "light",
+          "fg": "text",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 19.4348,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "text",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 17.8159,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "muted",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 7.1715,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "muted",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 6.5741,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "accent-text",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 5.764,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "accent-text",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 5.2839,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "on-accent",
+          "bg": "accent",
+          "kind": "text",
+          "ratio": 5.8956,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "ok",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 5.0788,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "ok",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 4.6557,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "warn",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 4.8678,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "warn",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 4.4623,
+          "minimum": 4.5,
+          "result": "fails"
+        },
+        {
+          "mode": "light",
+          "fg": "crit",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 5.3553,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "crit",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 4.9092,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "accent",
+          "bg": "bg",
+          "kind": "shape",
+          "ratio": 3.2965,
+          "minimum": 3.0,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "accent",
+          "bg": "surface",
+          "kind": "shape",
+          "ratio": 3.0219,
+          "minimum": 3.0,
+          "result": "passes"
+        },
+        {
+          "mode": "light",
+          "fg": "border",
+          "bg": "bg",
+          "kind": "decorative",
+          "ratio": 1.3756,
+          "minimum": null,
+          "result": "reported"
+        },
+        {
+          "mode": "light",
+          "fg": "border",
+          "bg": "surface",
+          "kind": "decorative",
+          "ratio": 1.261,
+          "minimum": null,
+          "result": "reported"
+        },
+        {
+          "mode": "dark",
+          "fg": "text",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 16.8821,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "text",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 15.5634,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "muted",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 7.6404,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "muted",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 7.0436,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "accent-text",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 5.8956,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "accent-text",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 5.4351,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "on-accent",
+          "bg": "accent",
+          "kind": "text",
+          "ratio": 5.8956,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "ok",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 7.6506,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "ok",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 7.053,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "warn",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 7.6998,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "warn",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 7.0984,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "crit",
+          "bg": "bg",
+          "kind": "text",
+          "ratio": 5.7976,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "crit",
+          "bg": "surface",
+          "kind": "text",
+          "ratio": 5.3447,
+          "minimum": 4.5,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "accent",
+          "bg": "bg",
+          "kind": "shape",
+          "ratio": 5.8956,
+          "minimum": 3.0,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "accent",
+          "bg": "surface",
+          "kind": "shape",
+          "ratio": 5.4351,
+          "minimum": 3.0,
+          "result": "passes"
+        },
+        {
+          "mode": "dark",
+          "fg": "border",
+          "bg": "bg",
+          "kind": "decorative",
+          "ratio": 1.4682,
+          "minimum": null,
+          "result": "reported"
+        },
+        {
+          "mode": "dark",
+          "fg": "border",
+          "bg": "surface",
+          "kind": "decorative",
+          "ratio": 1.3535,
+          "minimum": null,
+          "result": "reported"
+        }
+      ],
+      "result": "fails"
+    }
+  ]
+}

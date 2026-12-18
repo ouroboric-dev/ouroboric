@@ -1,0 +1,19 @@
+{
+  "step": "icons",
+  "choice": {
+    "icon-set": "lucide",
+    "icon-style": "outline"
+  },
+  "reason": "",
+  "date": "2026-12-17",
+  "result": {
+    "set": "lucide",
+    "name": "Lucide",
+    "style": "outline",
+    "path": "open",
+    "version": "1.89.0",
+    "licence": "ISC",
+    "source": "https://github.com/lucide-icons/lucide/releases/tag/1.89.0"
+  },
+  "theme": "dark"
+}
