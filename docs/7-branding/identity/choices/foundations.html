@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your foundations</title>
+<script>(function () { try { var t = localStorage.getItem("brand-theme"); if (t === "light" || t === "dark") { document.documentElement.setAttribute("data-theme", t); } } catch (e) {} })();</script>
+<style>
+:root { --bg: #fff; --surface: #f4f4f4; --text: #1a1a1a; --muted: #555; --line: #d8d8d8; --accent: #0b5fcc; --on-accent: #fff; --warn-bg: #fdf0d8; --warn: #6b3d08; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121212; --surface: #1e1e1e; --text: #ededed; --muted: #b0b0b0; --line: #333; --accent: #6ea8fe; --on-accent: #121212; --warn-bg: #3a2a16; --warn: #f3d3a8; } }
+:root[data-theme="dark"] { --bg: #121212; --surface: #1e1e1e; --text: #ededed; --muted: #b0b0b0; --line: #333; --accent: #6ea8fe; --on-accent: #121212; --warn-bg: #3a2a16; --warn: #f3d3a8; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 0 0 4px; } h3 { font-size: .95rem; margin: 16px 0 4px; }
+p.lead { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+[hidden] { display: none !important; }
+fieldset { border: 0; padding: 0; margin: 0; }
+.save { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 32px; display: grid; gap: 8px; max-width: 70ch; }
+.save textarea { width: 100%; box-sizing: border-box; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.save button { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); }
+.save button.plain { background: transparent; color: var(--accent); }
+.save button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#status { color: var(--muted); }
+.theme-switch { display: flex; gap: 6px; margin: 0 0 16px; }
+.theme-switch button { font: inherit; font-size: .85rem; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface); color: var(--text); cursor: pointer; }
+.theme-switch button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.theme-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+:root { --p-bg: #FFFFFF; --p-surface: #F4F5F7; --p-border: #D8DCE3; --p-text: #0B0D12; --p-muted: #4F5868; --p-accent: #FF4F00; --p-on-accent: #0B0D12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --p-bg: #0B0D12; --p-surface: #14171F; --p-border: #2A303C; --p-text: #EDEFF3; --p-muted: #9AA3B2; --p-accent: #FF4F00; --p-on-accent: #0B0D12; } }
+:root[data-theme="dark"] { --p-bg: #0B0D12; --p-surface: #14171F; --p-border: #2A303C; --p-text: #EDEFF3; --p-muted: #9AA3B2; --p-accent: #FF4F00; --p-on-accent: #0B0D12; }
+.stage { display: grid; gap: 16px; }
+.sample { background: var(--p-bg); color: var(--p-text); border: 1px solid var(--line); border-radius: 12px; padding: var(--s4); display: grid; gap: var(--s3); }
+.sample .display { font-size: var(--fs-display); line-height: var(--lh-display); margin: 0; font-weight: 600; }
+.sample .h1 { font-size: var(--fs-h1); line-height: var(--lh-heading); margin: 0; font-weight: 600; }
+.sample .h2 { font-size: var(--fs-h2); line-height: var(--lh-heading); margin: 0; font-weight: 600; }
+.sample .h3 { font-size: var(--fs-h3); line-height: var(--lh-heading); margin: 0; font-weight: 600; }
+.sample .body { font-size: var(--fs-body); line-height: var(--lh-body); margin: 0; max-width: 62ch; }
+.sample .small { font-size: var(--fs-small); color: var(--p-muted); margin: 0; }
+.sample .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s4); align-items: start; }
+.sample .card { background: var(--p-surface); border: 1px solid var(--p-border); border-radius: var(--r-lg); padding: var(--s4); box-shadow: var(--sh-card); display: grid; gap: var(--s3); }
+.sample .btn { background: var(--p-accent); color: var(--p-on-accent); border: 0; border-radius: var(--r-button); min-height: var(--target-touch); padding: 0 var(--s4); font: 600 var(--fs-small) system-ui, sans-serif; width: max-content; }
+.sample .ptr { display: inline-flex; align-items: center; justify-content: center; min-width: var(--target); min-height: var(--target); border: 1px solid var(--p-border); border-radius: var(--r-sm); background: var(--p-surface); color: var(--p-text); font-size: var(--fs-small); vertical-align: middle; }
+.sample .btn.focused, .sample .field.focused { outline: var(--focus-w) solid var(--focus-c); outline-offset: var(--focus-o); }
+.sample .btn.focused { outline-color: var(--focus-c-on-accent, var(--focus-c)); }
+.sample .field { min-height: var(--target-touch); border: 1px solid var(--p-border); border-radius: var(--r-md); background: var(--p-bg); color: var(--p-muted); display: flex; align-items: center; padding: 0 var(--s3); font-size: var(--fs-small); }
+.sample .overlay { background: var(--p-surface); border-radius: var(--r-lg); padding: var(--s3) var(--s4); box-shadow: var(--sh-overlay); width: max-content; font-size: var(--fs-small); }
+.motion { display: grid; gap: 6px; }
+.track { height: 36px; position: relative; background: var(--p-surface); border-radius: 8px; overflow: hidden; }
+#motion-ball { position: absolute; top: 6px; left: 8px; width: 24px; height: 24px; border-radius: 50%; background: var(--p-accent); animation: glide var(--m-loop) var(--m-ease) infinite alternate; }
+@keyframes glide { from { transform: translateX(0); opacity: .6; } to { transform: translateX(calc(var(--m-dist) * 6 + 8px)); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #motion-ball { animation: none; } }
+#curve { width: 120px; height: 60px; border: 1px solid var(--p-border); border-radius: 6px; background: var(--p-bg); }
+.ruler { position: relative; height: 56px; background: var(--p-surface); border-radius: 8px; border: 1px solid var(--p-border); }
+.ruler .tick { position: absolute; top: 6px; bottom: 6px; border-left: 2px solid var(--p-accent); padding-left: 4px; font-size: .75rem; }
+.ruler .dev { position: absolute; bottom: 4px; font-size: .68rem; color: var(--p-muted); transform: translateX(-50%); }
+.cells { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 4px; }
+.cells span { background: var(--p-accent); opacity: .5; border-radius: 4px; height: 20px; }
+[data-card][hidden] { display: none; }
+.card.q { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
+.progress { color: var(--muted); font-size: .85rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs label { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--bg); cursor: pointer; }
+.note { color: var(--muted); font-size: .85rem; margin: 0; }
+.nav { display: flex; gap: 8px; }
+.nav button { font: inherit; border-radius: 8px; padding: 6px 12px; cursor: pointer; border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+#chosen { margin: 0 0 12px; padding-left: 1.2rem; display: grid; gap: 4px; }
+[data-card="summary"] { position: sticky; top: 12px; z-index: 1; }
+#warnings { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+#warnings li { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 4px 8px; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+<div class="theme-switch" role="group" aria-label="Page mode">
+<button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+<button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+<button type="button" data-theme-choice="system" aria-pressed="false">System</button>
+</div>
+<h1>Your foundations</h1>
+<p class="lead">Choose how the company feels beyond colour and type: the sizes, the space, the corners, the depth, the motion. One at a time; the sample changes with every option.</p>
+<div class="stage" id="stage" data-preview><div class="sample" id="sample"><p class="display">A big line</p><p class="h1">A large heading</p><p class="h2">A section title</p><p class="h3">A smaller title</p><p class="body" id="sample-body">Everything people read is set at the body size, with room between the lines, so a paragraph like this one stays easy to follow from the first word to the last.</p><p class="small">A caption, a little smaller.</p><div class="grid"><div class="card" id="sample-card"><p class="h3">A card</p><p class="body">With a button and a field.</p><button type="button" class="btn focused">Get in touch</button><span class="ptr" aria-hidden="true">›</span><div class="field focused">Your name</div></div><div class="motion"><p class="small">Motion, played on a loop</p><div class="track"><div id="motion-ball"></div></div><p class="small" id="motion-words"></p><svg id="curve" viewBox="0 0 120 60" aria-label="The easing curve"><path id="curve-path" d="M0,60 L120,0" fill="none" stroke="currentColor" stroke-width="2"></path></svg></div></div><div class="overlay">Something that floats above the page</div><p class="small">Screen widths and where the layout changes:</p><div class="ruler" id="ruler"></div><label class="small">Width <input type="range" id="width-slider" min="320" max="1600" value="820"></label><p class="small" id="width-words"></p><div class="cells" id="cells"></div></div><p class="progress" id="progress"></p><section class="card q" data-card="look" hidden><h2>Start from a look</h2><p>A look sets every foundation at once, as a starting point. You can change any of them afterwards.</p><fieldset data-option-group="look"><div class="tabs"><label><input type="radio" name="look" value="airy"> Light and airy</label><label><input type="radio" name="look" value="warm"> Warm and soft</label><label><input type="radio" name="look" value="playful"> Playful</label><label><input type="radio" name="look" value="tool"> Tool</label></div></fieldset><p class="note"><strong>Light and airy:</strong> Generous size and space, round and gentle.</p><p class="note"><strong>Warm and soft:</strong> Comfortable everywhere, soft corners and a faint lift.</p><p class="note"><strong>Playful:</strong> Pills, bigger headlines and a bounce.</p><p class="note"><strong>Tool:</strong> Dense and exact: small text, tight space, square corners, no depth.</p></section><section class="card q" data-card="f-base" hidden><h2>Body size</h2><p>The size of everything people read. The web&#x27;s usual body size is 16 px; 17 or 18 read more easily on a phone.</p><fieldset data-option-group="f-base"><div class="tabs"><label><input type="radio" name="f-base" value="16" checked> 16 px</label><label><input type="radio" name="f-base" value="17"> 17 px</label><label><input type="radio" name="f-base" value="18"> 18 px</label></div></fieldset><p class="note"><strong>16 px:</strong> Compact; the web&#x27;s default.</p><p class="note"><strong>17 px:</strong> A touch larger: easy on phones.</p><p class="note"><strong>18 px:</strong> Generous: relaxed, fewer words per line.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-ratio" hidden><h2>Type scale</h2><p>How much each heading level grows from the text. A small step keeps headings calm; a large one makes headlines.</p><fieldset data-option-group="f-ratio"><div class="tabs"><label><input type="radio" name="f-ratio" value="1.2" checked> Gentle (1.2)</label><label><input type="radio" name="f-ratio" value="1.25"> Clear (1.25)</label><label><input type="radio" name="f-ratio" value="1.333"> Bold (1.333)</label></div></fieldset><p class="note"><strong>Gentle (1.2):</strong> Headings close to the text: calm.</p><p class="note"><strong>Clear (1.25):</strong> Distinct levels: the usual choice.</p><p class="note"><strong>Bold (1.333):</strong> Big headlines: editorial.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-leading" hidden><h2>Line height</h2><p>The space between lines of text. The accessibility guidelines ask that text still works at 1.5.</p><fieldset data-option-group="f-leading"><div class="tabs"><label><input type="radio" name="f-leading" value="1.5"> 1.5</label><label><input type="radio" name="f-leading" value="1.6" checked> 1.6</label><label><input type="radio" name="f-leading" value="1.7"> 1.7</label></div></fieldset><p class="note"><strong>1.5:</strong> Tight but readable.</p><p class="note"><strong>1.6:</strong> Comfortable.</p><p class="note"><strong>1.7:</strong> Airy: light, unhurried.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-space" hidden><h2>Spacing</h2><p>The steps every gap and margin is built from.</p><fieldset data-option-group="f-space"><div class="tabs"><label><input type="radio" name="f-space" value="compact"> Compact</label><label><input type="radio" name="f-space" value="comfortable" checked> Comfortable</label><label><input type="radio" name="f-space" value="roomy"> Roomy</label></div></fieldset><p class="note"><strong>Compact:</strong> 4 px steps: more on screen.</p><p class="note"><strong>Comfortable:</strong> 8 px steps: room to breathe.</p><p class="note"><strong>Roomy:</strong> Wide gaps: images stand alone.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-radius" hidden><h2>Corners</h2><p>How round the corners of cards, fields, buttons and images are.</p><fieldset data-option-group="f-radius"><div class="tabs"><label><input type="radio" name="f-radius" value="crisp"> Crisp</label><label><input type="radio" name="f-radius" value="soft"> Soft</label><label><input type="radio" name="f-radius" value="round"> Round</label><label><input type="radio" name="f-radius" value="sharp" checked> Sharp</label></div></fieldset><p class="note"><strong>Crisp:</strong> Nearly square: precise.</p><p class="note"><strong>Soft:</strong> Gently rounded: friendly.</p><p class="note"><strong>Round:</strong> Round cards, pill buttons: playful.</p><p class="note"><strong>Sharp:</strong> Almost square: 0, 2 and 4 px. Plain and exact, as a tool&#x27;s screens are.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-elevation" hidden><h2>Depth</h2><p>Whether things sit on the page or float above it.</p><fieldset data-option-group="f-elevation"><div class="tabs"><label><input type="radio" name="f-elevation" value="flat"> Flat</label><label><input type="radio" name="f-elevation" value="soft"> Soft shadow</label><label><input type="radio" name="f-elevation" value="lifted"> Lifted</label><label><input type="radio" name="f-elevation" value="hairline" checked> Hairline</label></div></fieldset><p class="note"><strong>Flat:</strong> Borders only.</p><p class="note"><strong>Soft shadow:</strong> A faint lift.</p><p class="note"><strong>Lifted:</strong> Cards float: more depth.</p><p class="note"><strong>Hairline:</strong> Cards stay flat; only what floats gets a thin, close shadow.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-motion" hidden><h2>Motion</h2><p>How things move when they appear or change. Every option stops moving for people who ask their device for reduced motion.</p><fieldset data-option-group="f-motion"><div class="tabs"><label><input type="radio" name="f-motion" value="still"> Still</label><label><input type="radio" name="f-motion" value="gentle"> Gentle</label><label><input type="radio" name="f-motion" value="lively"> Lively</label><label><input type="radio" name="f-motion" value="precise" checked> Precise</label></div></fieldset><p class="note"><strong>Still:</strong> Fades only, 120 ms.</p><p class="note"><strong>Gentle:</strong> A short glide, 200 ms.</p><p class="note"><strong>Lively:</strong> A small bounce, 320 ms.</p><p class="note"><strong>Precise:</strong> A short, exact move: 150 ms, ease-out, no overshoot.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-focus" hidden><h2>Focus</h2><p>The ring that shows where the keyboard is. It must reach 3:1 against everything it can sit on: the page, the cards and a filled button.</p><fieldset data-option-group="f-focus"><div class="tabs"><label><input type="radio" name="f-focus" value="accent" checked> Accent ring</label><label><input type="radio" name="f-focus" value="text"> Text ring</label><label><input type="radio" name="f-focus" value="strong"> Strong ring</label></div></fieldset><p class="note"><strong>Accent ring:</strong> 2 px in the accent colour.</p><p class="note"><strong>Text ring:</strong> 2 px in the text colour: the strongest contrast.</p><p class="note"><strong>Strong ring:</strong> 3 px in the accent colour, easier to see.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-target" hidden><h2>Pointer size</h2><p>The smallest height of a button or link a pointer user aims at. The guidelines ask for at least 24 px.</p><fieldset data-option-group="f-target"><div class="tabs"><label><input type="radio" name="f-target" value="24" checked> 24 px</label><label><input type="radio" name="f-target" value="32"> 32 px</label><label><input type="radio" name="f-target" value="44"> 44 px</label></div></fieldset><p class="note"><strong>24 px:</strong> The floor: value buttons, and the densest desktop tools.</p><p class="note"><strong>32 px:</strong> A control in a dense desktop tool, as a graph editor has.</p><p class="note"><strong>44 px:</strong> Roomy for a pointer, too.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-target-touch" hidden><h2>Touch size</h2><p>The smallest height of a button or link to tap with a finger. 44 px is easier, and the touch minimum here is 44 px.</p><fieldset data-option-group="f-target-touch"><div class="tabs"><label><input type="radio" name="f-target-touch" value="44" checked> 44 px</label><label><input type="radio" name="f-target-touch" value="48"> 48 px</label><label><input type="radio" name="f-target-touch" value="36"> 36 px</label></div></fieldset><p class="note"><strong>44 px:</strong> Comfortable on phones.</p><p class="note"><strong>48 px:</strong> Large: easiest to tap.</p><p class="note"><strong>36 px:</strong> Compact controls; under the touch minimum, kept only with a reason.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="f-breakpoints" hidden><h2>Breakpoints</h2><p>Where the layout changes from phone to tablet to wide screen.</p><fieldset data-option-group="f-breakpoints"><div class="tabs"><label><input type="radio" name="f-breakpoints" value="standard" checked> Standard</label><label><input type="radio" name="f-breakpoints" value="fine"> Finer steps</label></div></fieldset><p class="note"><strong>Standard:</strong> 640, 960, 1280 px.</p><p class="note"><strong>Finer steps:</strong> 480, 768, 1120, 1440 px: more steps, more columns.</p><p class="note">The sample above changes with each option.</p></section><section class="card q" data-card="summary" hidden><h2>Your foundations</h2><p>These are the foundations as you have them now. Every foundation is named as you chose it; anything that breaks a rule is listed after them, and you may keep it, and it is written down with your reason.</p><ul id="chosen"></ul><ul id="warnings"></ul></section><div class="nav"><button type="button" id="back">Back</button><button type="button" id="next">Next</button></div></div>
+<section class="save" aria-label="Save your choice">
+<label for="reason">Why this choice? (optional)</label>
+<textarea id="reason" rows="2" maxlength="2000"></textarea>
+<div><button type="button" id="save">Save my choice</button> <button type="button" id="download" class="plain">Download my choice</button> <span id="status" role="status"></span></div>
+</section>
+</main>
+<script type="application/json" id="data">{"foundations": [{"id": "base", "name": "Body size", "why": "The size of everything people read. The web's usual body size is 16 px; 17 or 18 read more easily on a phone.", "cands": [{"id": "16", "name": "16 px", "note": "Compact; the web's default.", "v": 16}, {"id": "17", "name": "17 px", "note": "A touch larger: easy on phones.", "v": 17}, {"id": "18", "name": "18 px", "note": "Generous: relaxed, fewer words per line.", "v": 18}]}, {"id": "ratio", "name": "Type scale", "why": "How much each heading level grows from the text. A small step keeps headings calm; a large one makes headlines.", "cands": [{"id": "1.2", "name": "Gentle (1.2)", "note": "Headings close to the text: calm.", "v": 1.2}, {"id": "1.25", "name": "Clear (1.25)", "note": "Distinct levels: the usual choice.", "v": 1.25}, {"id": "1.333", "name": "Bold (1.333)", "note": "Big headlines: editorial.", "v": 1.333}]}, {"id": "leading", "name": "Line height", "why": "The space between lines of text. The accessibility guidelines ask that text still works at 1.5.", "cands": [{"id": "1.5", "name": "1.5", "note": "Tight but readable.", "v": 1.5}, {"id": "1.6", "name": "1.6", "note": "Comfortable.", "v": 1.6}, {"id": "1.7", "name": "1.7", "note": "Airy: light, unhurried.", "v": 1.7}]}, {"id": "space", "name": "Spacing", "why": "The steps every gap and margin is built from.", "cands": [{"id": "compact", "name": "Compact", "note": "4 px steps: more on screen.", "v": [4, 8, 12, 16, 24, 32, 48]}, {"id": "comfortable", "name": "Comfortable", "note": "8 px steps: room to breathe.", "v": [8, 12, 16, 24, 32, 48, 64]}, {"id": "roomy", "name": "Roomy", "note": "Wide gaps: images stand alone.", "v": [8, 16, 24, 32, 48, 72, 96]}]}, {"id": "radius", "name": "Corners", "why": "How round the corners of cards, fields, buttons and images are.", "cands": [{"id": "crisp", "name": "Crisp", "note": "Nearly square: precise.", "v": {"sm": 2, "md": 4, "lg": 6, "button": 4}}, {"id": "soft", "name": "Soft", "note": "Gently rounded: friendly.", "v": {"sm": 6, "md": 10, "lg": 16, "button": 10}}, {"id": "round", "name": "Round", "note": "Round cards, pill buttons: playful.", "v": {"sm": 10, "md": 16, "lg": 24, "button": 999}}, {"id": "sharp", "name": "Sharp", "note": "Almost square: 0, 2 and 4 px. Plain and exact, as a tool's screens are.", "v": {"sm": 0, "md": 2, "lg": 4, "button": 2}}]}, {"id": "elevation", "name": "Depth", "why": "Whether things sit on the page or float above it.", "cands": [{"id": "flat", "name": "Flat", "note": "Borders only.", "v": {"card": "none", "overlay": "0 0 0 1px rgba(0, 0, 0, .14)"}}, {"id": "soft", "name": "Soft shadow", "note": "A faint lift.", "v": {"card": "0 1px 2px rgba(0, 0, 0, .06), 0 4px 12px rgba(0, 0, 0, .06)", "overlay": "0 8px 30px rgba(0, 0, 0, .16)"}}, {"id": "lifted", "name": "Lifted", "note": "Cards float: more depth.", "v": {"card": "0 2px 4px rgba(0, 0, 0, .08), 0 10px 28px rgba(0, 0, 0, .12)", "overlay": "0 16px 48px rgba(0, 0, 0, .24)"}}, {"id": "hairline", "name": "Hairline", "note": "Cards stay flat; only what floats gets a thin, close shadow.", "v": {"card": "none", "overlay": "0 1px 2px rgba(0, 0, 0, .24), 0 4px 12px rgba(0, 0, 0, .2)"}}]}, {"id": "motion", "name": "Motion", "why": "How things move when they appear or change. Every option stops moving for people who ask their device for reduced motion.", "cands": [{"id": "still", "name": "Still", "note": "Fades only, 120 ms.", "v": {"duration": 120, "easing": "linear", "distance": 0}}, {"id": "gentle", "name": "Gentle", "note": "A short glide, 200 ms.", "v": {"duration": 200, "easing": "cubic-bezier(.2, .7, .2, 1)", "distance": 8}}, {"id": "lively", "name": "Lively", "note": "A small bounce, 320 ms.", "v": {"duration": 320, "easing": "cubic-bezier(.34, 1.56, .64, 1)", "distance": 16}}, {"id": "precise", "name": "Precise", "note": "A short, exact move: 150 ms, ease-out, no overshoot.", "v": {"duration": 150, "easing": "cubic-bezier(.2, 0, 0, 1)", "distance": 4}}]}, {"id": "focus", "name": "Focus", "why": "The ring that shows where the keyboard is. It must reach 3:1 against everything it can sit on: the page, the cards and a filled button.", "cands": [{"id": "accent", "name": "Accent ring", "note": "2 px in the accent colour.", "v": {"role": "accent", "width": 2, "offset": 2}}, {"id": "text", "name": "Text ring", "note": "2 px in the text colour: the strongest contrast.", "v": {"role": "text", "width": 2, "offset": 2}}, {"id": "strong", "name": "Strong ring", "note": "3 px in the accent colour, easier to see.", "v": {"role": "accent", "width": 3, "offset": 2}}]}, {"id": "target", "name": "Pointer size", "why": "The smallest height of a button or link a pointer user aims at. The guidelines ask for at least 24 px.", "cands": [{"id": "24", "name": "24 px", "note": "The floor: value buttons, and the densest desktop tools.", "v": 24}, {"id": "32", "name": "32 px", "note": "A control in a dense desktop tool, as a graph editor has.", "v": 32}, {"id": "44", "name": "44 px", "note": "Roomy for a pointer, too.", "v": 44}]}, {"id": "target-touch", "name": "Touch size", "why": "The smallest height of a button or link to tap with a finger. 44 px is easier, and the touch minimum here is 44 px.", "cands": [{"id": "44", "name": "44 px", "note": "Comfortable on phones.", "v": 44}, {"id": "48", "name": "48 px", "note": "Large: easiest to tap.", "v": 48}, {"id": "36", "name": "36 px", "note": "Compact controls; under the touch minimum, kept only with a reason.", "v": 36}]}, {"id": "breakpoints", "name": "Breakpoints", "why": "Where the layout changes from phone to tablet to wide screen.", "cands": [{"id": "standard", "name": "Standard", "note": "640, 960, 1280 px.", "v": [640, 960, 1280], "cols": [1, 2, 3, 4]}, {"id": "fine", "name": "Finer steps", "note": "480, 768, 1120, 1440 px: more steps, more columns.", "v": [480, 768, 1120, 1440], "cols": [1, 2, 3, 4, 5]}]}], "looks": [{"id": "airy", "name": "Light and airy", "note": "Generous size and space, round and gentle.", "pick": {"base": "18", "ratio": "1.25", "leading": "1.7", "space": "roomy", "radius": "round", "elevation": "flat", "motion": "gentle", "focus": "text", "target": "32", "target-touch": "48", "breakpoints": "fine"}}, {"id": "warm", "name": "Warm and soft", "note": "Comfortable everywhere, soft corners and a faint lift.", "pick": {"base": "17", "ratio": "1.25", "leading": "1.6", "space": "comfortable", "radius": "soft", "elevation": "soft", "motion": "gentle", "focus": "accent", "target": "32", "target-touch": "44", "breakpoints": "standard"}}, {"id": "playful", "name": "Playful", "note": "Pills, bigger headlines and a bounce.", "pick": {"base": "17", "ratio": "1.333", "leading": "1.6", "space": "comfortable", "radius": "round", "elevation": "lifted", "motion": "lively", "focus": "strong", "target": "32", "target-touch": "44", "breakpoints": "standard"}}, {"id": "tool", "name": "Tool", "note": "Dense and exact: small text, tight space, square corners, no depth.", "pick": {"base": "16", "ratio": "1.2", "leading": "1.5", "space": "compact", "radius": "sharp", "elevation": "hairline", "motion": "precise", "focus": "text", "target": "24", "target-touch": "44", "breakpoints": "standard"}}], "devices": [[390, "phone"], [820, "tablet"], [1280, "laptop"], [1440, "desktop"]], "palette": {"light": {"bg": "#FFFFFF", "surface": "#F4F5F7", "border": "#D8DCE3", "text": "#0B0D12", "muted": "#4F5868", "accent": "#FF4F00", "on-accent": "#0B0D12"}, "dark": {"bg": "#0B0D12", "surface": "#14171F", "border": "#2A303C", "text": "#EDEFF3", "muted": "#9AA3B2", "accent": "#FF4F00", "on-accent": "#0B0D12"}}, "focusOnAccent": "on-accent", "leadings": {"heading": 1.2, "display": 1.1}, "min": {"body": 16, "leading": 1.5, "focus": 2, "target": 24, "touch": 44, "contrast": 3.0}}</script>
+<script type="application/json" id="saved">null</script>
+<script>window.__choiceToken = "__CHOICE_TOKEN__"; window.__choiceStep = "foundations";</script>
+<script>
+(function () {
+  var state = { step: "foundations", token: window.__choiceToken || "", saved: JSON.parse(document.getElementById("saved").textContent) };
+  if (state.token.indexOf("__") === 0) { state.token = ""; }
+  window.__choiceState = state;
+  function groups() { return Array.prototype.slice.call(document.querySelectorAll("[data-option-group]")); }
+  function current() {
+    var c = {};
+    groups().forEach(function (g) { var r = g.querySelector("input[type=radio]:checked"); if (r) { c[g.getAttribute("data-option-group")] = r.value; } });
+    document.querySelectorAll("input[data-choice-field]").forEach(function (i) { if (i.value) { c[i.getAttribute("data-choice-field")] = i.value; } });
+    return c;
+  }
+  window.__currentChoice = current;
+  function result() { return window.__choiceResult ? window.__choiceResult() : undefined; }
+  function theme() { var a = document.documentElement.getAttribute("data-theme"); return a === "light" || a === "dark" ? a : "system"; }
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") { document.documentElement.setAttribute("data-theme", t); } else { document.documentElement.removeAttribute("data-theme"); }
+    try { localStorage.setItem("brand-theme", t); } catch (e) {}
+    document.querySelectorAll("[data-theme-choice]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-theme-choice") === t ? "true" : "false"); });
+    document.dispatchEvent(new Event("theme-change"));
+  }
+  window.__applyTheme = applyTheme;
+  document.querySelectorAll("[data-theme-choice]").forEach(function (b) { b.addEventListener("click", function () { applyTheme(b.getAttribute("data-theme-choice")); }); });
+  applyTheme(theme());
+  
+  if (state.saved && state.saved.choice) {
+    groups().forEach(function (g) {
+      var name = g.getAttribute("data-option-group"), value = state.saved.choice[name];
+      if (value === undefined) { return; }
+      var radios = g.querySelectorAll("input[type=radio]");
+      for (var i = 0; i < radios.length; i++) {
+        if (radios[i].value === value) { radios[i].checked = true; radios[i].dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+    });
+    document.querySelectorAll("input[data-choice-field]").forEach(function (i) {
+      var v = state.saved.choice[i.getAttribute("data-choice-field")];
+      if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }
+    });
+    document.getElementById("reason").value = state.saved.reason || "";
+  }
+
+  var status = document.getElementById("status");
+  document.getElementById("save").addEventListener("click", function () {
+    if (!state.token) { status.textContent = "Saving needs the page your helper opened for you. Use Download instead and give the file to your helper."; return; }
+    fetch("/save/" + state.step, { method: "POST", headers: { "Content-Type": "application/json", "X-Choice-Token": state.token },
+      body: JSON.stringify({ choice: current(), reason: document.getElementById("reason").value, result: result(), theme: theme() }) })
+      .then(function (r) { if (!r.ok) { throw new Error(r.status); } status.textContent = "Saved. Your helper can see it."; })
+      .catch(function () { status.textContent = "It could not be saved. Use Download instead."; });
+  });
+  document.getElementById("download").addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify({ step: state.step, choice: current(), reason: document.getElementById("reason").value, result: result(), theme: theme() }, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = state.step + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+})();
+
+(function () {
+  var d = JSON.parse(document.getElementById("data").textContent);
+  var cards = Array.prototype.slice.call(document.querySelectorAll("[data-card]")), at = 0;
+  function showCard() {
+    cards.forEach(function (c, i) { c.hidden = i !== at; });
+    document.getElementById("progress").textContent = "Step " + (at + 1) + " of " + cards.length;
+    document.getElementById("back").disabled = at === 0;
+    document.getElementById("next").disabled = at === cards.length - 1;
+  }
+  document.getElementById("back").addEventListener("click", function () { if (at > 0) { at -= 1; showCard(); } });
+  document.getElementById("next").addEventListener("click", function () { if (at < cards.length - 1) { at += 1; showCard(); } });
+  function checked(name) { var r = document.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; }
+  function cand(id) { var f = d.foundations.filter(function (x) { return x.id === id; })[0]; var v = checked("f-" + id); return f.cands.filter(function (c) { return String(c.id) === v; })[0] || f.cands[0]; }
+  function lum(h) { var c = [1, 3, 5].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function px(n) { return n + "px"; }
+  var kept = {};
+  function values() {
+    var base = cand("base").v, r = cand("ratio").v, lead = cand("leading").v;
+    function step(n) { return Math.round(base * Math.pow(r, n) * 10) / 10; }
+    var sizes = { small: Math.max(14, step(-1)), body: base, h3: step(1), h2: step(2), h1: step(3), display: step(4), "display-xl": step(5) };
+    var mo = cand("motion").v, fo = cand("focus").v, bp = cand("breakpoints");
+    if (d.focusOnAccent && !fo["on-accent-role"]) { fo = Object.assign({}, fo, { "on-accent-role": d.focusOnAccent }); }
+    return { sizes: sizes, leading: lead, space: cand("space").v, radius: cand("radius").v, elevation: cand("elevation").v,
+             motion: { distance: mo.distance, duration: mo.duration, easing: mo.easing, reduced: "none" }, focus: fo,
+             target: cand("target").v, touch: cand("target-touch").v, breakpoints: bp.v, cols: bp.cols, base: base, ratio: r,
+             lhHeading: (d.leadings || {}).heading || 1.25, lhDisplay: (d.leadings || {}).display || 1.1 };
+  }
+  function curve(easing) {
+    var m = /cubic-bezier\(([^)]+)\)/.exec(easing);
+    var p = m ? m[1].split(",").map(Number) : [0, 0, 1, 1];
+    return "M0,60 C" + (p[0] * 120) + "," + (60 - p[1] * 60) + " " + (p[2] * 120) + "," + (60 - p[3] * 60) + " 120,0";
+  }
+  function render() {
+    var v = values(), s = document.getElementById("stage").style;
+    ["small", "body", "h3", "h2", "h1", "display", "display-xl"].forEach(function (k) { s.setProperty("--fs-" + k, px(v.sizes[k])); });
+    s.setProperty("--lh-body", v.leading); s.setProperty("--lh-heading", v.lhHeading); s.setProperty("--lh-display", v.lhDisplay);
+    v.space.forEach(function (n, i) { s.setProperty("--s" + (i + 1), px(n)); });
+    ["sm", "md", "lg", "button"].forEach(function (k) { s.setProperty("--r-" + k, px(v.radius[k])); });
+    s.setProperty("--sh-card", v.elevation.card); s.setProperty("--sh-overlay", v.elevation.overlay);
+    s.setProperty("--m-dist", px(v.motion.distance)); s.setProperty("--m-ease", v.motion.easing); s.setProperty("--m-loop", Math.max(v.motion.duration * 4, 800) + "ms");
+    s.setProperty("--focus-w", px(v.focus.width)); s.setProperty("--focus-o", px(v.focus.offset));
+    s.setProperty("--focus-c", v.focus.role === "text" ? "var(--p-text)" : "var(--p-" + v.focus.role + ")");
+    s.setProperty("--focus-c-on-accent", v.focus["on-accent-role"] ? "var(--p-" + v.focus["on-accent-role"] + ")" : "var(--focus-c)");
+    s.setProperty("--target", px(v.target)); s.setProperty("--target-touch", px(v.touch));
+    document.getElementById("motion-words").textContent = "An entrance moves " + v.motion.distance + " px over " + v.motion.duration + " ms, easing " + v.motion.easing + ". Where the device asks for reduced motion, nothing moves.";
+    document.getElementById("curve-path").setAttribute("d", curve(v.motion.easing));
+    var ruler = document.getElementById("ruler");
+    ruler.innerHTML = "";
+    var max = 1600;
+    v.breakpoints.forEach(function (b) { var t = document.createElement("span"); t.className = "tick"; t.style.left = (b / max * 100) + "%"; t.textContent = b + " px"; ruler.appendChild(t); });
+    d.devices.forEach(function (dv) { var t = document.createElement("span"); t.className = "dev"; t.style.left = (dv[0] / max * 100) + "%"; t.textContent = dv[1] + " " + dv[0]; ruler.appendChild(t); });
+    var w = Number(document.getElementById("width-slider").value);
+    var cols = v.cols[v.breakpoints.filter(function (b) { return w >= b; }).length];
+    document.getElementById("width-words").textContent = "At " + w + " px the layout has " + cols + " column" + (cols === 1 ? "" : "s") + ".";
+    var cells = document.getElementById("cells"); cells.style.setProperty("--cols", cols); cells.innerHTML = "";
+    for (var i = 0; i < cols * 2; i += 1) { cells.appendChild(document.createElement("span")); }
+    chosenList();
+    warnings(v);
+  }
+  function chosenList() {
+    var ul = document.getElementById("chosen"); ul.innerHTML = "";
+    d.foundations.forEach(function (f) {
+      var r = document.querySelector('input[name="f-' + f.id + '"]:checked');
+      var cand = f.cands.filter(function (c) { return String(c.id) === (r ? r.value : ""); })[0];
+      var li = document.createElement("li");
+      li.textContent = f.name + ": " + (cand ? cand.name : "—");
+      ul.appendChild(li);
+    });
+  }
+  function warnings(v) {
+    var warn = document.getElementById("warnings"); warn.innerHTML = "";
+    function add(id, value, text) {
+      var li = document.createElement("li"); li.textContent = text + " ";
+      var lab = document.createElement("label"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!kept[id];
+      cb.addEventListener("change", function () { kept[id] = cb.checked; });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" keep it")); li.appendChild(lab); warn.appendChild(li);
+    }
+    if (v.sizes.body < d.min.body) { add("type:body:size", v.sizes.body, "The body text is " + v.sizes.body + " px, under the minimum " + d.min.body + " px, so it is harder to read."); }
+    if (v.leading < d.min.leading) { add("type:body:leading", v.leading, "The body line height is " + v.leading + ", under the minimum " + d.min.leading + "."); }
+    if (v.focus.width < d.min.focus) { add("focus:width", v.focus.width, "The focus indicator is " + v.focus.width + " px thick, under the minimum " + d.min.focus + " px."); }
+    if (v.target < d.min.target) { add("target", v.target, "The pointer target is " + v.target + " px, under the minimum " + d.min.target + " px."); }
+    if (v.touch < d.min.touch) { add("target-touch", v.touch, "The touch target is " + v.touch + " px, under the minimum " + d.min.touch + " px."); }
+    ["light", "dark"].forEach(function (mode) {
+      var p = d.palette[mode];
+      ["bg", "surface", "accent", "on-accent"].forEach(function (fill) {
+        var fr = fill === "accent" && v.focus["on-accent-role"] ? v.focus["on-accent-role"] : v.focus.role;
+        var fg = fr === "text" ? p.text : p[fr];
+        var r = ratio(fg, p[fill]);
+        if (r < d.min.contrast) { add("focus:" + mode + ":" + fill, fg.toUpperCase() + "/" + p[fill].toUpperCase(), mode + ": the focus colour " + fr + " on " + fill + " is " + (Math.floor(r * 100) / 100).toFixed(2) + ":1, under the minimum " + d.min.contrast + ":1, so the focus ring is hard to see."); }
+      });
+    });
+  }
+  window.__choiceResult = function () {
+    var v = values();
+    return { type: { scale: { base: v.base, ratio: v.ratio, minimum: d.min.body, sizes: v.sizes, lineHeight: { body: v.leading, heading: v.lhHeading, display: v.lhDisplay } } },
+             space: v.space, radius: v.radius, elevation: v.elevation, motion: v.motion,
+             focus: v.focus, target: v.target, "target-touch": v.touch, breakpoints: v.breakpoints, kept: Object.keys(kept).filter(function (k) { return kept[k]; }) };
+  };
+  document.querySelectorAll("input[name=look]").forEach(function (l) {
+    l.addEventListener("change", function () {
+      var look = d.looks.filter(function (x) { return x.id === l.value; })[0];
+      Object.keys(look.pick).forEach(function (k) { var r = document.querySelector('input[name="f-' + k + '"][value="' + look.pick[k] + '"]'); if (r) { r.checked = true; } });
+      render();
+    });
+  });
+  document.querySelectorAll("input[name^=f-]").forEach(function (i) {
+    i.addEventListener("change", function () {
+      var v = values(), match = d.looks.filter(function (l) { return Object.keys(l.pick).every(function (k) { return checked("f-" + k) === l.pick[k]; }); })[0];
+      document.querySelectorAll("input[name=look]").forEach(function (l) { l.checked = !!match && l.value === match.id; });
+      render();
+    });
+  });
+  document.getElementById("width-slider").addEventListener("input", render);
+  showCard(); render();
+})();
+</script>
+</body>
+</html>

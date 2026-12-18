@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your palette</title>
+<script>(function () { try { var t = localStorage.getItem("brand-theme"); if (t === "light" || t === "dark") { document.documentElement.setAttribute("data-theme", t); } } catch (e) {} })();</script>
+<style>
+:root { --bg: #fff; --surface: #f4f4f4; --text: #1a1a1a; --muted: #555; --line: #d8d8d8; --accent: #FF4F00; --accent-text: #B83A00; --on-accent: #0B0D12; --warn-bg: #fdf0d8; --warn: #6b3d08; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121212; --surface: #1e1e1e; --text: #ededed; --muted: #b0b0b0; --line: #333; --accent: #FF4F00; --accent-text: #FF4F00; --on-accent: #0B0D12; --warn-bg: #3a2a16; --warn: #f3d3a8; } }
+:root[data-theme="dark"] { --bg: #121212; --surface: #1e1e1e; --text: #ededed; --muted: #b0b0b0; --line: #333; --accent: #FF4F00; --accent-text: #FF4F00; --on-accent: #0B0D12; --warn-bg: #3a2a16; --warn: #f3d3a8; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 0 0 4px; } h3 { font-size: .95rem; margin: 16px 0 4px; }
+p.lead { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+[hidden] { display: none !important; }
+fieldset { border: 0; padding: 0; margin: 0; }
+.save { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 32px; display: grid; gap: 8px; max-width: 70ch; }
+.save textarea { width: 100%; box-sizing: border-box; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.save button { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); }
+.save button.plain { background: transparent; color: var(--accent-text); }
+.save button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent-text); }
+input[type="radio"], input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+#status { color: var(--muted); }
+.theme-switch { display: flex; gap: 6px; margin: 0 0 16px; }
+.theme-switch button { font: inherit; font-size: .85rem; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface); color: var(--text); cursor: pointer; }
+.theme-switch button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.theme-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.stage { display: grid; gap: 16px; }
+.live { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.panel { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--p-bg); color: var(--p-text); display: grid; gap: 8px; align-content: start; }
+.panel h2 { color: var(--p-text); }
+.panel .muted { color: var(--p-muted); margin: 0; }
+.panel .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.panel .btn { background: var(--p-accent); color: var(--p-on-accent); border-radius: 6px; padding: 6px 12px; font-weight: 600; }
+.panel .link { color: var(--p-accent-text); text-decoration: underline; }
+.panel .box { background: var(--p-surface); border: 1px solid var(--p-border); border-radius: 8px; padding: 8px; }
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.swatches span { display: grid; gap: 2px; font-size: .72rem; }
+.swatches i { display: block; height: 28px; border-radius: 4px; border: 1px solid var(--p-border); }
+.logo { position: relative; width: 100%; max-width: 200px; }
+.logo i { position: absolute; inset: 0; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: left center; mask-position: left center; }
+[data-card][hidden], [data-view][hidden] { display: none; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
+.progress { color: var(--muted); font-size: .85rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs label, .options label { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--bg); cursor: pointer; }
+.options { display: grid; gap: 8px; }
+.options code { font-size: .85rem; }
+.nav { display: flex; gap: 8px; }
+.nav button { font: inherit; border-radius: 8px; padding: 6px 12px; cursor: pointer; border: 1px solid var(--accent); background: transparent; color: var(--accent-text); }
+.nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.words { margin: 0; padding-left: 1.2rem; font-size: .9rem; }
+#warnings { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+#warnings li { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 4px 8px; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+<div class="theme-switch" role="group" aria-label="Page mode">
+<button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+<button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+<button type="button" data-theme-choice="system" aria-pressed="false">System</button>
+</div>
+<h1>Your palette</h1>
+<p class="lead">Choose the colours of the company, one decision at a time. Every colour is shown in light and in dark, and each rule is checked as you go.</p>
+<div class="stage" data-preview><div class="live"><div class="panel" id="live-light" style="--p-bg: #FFFFFF; --p-surface: #F4F5F7; --p-border: #D8DCE3; --p-text: #0B0D12; --p-muted: #4F5868; --p-accent: #FF4F00; --p-accent-text: #B83A00; --p-on-accent: #0B0D12; --logo-0: #0B0D12; --logo-1: #FF4F00; --logo-2: #4F5868"><h2>Light</h2><p>A heading, then a few words of text.</p><p class="muted">Quieter text, for captions.</p><div class="row"><span class="btn">A button</span><span class="link">A link</span></div><div class="box">A card on a surface</div><div class="swatches"></div></div><div class="panel" id="live-dark" style="--p-bg: #0B0D12; --p-surface: #14171F; --p-border: #2A303C; --p-text: #EDEFF3; --p-muted: #9AA3B2; --p-accent: #FF4F00; --p-accent-text: #FF4F00; --p-on-accent: #0B0D12; --logo-0: #EDEFF3; --logo-1: #FF4F00; --logo-2: #9AA3B2"><h2>Dark</h2><p>A heading, then a few words of text.</p><p class="muted">Quieter text, for captions.</p><div class="row"><span class="btn">A button</span><span class="link">A link</span></div><div class="box">A card on a surface</div><div class="swatches"></div></div></div><p class="progress" id="progress"></p><section class="card" data-card="preset"><h2>Choose a palette</h2><p>Each palette was checked against the contrast rules before you see it. Look at one at a time; the colours below change with it.</p><fieldset data-option-group="preset"><div class="tabs"><label><input type="radio" name="preset" value="ouroboric" checked> Ouroboric brand</label></div></fieldset><div data-view="preset" data-preset="ouroboric"><h3>Ouroboric brand</h3><p></p><p>Checked before it is shown: <strong>fails</strong>.</p><details><summary>30 contrast checks, in words</summary><ul class="words"><li>light: text on background: 19.43:1, needs at least 4.5:1: passes</li><li>light: text on surface: 17.81:1, needs at least 4.5:1: passes</li><li>light: muted text on background: 7.17:1, needs at least 4.5:1: passes</li><li>light: muted text on surface: 6.57:1, needs at least 4.5:1: passes</li><li>light: accent text on background: 5.76:1, needs at least 4.5:1: passes</li><li>light: accent text on surface: 5.28:1, needs at least 4.5:1: passes</li><li>light: text on an accent fill: 5.89:1, needs at least 4.5:1: passes</li><li>light: success colour on background: 5.07:1, needs at least 4.5:1: passes</li><li>light: success colour on surface: 4.65:1, needs at least 4.5:1: passes</li><li>light: attention colour on background: 4.86:1, needs at least 4.5:1: passes</li><li>light: attention colour on surface: 4.46:1, needs at least 4.5:1: fails</li><li>light: error colour on background: 5.35:1, needs at least 4.5:1: passes</li><li>light: error colour on surface: 4.90:1, needs at least 4.5:1: passes</li><li>light: accent on background: 3.29:1, needs at least 3:1: passes</li><li>light: accent on surface: 3.02:1, needs at least 3:1: passes</li><li>dark: text on background: 16.88:1, needs at least 4.5:1: passes</li><li>dark: text on surface: 15.56:1, needs at least 4.5:1: passes</li><li>dark: muted text on background: 7.64:1, needs at least 4.5:1: passes</li><li>dark: muted text on surface: 7.04:1, needs at least 4.5:1: passes</li><li>dark: accent text on background: 5.89:1, needs at least 4.5:1: passes</li><li>dark: accent text on surface: 5.43:1, needs at least 4.5:1: passes</li><li>dark: text on an accent fill: 5.89:1, needs at least 4.5:1: passes</li><li>dark: success colour on background: 7.65:1, needs at least 4.5:1: passes</li><li>dark: success colour on surface: 7.05:1, needs at least 4.5:1: passes</li><li>dark: attention colour on background: 7.69:1, needs at least 4.5:1: passes</li><li>dark: attention colour on surface: 7.09:1, needs at least 4.5:1: passes</li><li>dark: error colour on background: 5.79:1, needs at least 4.5:1: passes</li><li>dark: error colour on surface: 5.34:1, needs at least 4.5:1: passes</li><li>dark: accent on background: 5.89:1, needs at least 3:1: passes</li><li>dark: accent on surface: 5.43:1, needs at least 3:1: passes</li></ul></details></div></section><section class="card" data-card="role-bg" hidden><h2>The page background</h2><p>The colour behind everything, and the largest area of the site.</p><fieldset data-option-group="role-bg"><div class="options"><label><input type="radio" name="role-bg" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-bg" size="24"></label></section><section class="card" data-card="role-surface" hidden><h2>A raised or inset area</h2><p>Cards, fields and the footer sit on it.</p><fieldset data-option-group="role-surface"><div class="options"><label><input type="radio" name="role-surface" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-surface" size="24"></label></section><section class="card" data-card="role-border" hidden><h2>Lines and outlines</h2><p>The lines between sections and the outline of cards and fields. It needs no minimum contrast.</p><fieldset data-option-group="role-border"><div class="options"><label><input type="radio" name="role-border" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-border" size="24"></label></section><section class="card" data-card="role-text" hidden><h2>Text on a plain background</h2><p>Body text and headings. It must be easy to read on the background and on a surface.</p><fieldset data-option-group="role-text"><div class="options"><label><input type="radio" name="role-text" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-text" size="24"></label></section><section class="card" data-card="role-muted" hidden><h2>Quieter text</h2><p>Captions and hints. It is quieter, and it must still be easy to read.</p><fieldset data-option-group="role-muted"><div class="options"><label><input type="radio" name="role-muted" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-muted" size="24"></label></section><section class="card" data-card="role-accent" hidden><h2>The brand colour</h2><p>Buttons, the focus ring and the selected state. As a shape it needs at least 3:1 against the background.</p><fieldset data-option-group="role-accent"><div class="options"><label><input type="radio" name="role-accent" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-accent" size="24"></label></section><section class="card" data-card="role-accent-text" hidden><h2>The brand colour as text</h2><p>Links and outlined buttons. As text it needs at least 4.5:1 against the background.</p><fieldset data-option-group="role-accent-text"><div class="options"><label><input type="radio" name="role-accent-text" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-accent-text" size="24"></label></section><section class="card" data-card="role-on-accent" hidden><h2>Text on a brand-colour fill</h2><p>The label inside a filled button. It needs at least 4.5:1 against the accent.</p><fieldset data-option-group="role-on-accent"><div class="options"><label><input type="radio" name="role-on-accent" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-on-accent" size="24"></label></section><section class="card" data-card="role-ok" hidden><h2>Success messages</h2><p>A message that says something worked. As text it needs at least 4.5:1 on the background, on a surface, and on its own tint.</p><fieldset data-option-group="role-ok"><div class="options"><label><input type="radio" name="role-ok" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-ok" size="24"></label></section><section class="card" data-card="role-warn" hidden><h2>Warning messages</h2><p>A message that says look out. As text it needs at least 4.5:1 on the background, on a surface, and on its own tint.</p><fieldset data-option-group="role-warn"><div class="options"><label><input type="radio" name="role-warn" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-warn" size="24"></label></section><section class="card" data-card="role-crit" hidden><h2>Error messages</h2><p>A message that says something failed. As text it needs at least 4.5:1 on the background, on a surface, and on its own tint.</p><fieldset data-option-group="role-crit"><div class="options"><label><input type="radio" name="role-crit" value="keep" checked> As the palette has it</label></div></fieldset><label>Your own value, light and dark, like <code>#0B5FCC | #6EA8FE</code> <input type="text" data-choice-field="custom-crit" size="24"></label></section><section class="card" data-card="summary" hidden><h2>Your palette</h2><p>This is the palette as you have it now. Anything that fails a rule is listed; you may keep it, and it is written down with your reason.</p><ul id="warnings"></ul><details><summary>All the contrast checks, in words</summary><ul class="words" id="words"><li>light: text on background: 19.43:1, needs at least 4.5:1: passes</li><li>light: text on surface: 17.81:1, needs at least 4.5:1: passes</li><li>light: muted text on background: 7.17:1, needs at least 4.5:1: passes</li><li>light: muted text on surface: 6.57:1, needs at least 4.5:1: passes</li><li>light: accent text on background: 5.76:1, needs at least 4.5:1: passes</li><li>light: accent text on surface: 5.28:1, needs at least 4.5:1: passes</li><li>light: text on an accent fill: 5.89:1, needs at least 4.5:1: passes</li><li>light: success colour on background: 5.07:1, needs at least 4.5:1: passes</li><li>light: success colour on surface: 4.65:1, needs at least 4.5:1: passes</li><li>light: attention colour on background: 4.86:1, needs at least 4.5:1: passes</li><li>light: attention colour on surface: 4.46:1, needs at least 4.5:1: fails</li><li>light: error colour on background: 5.35:1, needs at least 4.5:1: passes</li><li>light: error colour on surface: 4.90:1, needs at least 4.5:1: passes</li><li>light: accent on background: 3.29:1, needs at least 3:1: passes</li><li>light: accent on surface: 3.02:1, needs at least 3:1: passes</li><li>dark: text on background: 16.88:1, needs at least 4.5:1: passes</li><li>dark: text on surface: 15.56:1, needs at least 4.5:1: passes</li><li>dark: muted text on background: 7.64:1, needs at least 4.5:1: passes</li><li>dark: muted text on surface: 7.04:1, needs at least 4.5:1: passes</li><li>dark: accent text on background: 5.89:1, needs at least 4.5:1: passes</li><li>dark: accent text on surface: 5.43:1, needs at least 4.5:1: passes</li><li>dark: text on an accent fill: 5.89:1, needs at least 4.5:1: passes</li><li>dark: success colour on background: 7.65:1, needs at least 4.5:1: passes</li><li>dark: success colour on surface: 7.05:1, needs at least 4.5:1: passes</li><li>dark: attention colour on background: 7.69:1, needs at least 4.5:1: passes</li><li>dark: attention colour on surface: 7.09:1, needs at least 4.5:1: passes</li><li>dark: error colour on background: 5.79:1, needs at least 4.5:1: passes</li><li>dark: error colour on surface: 5.34:1, needs at least 4.5:1: passes</li><li>dark: accent on background: 5.89:1, needs at least 3:1: passes</li><li>dark: accent on surface: 5.43:1, needs at least 3:1: passes</li></ul></details></section><div class="nav"><button type="button" id="back">Back</button><button type="button" id="next">Next</button></div></div>
+<section class="save" aria-label="Save your choice">
+<label for="reason">Why this choice? (optional)</label>
+<textarea id="reason" rows="2" maxlength="2000"></textarea>
+<div><button type="button" id="save">Save my choice</button> <button type="button" id="download" class="plain">Download my choice</button> <span id="status" role="status"></span></div>
+</section>
+</main>
+<script type="application/json" id="data">{"round": 1, "keys": ["bg", "surface", "border", "text", "muted", "accent", "accent-text", "on-accent", "ok", "warn", "crit"], "labels": {"bg": "background", "surface": "surface", "border": "border", "text": "text", "muted": "muted text", "accent": "accent", "accent-text": "accent text", "on-accent": "text on accent", "ok": "success colour", "warn": "attention colour", "crit": "error colour"}, "pairs": [{"fgs": ["text", "muted", "accent-text"], "bgs": ["bg", "surface"], "kind": "text", "minimum": 4.5}, {"fgs": ["on-accent"], "bgs": ["accent"], "kind": "text", "minimum": 4.5}, {"fgs": ["ok", "warn", "crit"], "bgs": ["bg", "surface"], "kind": "text", "minimum": 4.5}, {"fgs": ["accent"], "bgs": ["bg", "surface"], "kind": "shape", "minimum": 3.0}, {"fgs": ["border"], "bgs": ["bg", "surface"], "kind": "decorative", "minimum": null}], "roles": {}, "logo": null, "presets": [{"id": "ouroboric", "name": "Ouroboric brand", "mood": null, "light": {"bg": "#FFFFFF", "surface": "#F4F5F7", "border": "#D8DCE3", "text": "#0B0D12", "muted": "#4F5868", "accent": "#FF4F00", "accent-text": "#B83A00", "on-accent": "#0B0D12", "ok": "#1A7F37", "warn": "#9A6700", "crit": "#CF222E"}, "dark": {"bg": "#0B0D12", "surface": "#14171F", "border": "#2A303C", "text": "#EDEFF3", "muted": "#9AA3B2", "accent": "#FF4F00", "accent-text": "#FF4F00", "on-accent": "#0B0D12", "ok": "#3FB950", "warn": "#D29922", "crit": "#F85149"}, "contrast": [{"mode": "light", "fg": "text", "bg": "bg", "kind": "text", "ratio": 19.4348, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "text", "bg": "surface", "kind": "text", "ratio": 17.8159, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "muted", "bg": "bg", "kind": "text", "ratio": 7.1715, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "muted", "bg": "surface", "kind": "text", "ratio": 6.5741, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "accent-text", "bg": "bg", "kind": "text", "ratio": 5.764, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "accent-text", "bg": "surface", "kind": "text", "ratio": 5.2839, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "on-accent", "bg": "accent", "kind": "text", "ratio": 5.8956, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "ok", "bg": "bg", "kind": "text", "ratio": 5.0788, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "ok", "bg": "surface", "kind": "text", "ratio": 4.6557, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "warn", "bg": "bg", "kind": "text", "ratio": 4.8678, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "warn", "bg": "surface", "kind": "text", "ratio": 4.4623, "minimum": 4.5, "result": "fails"}, {"mode": "light", "fg": "crit", "bg": "bg", "kind": "text", "ratio": 5.3553, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "crit", "bg": "surface", "kind": "text", "ratio": 4.9092, "minimum": 4.5, "result": "passes"}, {"mode": "light", "fg": "accent", "bg": "bg", "kind": "shape", "ratio": 3.2965, "minimum": 3.0, "result": "passes"}, {"mode": "light", "fg": "accent", "bg": "surface", "kind": "shape", "ratio": 3.0219, "minimum": 3.0, "result": "passes"}, {"mode": "light", "fg": "border", "bg": "bg", "kind": "decorative", "ratio": 1.3756, "minimum": null, "result": "reported"}, {"mode": "light", "fg": "border", "bg": "surface", "kind": "decorative", "ratio": 1.261, "minimum": null, "result": "reported"}, {"mode": "dark", "fg": "text", "bg": "bg", "kind": "text", "ratio": 16.8821, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "text", "bg": "surface", "kind": "text", "ratio": 15.5634, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "muted", "bg": "bg", "kind": "text", "ratio": 7.6404, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "muted", "bg": "surface", "kind": "text", "ratio": 7.0436, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "accent-text", "bg": "bg", "kind": "text", "ratio": 5.8956, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "accent-text", "bg": "surface", "kind": "text", "ratio": 5.4351, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "on-accent", "bg": "accent", "kind": "text", "ratio": 5.8956, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "ok", "bg": "bg", "kind": "text", "ratio": 7.6506, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "ok", "bg": "surface", "kind": "text", "ratio": 7.053, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "warn", "bg": "bg", "kind": "text", "ratio": 7.6998, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "warn", "bg": "surface", "kind": "text", "ratio": 7.0984, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "crit", "bg": "bg", "kind": "text", "ratio": 5.7976, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "crit", "bg": "surface", "kind": "text", "ratio": 5.3447, "minimum": 4.5, "result": "passes"}, {"mode": "dark", "fg": "accent", "bg": "bg", "kind": "shape", "ratio": 5.8956, "minimum": 3.0, "result": "passes"}, {"mode": "dark", "fg": "accent", "bg": "surface", "kind": "shape", "ratio": 5.4351, "minimum": 3.0, "result": "passes"}, {"mode": "dark", "fg": "border", "bg": "bg", "kind": "decorative", "ratio": 1.4682, "minimum": null, "result": "reported"}, {"mode": "dark", "fg": "border", "bg": "surface", "kind": "decorative", "ratio": 1.3535, "minimum": null, "result": "reported"}], "result": "fails"}]}</script>
+<script type="application/json" id="saved">{"step": "palette", "choice": {"preset": "ouroboric", "role-bg": "keep", "role-surface": "keep", "role-border": "keep", "role-text": "keep", "role-muted": "keep", "role-accent": "keep", "role-accent-text": "keep", "role-on-accent": "keep"}, "reason": "", "date": "2026-12-16", "result": {"preset": "ouroboric", "light": {"bg": "#FFFFFF", "surface": "#F4F5F7", "border": "#D8DCE3", "text": "#0B0D12", "muted": "#4F5868", "accent": "#FF4F00", "accent-text": "#B83A00", "on-accent": "#0B0D12", "ok": "#1A7F37", "warn": "#9A6700", "crit": "#CF222E"}, "dark": {"bg": "#0B0D12", "surface": "#14171F", "border": "#2A303C", "text": "#EDEFF3", "muted": "#9AA3B2", "accent": "#FF4F00", "accent-text": "#FF4F00", "on-accent": "#0B0D12", "ok": "#3FB950", "warn": "#D29922", "crit": "#F85149"}, "kept": ["contrast:light:warn/surface"]}, "theme": "dark"}</script>
+<script>window.__choiceToken = "__CHOICE_TOKEN__"; window.__choiceStep = "palette";</script>
+<script>
+(function () {
+  var state = { step: "palette", token: window.__choiceToken || "", saved: JSON.parse(document.getElementById("saved").textContent) };
+  if (state.token.indexOf("__") === 0) { state.token = ""; }
+  window.__choiceState = state;
+  function groups() { return Array.prototype.slice.call(document.querySelectorAll("[data-option-group]")); }
+  function current() {
+    var c = {};
+    groups().forEach(function (g) { var r = g.querySelector("input[type=radio]:checked"); if (r) { c[g.getAttribute("data-option-group")] = r.value; } });
+    document.querySelectorAll("input[data-choice-field]").forEach(function (i) { if (i.value) { c[i.getAttribute("data-choice-field")] = i.value; } });
+    return c;
+  }
+  window.__currentChoice = current;
+  function result() { return window.__choiceResult ? window.__choiceResult() : undefined; }
+  function theme() { var a = document.documentElement.getAttribute("data-theme"); return a === "light" || a === "dark" ? a : "system"; }
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") { document.documentElement.setAttribute("data-theme", t); } else { document.documentElement.removeAttribute("data-theme"); }
+    try { localStorage.setItem("brand-theme", t); } catch (e) {}
+    document.querySelectorAll("[data-theme-choice]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-theme-choice") === t ? "true" : "false"); });
+    document.dispatchEvent(new Event("theme-change"));
+  }
+  window.__applyTheme = applyTheme;
+  document.querySelectorAll("[data-theme-choice]").forEach(function (b) { b.addEventListener("click", function () { applyTheme(b.getAttribute("data-theme-choice")); }); });
+  applyTheme(theme());
+  
+  if (state.saved && state.saved.choice) {
+    groups().forEach(function (g) {
+      var name = g.getAttribute("data-option-group"), value = state.saved.choice[name];
+      if (value === undefined) { return; }
+      var radios = g.querySelectorAll("input[type=radio]");
+      for (var i = 0; i < radios.length; i++) {
+        if (radios[i].value === value) { radios[i].checked = true; radios[i].dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+    });
+    document.querySelectorAll("input[data-choice-field]").forEach(function (i) {
+      var v = state.saved.choice[i.getAttribute("data-choice-field")];
+      if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }
+    });
+    document.getElementById("reason").value = state.saved.reason || "";
+  }
+
+  var status = document.getElementById("status");
+  document.getElementById("save").addEventListener("click", function () {
+    if (!state.token) { status.textContent = "Saving needs the page your helper opened for you. Use Download instead and give the file to your helper."; return; }
+    fetch("/save/" + state.step, { method: "POST", headers: { "Content-Type": "application/json", "X-Choice-Token": state.token },
+      body: JSON.stringify({ choice: current(), reason: document.getElementById("reason").value, result: result(), theme: theme() }) })
+      .then(function (r) { if (!r.ok) { throw new Error(r.status); } status.textContent = "Saved. Your helper can see it."; })
+      .catch(function () { status.textContent = "It could not be saved. Use Download instead."; });
+  });
+  document.getElementById("download").addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify({ step: state.step, choice: current(), reason: document.getElementById("reason").value, result: result(), theme: theme() }, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = state.step + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+})();
+
+(function () {
+  var d = JSON.parse(document.getElementById("data").textContent);
+  var KEYS = d.keys;
+  function lum(h) { var c = [1, 3, 5].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function shown(r) { return (Math.floor(r * 100) / 100).toFixed(2); }
+  window.__rules = { rows: function (light, dark) {
+    var out = [];
+    [["light", light], ["dark", dark]].forEach(function (m) {
+      d.pairs.forEach(function (p) { p.fgs.forEach(function (fg) { p.bgs.forEach(function (bg) {
+        if (!m[1][fg] || !m[1][bg]) { return; }
+        var r = ratio(m[1][fg], m[1][bg]);
+        out.push({ mode: m[0], fg: fg, bg: bg, kind: p.kind, ratio: r, minimum: p.minimum,
+                   result: p.minimum === null ? "reported" : (r >= p.minimum ? "passes" : "fails") });
+      }); }); });
+    });
+    return out; } };
+  window.__data = function () { return d; };
+  var cards = Array.prototype.slice.call(document.querySelectorAll("[data-card]"));
+  var at = 0;
+  function showCard() {
+    cards.forEach(function (c, i) { c.hidden = i !== at; });
+    document.getElementById("progress").textContent = "Step " + (at + 1) + " of " + cards.length;
+    document.getElementById("back").disabled = at === 0;
+    document.getElementById("next").disabled = at === cards.length - 1;
+  }
+  document.getElementById("back").addEventListener("click", function () { if (at > 0) { at -= 1; showCard(); } });
+  document.getElementById("next").addEventListener("click", function () { if (at < cards.length - 1) { at += 1; showCard(); } });
+  function checked(name) { var r = document.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; }
+  function valid(h) { return /^#[0-9A-Fa-f]{6}$/.test(h || ""); }
+  var kept = {};
+  function working() {
+    var preset = d.presets.filter(function (p) { return p.id === checked("preset"); })[0] || d.presets[0];
+    var out = { light: Object.assign({}, preset.light), dark: Object.assign({}, preset.dark) };
+    Object.keys(d.roles).forEach(function (role) {
+      var pick = checked("role-" + role);
+      var cand = d.roles[role].filter(function (c) { return c.id === pick; })[0];
+      if (cand) { out.light[role] = cand.light; out.dark[role] = cand.dark; }
+    });
+    KEYS.forEach(function (role) {
+      var f = document.querySelector('input[data-choice-field="custom-' + role + '"]');
+      var parts = f && f.value ? f.value.split("|").map(function (s) { return s.trim(); }) : [];
+      if (parts.length === 2 && valid(parts[0]) && valid(parts[1])) { out.light[role] = parts[0].toUpperCase(); out.dark[role] = parts[1].toUpperCase(); }
+    });
+    return { preset: preset, light: out.light, dark: out.dark };
+  }
+  function label(k) { return d.labels[k] || k; }
+  function render() {
+    var w = working();
+    document.querySelectorAll("[data-view=preset]").forEach(function (v) { v.hidden = v.getAttribute("data-preset") !== w.preset.id; });
+    ["light", "dark"].forEach(function (mode) {
+      var el = document.getElementById("live-" + mode);
+      Object.keys(w[mode]).forEach(function (k) { el.style.setProperty("--p-" + k, w[mode][k]); });
+      el.style.setProperty("--logo-0", w[mode].text); el.style.setProperty("--logo-1", w[mode].accent); el.style.setProperty("--logo-2", w[mode].muted);
+      var sw = el.querySelector(".swatches");
+      sw.innerHTML = "";
+      KEYS.forEach(function (k) { var s = document.createElement("span"); var i = document.createElement("i"); i.style.background = w[mode][k]; s.appendChild(i); s.appendChild(document.createTextNode(label(k) + " " + w[mode][k])); sw.appendChild(s); });
+    });
+    var rows = window.__rules.rows(w.light, w.dark), list = document.getElementById("words"), warn = document.getElementById("warnings");
+    list.innerHTML = ""; warn.innerHTML = "";
+    rows.forEach(function (r) {
+      if (r.kind === "decorative") { return; }
+      var li = document.createElement("li");
+      li.textContent = r.mode + ": " + (r.fg === "on-accent" ? "text on an accent fill" : label(r.fg) + " on " + label(r.bg)) + ": " + shown(r.ratio) + ":1, needs at least " + r.minimum + ":1: " + r.result;
+      list.appendChild(li);
+      if (r.result === "fails") {
+        var id = "contrast:" + r.mode + ":" + r.fg + "/" + r.bg;
+        var wl = document.createElement("li");
+        wl.textContent = r.mode + ": " + r.fg + " on " + r.bg + " is " + shown(r.ratio) + ":1. It needs at least " + r.minimum + ":1, so " + label(r.fg) + " is hard to see on the " + label(r.bg) + ". Keep it only if you accept that.";
+        var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!kept[id];
+        cb.addEventListener("change", function () { kept[id] = cb.checked; });
+        wl.appendChild(document.createTextNode(" ")); var lab = document.createElement("label"); lab.appendChild(cb); lab.appendChild(document.createTextNode(" keep it")); wl.appendChild(lab);
+        warn.appendChild(wl);
+      }
+    });
+    window.__choiceResult = function () {
+      var x = working();
+      return { preset: x.preset.id, light: x.light, dark: x.dark, kept: Object.keys(kept).filter(function (k) { return kept[k]; }) };
+    };
+  }
+  document.querySelectorAll("input").forEach(function (i) { i.addEventListener("change", render); i.addEventListener("input", render); });
+  showCard(); render();
+  var stepRadios = document.querySelectorAll('[data-option-group="preset"] input');
+  stepRadios.forEach(function (r) { r.addEventListener("change", function () { at = 0; showCard(); }); });
+})();
+</script>
+</body>
+</html>

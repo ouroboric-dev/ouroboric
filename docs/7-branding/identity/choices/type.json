@@ -1,0 +1,153 @@
+{
+  "step": "type",
+  "choice": {
+    "type-wordmark": "cinzel",
+    "weight-wordmark": "600",
+    "type-display": "fjallaone",
+    "weight-display": "400",
+    "type-heading": "literata",
+    "strong-heading": "600",
+    "type-body": "inter",
+    "weight-body": "300",
+    "strong-body": "600",
+    "type-ui": "jetbrainsmono",
+    "weight-ui": "600",
+    "strong-ui": "800",
+    "type-mono": "jetbrainsmono",
+    "weight-mono": "600",
+    "strong-mono": "800",
+    "type-dropcap": "none",
+    "type-ornament": "notosansrunic"
+  },
+  "reason": "",
+  "date": "2026-12-17",
+  "result": {
+    "fonts": {
+      "wordmark": {
+        "id": "cinzel",
+        "family": "Cinzel",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/cinzel",
+        "files": [
+          "Cinzel[wght].ttf"
+        ],
+        "weights": [
+          {
+            "min": 400,
+            "max": 900
+          }
+        ],
+        "weight": 600,
+        "strong": 400
+      },
+      "display": {
+        "id": "fjallaone",
+        "family": "Fjalla One",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/fjallaone",
+        "files": [
+          "FjallaOne-Regular.ttf"
+        ],
+        "weights": [
+          {
+            "min": 400,
+            "max": 400
+          }
+        ],
+        "weight": 400,
+        "strong": 400
+      },
+      "heading": {
+        "id": "literata",
+        "family": "Literata",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/literata",
+        "files": [
+          "Literata-Italic[opsz,wght].ttf",
+          "Literata[opsz,wght].ttf"
+        ],
+        "weights": [
+          {
+            "min": 200,
+            "max": 900
+          }
+        ],
+        "weight": 400,
+        "strong": 600
+      },
+      "body": {
+        "id": "inter",
+        "family": "Inter",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/inter",
+        "files": [
+          "Inter-Italic[opsz,wght].ttf",
+          "Inter[opsz,wght].ttf"
+        ],
+        "weights": [
+          {
+            "min": 100,
+            "max": 900
+          }
+        ],
+        "weight": 300,
+        "strong": 600
+      },
+      "ui": {
+        "id": "jetbrainsmono",
+        "family": "JetBrains Mono",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/jetbrainsmono",
+        "files": [
+          "JetBrainsMono-Italic[wght].ttf",
+          "JetBrainsMono[wght].ttf"
+        ],
+        "weights": [
+          {
+            "min": 100,
+            "max": 800
+          }
+        ],
+        "weight": 600,
+        "strong": 800
+      },
+      "mono": {
+        "id": "jetbrainsmono",
+        "family": "JetBrains Mono",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/jetbrainsmono",
+        "files": [
+          "JetBrainsMono-Italic[wght].ttf",
+          "JetBrainsMono[wght].ttf"
+        ],
+        "weights": [
+          {
+            "min": 100,
+            "max": 800
+          }
+        ],
+        "weight": 600,
+        "strong": 800
+      },
+      "ornament": {
+        "id": "notosansrunic",
+        "family": "Noto Sans Runic",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/notosansrunic",
+        "files": [
+          "NotoSansRunic-Regular.ttf"
+        ],
+        "weights": [
+          {
+            "min": 400,
+            "max": 400
+          }
+        ],
+        "weight": 400,
+        "strong": 400
+      }
+    },
+    "kept": []
+  },
+  "theme": "dark"
+}

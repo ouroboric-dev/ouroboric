@@ -1,0 +1,323 @@
+{
+  "step": "playground",
+  "choice": {
+    "preset": "yours",
+    "t-wordmark": "cinzel",
+    "t-display": "cinzel",
+    "t-heading": "literata",
+    "t-body": "inter",
+    "t-ui": "jetbrainsmono",
+    "t-mono": "jetbrainsmono",
+    "t-ornament": "notosansrunic",
+    "f-base": "16",
+    "f-ratio": "1.333",
+    "f-leading": "1.5",
+    "f-space": "comfortable",
+    "f-radius": "crisp",
+    "f-elevation": "lifted",
+    "f-motion": "precise",
+    "f-focus": "text",
+    "f-target": "32",
+    "f-target-touch": "44",
+    "f-breakpoints": "standard",
+    "c-button": "filled",
+    "c-link": "colour",
+    "c-card": "raised",
+    "c-message": "tint",
+    "c-nav": "left",
+    "c-image": "rounded",
+    "c-icons": "outline",
+    "custom-accent-text": "#B83A00 | #F24B00",
+    "custom-ok": "#197B35 | #1E9540",
+    "custom-warn": "#916100 | #B07600",
+    "custom-crit": "#CF222E | #F5313F"
+  },
+  "reason": "",
+  "date": "2026-12-18",
+  "result": {
+    "tokens": {
+      "$comment": "Ouroboric design tokens. Source of truth: README.md in this folder.",
+      "languages": [
+        "en"
+      ],
+      "accepted": [],
+      "dark": {
+        "bg": "#0B0D12",
+        "surface": "#14171F",
+        "border": "#2A303C",
+        "text": "#EDEFF3",
+        "muted": "#9AA3B2",
+        "accent": "#FF4F00",
+        "accent-text": "#F24B00",
+        "on-accent": "#0B0D12",
+        "ok": "#1E9540",
+        "warn": "#B07600",
+        "crit": "#F5313F"
+      },
+      "light": {
+        "bg": "#FFFFFF",
+        "surface": "#F4F5F7",
+        "border": "#D8DCE3",
+        "text": "#0B0D12",
+        "muted": "#4F5868",
+        "accent": "#FF4F00",
+        "accent-text": "#B83A00",
+        "on-accent": "#0B0D12",
+        "ok": "#197B35",
+        "warn": "#916100",
+        "crit": "#CF222E"
+      },
+      "type": {
+        "fonts": {
+          "wordmark": {
+            "family": "Cinzel",
+            "fallback": "Georgia, 'Times New Roman', serif",
+            "weights": [
+              400,
+              600
+            ],
+            "weight": 600,
+            "strong": 400,
+            "files": "fonts/cinzel",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/cinzel"
+          },
+          "display": {
+            "family": "Cinzel",
+            "fallback": "Georgia, 'Times New Roman', serif",
+            "weights": [
+              400
+            ],
+            "weight": 400,
+            "strong": 400,
+            "files": "fonts/cinzel",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/cinzel"
+          },
+          "heading": {
+            "family": "Literata",
+            "fallback": "Georgia, 'Times New Roman', serif",
+            "weights": [
+              400,
+              600
+            ],
+            "weight": 400,
+            "strong": 600,
+            "files": "fonts/literata",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/literata"
+          },
+          "body": {
+            "family": "Inter",
+            "fallback": "Helvetica, Arial, sans-serif",
+            "weights": [
+              300,
+              400,
+              600,
+              700
+            ],
+            "weight": 300,
+            "strong": 600,
+            "files": "fonts/inter",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/inter"
+          },
+          "ui": {
+            "family": "JetBrains Mono",
+            "fallback": "ui-monospace, monospace",
+            "weights": [
+              400,
+              500,
+              600,
+              800
+            ],
+            "weight": 600,
+            "strong": 800,
+            "files": "fonts/jetbrainsmono",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/jetbrainsmono"
+          },
+          "mono": {
+            "family": "JetBrains Mono",
+            "fallback": "ui-monospace, monospace",
+            "weights": [
+              400,
+              600,
+              800
+            ],
+            "weight": 600,
+            "strong": 800,
+            "files": "fonts/jetbrainsmono",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/jetbrainsmono"
+          },
+          "ornament": {
+            "family": "Noto Sans Runic",
+            "fallback": "cursive",
+            "weights": [
+              400
+            ],
+            "weight": 400,
+            "strong": 400,
+            "files": "fonts/notosansrunic",
+            "licence": "OFL-1.1",
+            "source": "https://github.com/google/fonts/tree/895af76d6841ae610c0da16f38852b890260d2e2/ofl/notosansrunic"
+          },
+          "initial": {
+            "family": "Cinzel",
+            "fallback": "Georgia, serif",
+            "weights": [
+              800
+            ]
+          }
+        },
+        "scale": {
+          "base": 16,
+          "ratio": 1.333,
+          "minimum": 16,
+          "sizes": {
+            "small": 14,
+            "body": 16,
+            "h3": 21.3,
+            "h2": 28.4,
+            "h1": 37.9,
+            "display": 50.5,
+            "display-xl": 67.3
+          },
+          "lineHeight": {
+            "body": 1.5,
+            "heading": 1.2,
+            "display": 1.1
+          },
+          "h4": {
+            "size": "1.125rem",
+            "leading": 1.3,
+            "role": "heading",
+            "weight": 600
+          },
+          "ui": {
+            "size": "0.875rem",
+            "leading": 1.45,
+            "role": "ui"
+          },
+          "caption": {
+            "size": "0.75rem",
+            "leading": 1.4,
+            "role": "ui",
+            "weight": 400
+          },
+          "mono": {
+            "size": "0.875em",
+            "leading": 1.5,
+            "role": "mono",
+            "weight": 400
+          }
+        }
+      },
+      "space": [
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64
+      ],
+      "radius": {
+        "sm": 2,
+        "md": 4,
+        "lg": 6,
+        "button": 4
+      },
+      "elevation": {
+        "card": "0 2px 4px rgba(0, 0, 0, .08), 0 10px 28px rgba(0, 0, 0, .12)",
+        "overlay": "0 16px 48px rgba(0, 0, 0, .24)"
+      },
+      "motion": {
+        "distance": 4,
+        "duration": 150,
+        "easing": "cubic-bezier(.2, 0, 0, 1)",
+        "reduced": "none"
+      },
+      "focus": {
+        "role": "text",
+        "width": 2,
+        "offset": 2,
+        "on-accent-role": "on-accent"
+      },
+      "target": 32,
+      "target-touch": 44,
+      "breakpoints": [
+        640,
+        960,
+        1280
+      ],
+      "icons": {
+        "set": "lucide",
+        "path": "open",
+        "version": "1.89.0",
+        "style": "outline",
+        "files": "icons",
+        "licence": "ISC",
+        "source": "https://github.com/lucide-icons/lucide/releases/tag/1.89.0"
+      },
+      "icon-sizes": [
+        16,
+        20,
+        24
+      ],
+      "components": {
+        "button": "filled",
+        "link": "colour",
+        "card": "raised",
+        "message": "tint",
+        "nav": "left",
+        "image": "rounded",
+        "icons": "outline"
+      }
+    },
+    "kept": [
+      {
+        "check": "focus:light:on-accent",
+        "value": "#0B0D12/#0B0D12",
+        "reason": "on-accent is a foreground role, never a surface; the ring's visibility on the accent fill is graded separately at 5.89:1; PAIRS makes 3:1 unreachable by construction"
+      }
+    ],
+    "copy": [
+      {
+        "dir": "cinzel",
+        "files": [
+          "Cinzel[wght].ttf"
+        ]
+      },
+      {
+        "dir": "literata",
+        "files": [
+          "Literata-Italic[opsz,wght].ttf",
+          "Literata[opsz,wght].ttf"
+        ]
+      },
+      {
+        "dir": "inter",
+        "files": [
+          "Inter-Italic[opsz,wght].ttf",
+          "Inter[opsz,wght].ttf"
+        ]
+      },
+      {
+        "dir": "jetbrainsmono",
+        "files": [
+          "JetBrainsMono-Italic[wght].ttf",
+          "JetBrainsMono[wght].ttf"
+        ]
+      },
+      {
+        "dir": "notosansrunic",
+        "files": [
+          "NotoSansRunic-Regular.ttf"
+        ]
+      }
+    ]
+  },
+  "theme": "system"
+}

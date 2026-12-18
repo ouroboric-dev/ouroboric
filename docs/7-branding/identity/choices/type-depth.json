@@ -1,0 +1,28 @@
+{
+  "step": "type-depth",
+  "choice": {
+    "more-neutral-sans": "none",
+    "more-quirky-sans": "none",
+    "more-elegant-sans": "none",
+    "more-old-style-serif": "newsreader",
+    "more-text-serif": "gelasio",
+    "more-slab-serif": "none",
+    "more-mono": "none"
+  },
+  "reason": "",
+  "date": "2026-12-16",
+  "result": {
+    "favourites": [
+      "inter",
+      "spacegrotesk",
+      "josefinsans",
+      "lora",
+      "literata",
+      "rokkitt",
+      "jetbrainsmono",
+      "newsreader",
+      "gelasio"
+    ]
+  },
+  "theme": "dark"
+}

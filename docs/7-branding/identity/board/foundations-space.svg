@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 230" width="520" height="230">
+<rect x="0" y="0" width="520" height="230" fill="#FFFFFF"/>
+<rect x="130" y="10" width="32" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="25" font-family="sans-serif" font-size="14" fill="#0B0D12">step 1: 8 px</text>
+<rect x="130" y="40" width="48" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="55" font-family="sans-serif" font-size="14" fill="#0B0D12">step 2: 12 px</text>
+<rect x="130" y="70" width="64" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="85" font-family="sans-serif" font-size="14" fill="#0B0D12">step 3: 16 px</text>
+<rect x="130" y="100" width="96" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="115" font-family="sans-serif" font-size="14" fill="#0B0D12">step 4: 24 px</text>
+<rect x="130" y="130" width="128" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="145" font-family="sans-serif" font-size="14" fill="#0B0D12">step 5: 32 px</text>
+<rect x="130" y="160" width="192" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="175" font-family="sans-serif" font-size="14" fill="#0B0D12">step 6: 48 px</text>
+<rect x="130" y="190" width="256" height="20" fill="#0B0D12" fill-opacity="0.75"/>
+<text x="10" y="205" font-family="sans-serif" font-size="14" fill="#0B0D12">step 7: 64 px</text>
+</svg>
