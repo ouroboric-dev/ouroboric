@@ -30,16 +30,13 @@ first="$(head -n 1 "$OUT")"
 check "the first line names the source, a commit and the sha256 of the source" \
   bash -c "[[ '$first' =~ ^'/* Copy of ouroboric docs/7-branding/identity/tokens.css at '[0-9a-f]{40}', sha256 $sha. Written by scripts/tokens-copy.sh: do not edit. */'\$ ]]"
 check "the source's text follows the first line" bash -c "tail -n +2 '$OUT' | head -n \$(wc -l <'$TOKENS_COPY_SOURCE') | cmp -s - '$TOKENS_COPY_SOURCE'"
-light="$(awk '/^:root\[data-theme="light"\]/,/^}/' "$OUT")"
+light="$(awk '/^:root \{/,/^}/' "$OUT")"
 dark="$(awk '/^:root\[data-theme="dark"\]/,/^}/' "$OUT")"
-check "the light rule holds the light accent-text" grep -q -F -- '--accent-text: #B83A00;' <<<"$light"
-check "the light rule holds color-scheme: light" grep -q -F -- 'color-scheme: light;' <<<"$light"
-check "the dark rule holds the dark accent-text" grep -q -F -- '--accent-text: #FF4F00;' <<<"$dark"
-check "the dark rule holds the dark bg" grep -q -F -- '--bg: #0B0D12;' <<<"$dark"
-check "the dark rule holds color-scheme: dark" grep -q -F -- 'color-scheme: dark;' <<<"$dark"
-check "the rules do not repeat type tokens" bash -c "! grep -q -e '--font-' -e '--size-' <<<'$light$dark'"
-check "light and dark rules hold the same token names" \
-  bash -c "diff <(grep -o -e '--[a-z-]*:' <<<'$light') <(grep -o -e '--[a-z-]*:' <<<'$dark')"
+check "the copy is the first line and the source, nothing generated after it" \
+  bash -c "[ \$(wc -l <'$OUT') -eq \$(( \$(wc -l <'$TOKENS_COPY_SOURCE') + 1 )) ]"
+check "the light colours are the default :root block" grep -q -F -- '--color-accent-text: #B83A00;' <<<"$light"
+check "the dark colours are the data-theme dark rule" grep -q -F -- '--color-accent-text: #F24B00;' <<<"$dark"
+check "the dark rule holds the dark bg" grep -q -F -- '--color-bg: #0B0D12;' <<<"$dark"
 
 run "$S/tokens-copy.sh" --check "$OUT"
 check "--check exits 0 on a fresh copy" rc_is 0
@@ -66,12 +63,12 @@ check "--check exits 2 for a missing FILE" rc_is 2
 check "and names the file" has "absent.css"
 
 # A token in one mode only.
-awk '!/--warn: #9A6700;/' "$T/source-orig.css" >"$TOKENS_COPY_SOURCE"
+awk '!/--color-warn: #B07600;/' "$T/source-orig.css" >"$TOKENS_COPY_SOURCE"
 run "$S/tokens-copy.sh" "$T/one.css"
 check "a token only in the dark block is refused, exit 2" rc_is 2
-check "and the message names the token" has "--warn"
+check "and the message names the token" has "--color-warn"
 check "and no file is written" test ! -e "$T/one.css"
-awk '!/--ok: #3FB950;/' "$T/source-orig.css" >"$TOKENS_COPY_SOURCE"
+awk '!/--color-ok: #197B35;/' "$T/source-orig.css" >"$TOKENS_COPY_SOURCE"
 run "$S/tokens-copy.sh" "$T/two.css"
 check "a token only in the light block is refused, exit 2" rc_is 2
 run "$S/tokens-copy.sh" --check "$OUT"
@@ -90,11 +87,20 @@ check "and the message says so" has "tokens-copy:"
 check "and nothing is created" test ! -e "$T/no-such-folder"
 
 # A token named twice in one mode.
-awk '{ print } /--warn: #9A6700;/ { print "    --warn: #9A6701;" }' "$T/source-orig.css" >"$T/dup.css"
+awk '{ print } /--color-ok: #197B35;/ { print "  --color-ok: #197B36;" }' "$T/source-orig.css" >"$T/dup.css"
 export TOKENS_COPY_SOURCE="$T/dup.css"
 run "$S/tokens-copy.sh" "$T/dup-out.css"
 check "a token named twice in one mode is refused, exit 2" rc_is 2
-check "and the message names the token" has "--warn"
+check "and the message names the token" has "--color-ok"
+
+# The system-dark block and the data-theme dark rule disagree.
+awk '/^@media \(prefers-color-scheme: dark\)/ { m = 1 } m && /--color-bg: #0B0D12;/ { sub(/#0B0D12/, "#0B0D13") } /^}/ { m = 0 } 1' \
+  "$T/source-orig.css" >"$T/split.css"
+export TOKENS_COPY_SOURCE="$T/split.css"
+run "$S/tokens-copy.sh" "$T/split-out.css"
+check "a system-dark block unlike the dark rule is refused, exit 2" rc_is 2
+check "and the message names the token" has "--color-bg"
+check "and no file is written" test ! -e "$T/split-out.css"
 unset TOKENS_COPY_SOURCE
 
 run "$S/tokens-copy.sh"
