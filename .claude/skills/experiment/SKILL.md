@@ -38,7 +38,13 @@ few, say so and offer `scripts/experiment.py extend --out DIR --repeats N`, then
 ## 4. Diagnose and retro
 
 `scripts/experiment.py diagnose --spec experiment.yaml --out DIR --weights WEIGHTS.yaml` writes `DIR/diagnostics.json` (noise
-floor, power, saturation, order, weight dominance, confounding); read it, do not estimate. Then run the two retros (the factory's, and the experiment's method) once their steps exist.
+floor, power, saturation, order, weight dominance, confounding); read it, do not estimate.
+
+Retro A (the factory's) reads a blind copy, never the experiment folder: `python3 -I scripts/experiment-retro-copy.py DIR RETRO_DIR`
+(`RETRO_DIR` must not exist). It holds each cell's record with the causes of its harness repairs, its ledger and its implementer
+transcripts, with blind arm labels and no model, operator or path; its `README.md` says so. Give the step that folder as its
+project. If the script refuses with a name still in a file, fix the cause; never hand the step the experiment folder. Run Retro B
+(the method) once its step exists.
 
 ## 5. Record
 

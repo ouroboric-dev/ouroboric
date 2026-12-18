@@ -57,4 +57,24 @@ check "a task still doing with no failure given is invalid, not a pass" py '
 assert ek.classify(load("invalid-doing"), "leaf-T001", None)[0] == "invalid"'
 check "a task missing from the record is invalid" py '
 assert ek.classify(load("pass"), "nope", None) == ("invalid", "task not in the record")'
+check "harness_causes: why each output was refused or repaired, after the cell's start, with no model or provider name" py '
+import json
+L = lambda **kw: json.dumps(dict({"schema": "ygg.ledger/v1"}, **kw))
+lines = [
+    L(seq=1, event="output_refused", **{"ygg.node.id": "design", "gen_ai.agent.name": "planner", "ygg.note": "upstream"}),
+    L(seq=2, event="node_started", **{"ygg.node.id": "t1-implement"}),
+    L(seq=3, event="output_refused", **{"ygg.node.id": "t1-implement", "gen_ai.agent.name": "implementer", "ygg.attempt": 2,
+       "gen_ai.request.model": "local/secret-model", "ygg.agent.adapter": "opencode", "ygg.result": "the output is not a valid ygg.x/v1",
+       "ygg.note": "turn-limit"}),
+    L(seq=4, event="output_repaired", **{"ygg.node.id": "t1-implement", "gen_ai.agent.name": "implementer", "ygg.attempt": 3,
+       "gen_ai.request.model": "local/secret-model", "ygg.result": "the output is a valid ygg.x/v1", "ygg.note": "ygg.x/v1"}),
+]
+got = ek.harness_causes("\n".join(lines) + "\n", after_seq=1)
+assert got == [
+    {"seq": 3, "event": "output_refused", "node": "t1-implement", "role": "implementer", "attempt": 2,
+     "result": "the output is not a valid ygg.x/v1", "note": "turn-limit"},
+    {"seq": 4, "event": "output_repaired", "node": "t1-implement", "role": "implementer", "attempt": 3,
+     "result": "the output is a valid ygg.x/v1", "note": "ygg.x/v1"}], got
+assert "secret-model" not in json.dumps(got)
+assert ek.harness_causes("", 0) == []'
 exit "$fail"

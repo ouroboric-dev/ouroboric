@@ -9,6 +9,8 @@ value must not look like a good one. The cell's `compactions` come from the runn
 """
 from __future__ import annotations
 
+import json
+
 # What the runner reports when it, and not the model, broke the cell (§5.3). The time cap is the model's.
 INFRASTRUCTURE = ("out of memory", "server unreachable", "check-unavailable")
 TIME_CAP = "time cap"
@@ -29,6 +31,25 @@ def harness_repairs(metrics: dict) -> int:
     """The record's harness health of the whole run: repaired answers and blocked ones."""
     harness = metrics.get("harness") or {}
     return sum((harness.get("repaired") or {}).values()) + len(harness.get("blocked") or [])
+
+
+def harness_causes(ledger_text: str, after_seq: int = 0) -> list:
+    """Why the harness got in the way, one entry for each refused or repaired output of the lines after `after_seq`
+    (the frozen run's own lines come before it): the node, the role, the attempt, Odin's result and its note. No model,
+    provider or agent name: the entry goes into a record a blind reader sees. Unreadable lines are skipped."""
+    out = []
+    for line in ledger_text.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("event") not in ("output_refused", "output_repaired") or not isinstance(e.get("seq"), int) \
+                or e["seq"] <= after_seq:
+            continue
+        out.append({"seq": e["seq"], "event": e["event"], "node": e.get("ygg.node.id", ""),
+                    "role": e.get("gen_ai.agent.name", ""), "attempt": e.get("ygg.attempt"),
+                    "result": e.get("ygg.result", ""), "note": e.get("ygg.note", "")})
+    return out
 
 
 def cell_kpis(metrics: dict, task_id: str, compactions, upstream_ms: int = 0, upstream_repairs: int = 0) -> dict:
