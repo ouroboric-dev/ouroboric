@@ -61,8 +61,16 @@ To add the favicon to a page:
    colour from the tokens. The dot is about 10 of the favicon's 32 units across, with a clear gap to
    the snake, so the ring keeps its whole shape. It is added in new files beside the favicon
    (`favicon-<state>.svg`). `favicon.svg` and the other logo files stay as they are. Don't recolour
-   the snake, animate the favicon or put a dot on the icon or the full logo. The first user is the
-   graph editor (Hlidskjalf), which shows the state of a run this way (Odin's `DESIGN.md`, "The tab").
+   the snake or put a dot on the icon or the full logo. The first user is the graph editor (Hlidskjalf), which
+   shows the state of a run this way (Odin's `DESIGN.md`, "The tab").
+
+   **The dot may flash, and nothing else may move.** Decided 2026-12-18 (founder). While the page is in a
+   background tab, the page may swap the icon's `href` between the dotted file and the plain `favicon.svg`
+   about once a second, so the dot blinks and the operator sees the state without looking at the page. The ring
+   and the snake never move or change shape, and no file is animated: each file is a still drawing. The dot is
+   steady when the page is in view, when the person turned motion off in the page's settings, and when the
+   system asks for reduced motion. A page that flashes the dot gives the person that switch, and honours the
+   system's wish, which wins. The rate stays under three flashes a second.
 
 ## How it was made
 
