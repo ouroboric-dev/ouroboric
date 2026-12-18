@@ -309,7 +309,7 @@ components are in its own sections.
 - **Diagram inverse** (class `inverse`): a text-coloured fill with `bg` text, for emphasis.
 - **Icons**: Lucide 1.89.0, outline: a 2 px stroke on a 24 px canvas, round ends and joins, in the colour of the text
   around it. The files are in `docs/7-branding/identity/icons/`: Asgard's minimum list of 29, and for tools `monitor`,
-  `minus`, `maximize`, `file-text` and `pause` (34 files). Sizes 16, 20 and 24 px (`--icon-1` … `--icon-3`): 16 px in a control
+  `minus`, `maximize`, `file-text`, `pause`, `circle`, `play` and `clock` (37 files). Sizes 16, 20 and 24 px (`--icon-1` … `--icon-3`): 16 px in a control
   and beside UI text.
 
 Diagrams are set in Inter, the body face, and rendered twice, light and dark, from `tokens.json` by
