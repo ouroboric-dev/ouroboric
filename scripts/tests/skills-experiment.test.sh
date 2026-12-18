@@ -19,12 +19,12 @@ no_operator() { ! grep -qE "/home/|/Users/|C:\\\\|\\\$HOME|~/" "$SKILL"; }
 check "it names no home path" no_operator
 order() {
   local last=0 w n
-  for w in "experiment.py plan" "experiment-smoke.py" "experiment.py run" "experiment.py report" "experiment.py diagnose" "experiment-retro-copy.py" "experiment-record.py --mimir"; do
+  for w in "experiment.py plan" "experiment-smoke.py" "experiment.py run" "experiment.py report" "experiment.py diagnose" "experiment-retro.py" "experiment-record.py --mimir"; do
     n="$(grep -n -m1 -F -- "$w" "$SKILL" | cut -d: -f1)"
     [ -n "$n" ] && [ "$n" -gt "$last" ] || { echo "out of order or missing: $w"; return 1; }
     last="$n"
   done
 }
-check "the steps come in order: plan, smoke, run, report, diagnose, retro copy, record" order
+check "the steps come in order: plan, smoke, run, report, diagnose, retros, record" order
 check "it says where to ask the operator" grep -q "Ask the operator" "$SKILL"
 exit "$fail"
