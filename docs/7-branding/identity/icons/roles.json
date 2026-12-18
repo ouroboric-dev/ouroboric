@@ -1,4 +1,7 @@
 {
+  "circle": "circle",
+  "clock": "clock",
   "file-text": "file-text",
-  "maximize": "maximize"
+  "maximize": "maximize",
+  "play": "play"
 }

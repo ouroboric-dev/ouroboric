@@ -184,7 +184,7 @@ The files are in [`icons/`](icons/), one SVG per name, each drawn in the colour 
 | Family | Lucide 1.89.0, outline, and no other set | `icons` in `tokens.json` | brand |
 | Stroke | 2 px on a 24 px canvas, round ends and joins | — | brand |
 | Sizes | 16, 20, 24 px | `--icon-1` … `--icon-3`; `icon-sizes` | scale |
-| Names | Asgard's minimum list of 29, and for tools `monitor`, `minus`, `maximize`, `file-text`, `pause` (34 files) | the files in `icons/` | list |
+| Names | Asgard's minimum list of 29, and for tools `monitor`, `minus`, `maximize`, `file-text`, `pause`, `circle`, `play`, `clock` (37 files) | the files in `icons/` | list |
 | Name | an icon-only control has an accessible name and a tooltip | — | floor |
 | Contrast | an icon that carries meaning alone: 3:1 against the colours next to it | — | floor |
 
