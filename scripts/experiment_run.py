@@ -19,7 +19,7 @@ import json
 import shutil
 import signal
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import experiment_kpis as ek
@@ -58,6 +58,7 @@ class Outcome:
     ygg_build: str
     task_id: str
     upstream_repairs: int = 0  # the frozen run's own harness repairs (a setup that landed tasks for real); taken off
+    harness_causes: list = field(default_factory=list)  # why the harness got in the way, from the cell's own ledger lines
 
 
 def _sha(path) -> str:
@@ -183,7 +184,8 @@ def _attempt(spec, arm, cell, engine, out, rec, loaded):
             return dict(rec, **{"class": "invalid", "reason": why, "kpis": {}}), None
     outcome = engine.run_cell(spec, arm, cell, out / "project")
     rec.update(run_id=outcome.run_id, ygg_build=outcome.ygg_build, ledger_sha256=outcome.ledger_sha256,
-               upstream_ms=outcome.upstream_ms, upstream_repairs=outcome.upstream_repairs, task_id=outcome.task_id)
+               upstream_ms=outcome.upstream_ms, upstream_repairs=outcome.upstream_repairs, task_id=outcome.task_id,
+               harness_causes=outcome.harness_causes)
     cls, why = ek.classify(outcome.metrics, outcome.task_id, outcome.failure)
     try:
         kpis = ek.cell_kpis(outcome.metrics, outcome.task_id, outcome.compactions, outcome.upstream_ms,

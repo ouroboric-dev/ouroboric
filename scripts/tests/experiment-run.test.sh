@@ -50,6 +50,16 @@ assert r["class"] == "pass" and r["run_id"].startswith("run-") and r["ygg_build"
 assert r["kpis"]["compactions"] == 2 and abs(r["kpis"]["active_time_min"] - 839000 / 60000) < 1e-9, r["kpis"]
 assert set(r["layer_hashes"]) == {"weights", "engine", "harness", "reasoning"} and len(r["comparability_sha256"]) == 64'
 fresh
+check "the cell record holds the causes of the harness repairs, not only their count" py '
+spec = es.load_spec(FIX); eng = FakeEngine()
+cause = {"seq": 3, "event": "output_refused", "node": "leaf-t001-implement", "role": "implementer", "attempt": 1, "result": "x", "note": "turn-limit"}
+orig = eng.run_cell
+def run_cell(spec, arm, cell, project):
+    o = orig(spec, arm, cell, project); o.harness_causes = [cause]; return o
+eng.run_cell = run_cell
+er.run_experiment(spec, FIX, eng, out, reuse="no")
+assert json.load(open(out / "cells" / "baseline-0.json"))["harness_causes"] == [cause]'
+fresh
 check "a cell that is already written is not run again" py '
 spec = es.load_spec(FIX); eng = FakeEngine(); er.run_experiment(spec, FIX, eng, out, reuse="no")
 eng2 = FakeEngine(); er.run_experiment(spec, FIX, eng2, out, reuse="no")
