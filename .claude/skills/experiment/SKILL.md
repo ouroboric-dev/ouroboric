@@ -40,11 +40,15 @@ few, say so and offer `scripts/experiment.py extend --out DIR --repeats N`, then
 `scripts/experiment.py diagnose --spec experiment.yaml --out DIR --weights WEIGHTS.yaml` writes `DIR/diagnostics.json` (noise
 floor, power, saturation, order, weight dominance, confounding); read it, do not estimate.
 
-Retro A (the factory's) reads a blind copy, never the experiment folder: `python3 -I scripts/experiment-retro-copy.py DIR RETRO_DIR`
-(`RETRO_DIR` must not exist). It holds each cell's record with the causes of its harness repairs, its ledger and its implementer
-transcripts, with blind arm labels and no model, operator or path; its `README.md` says so. Give the step that folder as its
-project. If the script refuses with a name still in a file, fix the cause; never hand the step the experiment folder. Run Retro B
-(the method) once its step exists.
+The retros cost what the operator's `retrospective` role costs: ask the operator before you run them. Run
+`python3 -I scripts/experiment-retro.py --experiment DIR --config FACTORY.yaml --out RETRO_DIR --dry-run` first (the config is the
+operator's, with `roles.retrospective` and the libraries `jormungandr` and `havamal`; `RETRO_DIR` must not exist), then without
+`--dry-run`. It makes the blind copy and runs Retro A (the factory's) and Retro B (the method's) through `ygg run`; `--retro a|b`
+runs one. Neither reads the experiment folder: they read `RETRO_DIR/copy`, which holds each cell's record with the causes of its
+harness repairs, its ledger and its implementer transcripts, with blind arm labels and no model, operator or path. The output
+is `RETRO_DIR/a/retro-a.json` and `RETRO_DIR/b/retro-b.json`; the script prints their paths. Show them as they are; a suggestion
+drawn from a `screening:` result is a hypothesis to test. If the script says a name is still in a file, fix the cause.
+`scripts/experiment-retro-copy.py DIR COPY_DIR` makes the copy alone.
 
 ## 5. Record
 
