@@ -91,6 +91,15 @@ FAKE_METRICS="$M/pass.json"; export FAKE_FROZEN_REPAIRS=1; cellroot
 check "the harness repairs of the frozen run (the setup's) are taken off the cell's" py '
 o = engine().run_cell(spec, arm, cell, T / "cells"); assert o.upstream_repairs == 1, o.upstream_repairs'
 unset FAKE_FROZEN_REPAIRS; cellroot
+# The frozen run's ledger holds a refused output of its own (seq 1); the cell's run adds one of its own (seq 2).
+cp "$R/ledger.jsonl" "$T/ledger.orig"
+printf '{"seq":1,"event":"output_refused","ygg.node.id":"design","gen_ai.agent.name":"planner"}\n' >> "$R/ledger.jsonl"
+export FAKE_EVENT='{"seq":2,"event":"output_refused","ygg.node.id":"leaf-t001-implement","gen_ai.agent.name":"implementer","ygg.attempt":1,"gen_ai.request.model":"local/m","ygg.note":"turn-limit"}'
+check "the cell's harness causes are the refused and repaired lines its own run wrote, not the frozen run's" py '
+o = engine().run_cell(spec, arm, cell, T / "cells")
+assert [c["node"] for c in o.harness_causes] == ["leaf-t001-implement"], o.harness_causes
+assert o.harness_causes[0]["note"] == "turn-limit" and "local/m" not in str(o.harness_causes), o.harness_causes'
+unset FAKE_EVENT; cp "$T/ledger.orig" "$R/ledger.jsonl"; cellroot
 check "the cell's config: the arm's local model for the implementer, the stop at an escalation, the base's other roles" py '
 import yaml
 e = engine(); e.run_cell(spec, arm, cell, T / "cells")

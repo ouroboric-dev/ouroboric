@@ -224,6 +224,7 @@ class ExperimentEngine:
         (cell_dir / "factory.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
         ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
         task_id = self.task_id()
+        frozen_seq = self._last_seq(ledger)  # the lines up to here are the frozen run's: not the cell's causes
         rc, out, timed_out = self._ygg("resume", run_id, "--project", str(proj), timeout=self.time_cap_s,
                                        stop_when=lambda: self._task_done(ledger, task_id))
         (cell_dir / "resume.txt").write_text(out)
@@ -243,7 +244,19 @@ class ExperimentEngine:
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,
                        ledger_sha256=_sha(ledger) if ledger.exists() else "", upstream_ms=upstream,
                        compactions=self._compactions(metrics, task_id), ygg_build=self.env()["ygg_build"],
-                       task_id=task_id, upstream_repairs=self.upstream_repairs())
+                       task_id=task_id, upstream_repairs=self.upstream_repairs(),
+                       harness_causes=ek.harness_causes(ledger.read_text() if ledger.exists() else "", frozen_seq))
+
+    @staticmethod
+    def _last_seq(ledger: Path) -> int:
+        last = 0
+        for line in ledger.read_text().splitlines() if ledger.exists() else []:
+            try:
+                seq = json.loads(line).get("seq")
+            except ValueError:
+                continue
+            last = seq if isinstance(seq, int) else last
+        return last
 
     @staticmethod
     def _compactions(metrics: dict, task_id: str):
