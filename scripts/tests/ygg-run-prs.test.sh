@@ -22,7 +22,7 @@ g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 # The leaf odin: a bare remote named odin.git. The umbrella (PROJ) is a git repo with a bare remote of its own and the
 # leaf as a submodule; the pin is the leaf's base commit. The run then landed two commits in the leaf and published
 # documents and moved the pointer in the umbrella.
-W="$T/work"; PROJ="$W/clone/products/yggdrasil"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"; UREMOTE="$T/remote/yggdrasil.git"
+W="$T/work"; PROJ="$W/project"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"; UREMOTE="$T/remote/yggdrasil.git"
 mkdir -p "$LEAF" "$T/remote"; git init -q --bare -b main "$REMOTE"; git init -q --bare -b main "$UREMOTE"
 git -C "$LEAF" init -q -b main; git -C "$LEAF" remote add origin "$REMOTE"
 echo a >"$LEAF/a.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
@@ -151,6 +151,11 @@ check "after-merge: the body holds no local path" bash -c '! grep -q -F -e "/hom
 check "after-merge: umbrella-pr.txt records it" bash -c 'grep -q "yggdrasil https://github.example/ouroboric-dev/odin/pull/7 backlog/B-001-$2" "$1/umbrella-pr.txt"' _ "$W" "$RID"
 prs --after-merge "$W"
 check "after-merge: a second call: exit 2, already opened" bash -c '[ "$1" -eq 2 ] && grep -q already "$2"' _ "$rc" "$T/err"
+
+# a machine with no git identity: the commit is made as "ygg", not refused
+rm -f "$W/umbrella-pr.txt"; git -C "$PROJ" checkout -q main; git -C "$PROJ" branch -q -D "backlog/B-001-$RID"; git -C "$UREMOTE" update-ref -d "$UB"
+run env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$S" --after-merge "$W"
+check "after-merge with no git identity: exit 0, the commit is by ygg" bash -c '[ "$1" -eq 0 ] && [ "$(git -C "$2" log -1 --format=%an "$3")" = ygg ]' _ "$rc" "$UREMOTE" "$UB"
 
 # --- --base stacks on another branch
 rm -f "$W/prs.txt" "$T/calls"; git -C "$REMOTE" update-ref -d "refs/heads/backlog/B-001-$RID"

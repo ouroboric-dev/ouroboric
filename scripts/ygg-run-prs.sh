@@ -35,8 +35,8 @@ done
 [ -n "$work" ] || usage
 for tool in git jq; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 work="$(cd "$work" 2>/dev/null && pwd)" || fail "no folder $work"
-proj="$work/clone/products/yggdrasil"
-[ -d "$proj/.factory/runs" ] && [ -f "$work/brief.md" ] || fail "$work is not a folder of ygg-backlog-run.sh (no clone/products/yggdrasil/.factory/runs and brief.md)"
+proj="$work/project"
+[ -d "$proj/.factory/runs" ] && [ -f "$work/brief.md" ] || fail "$work is not a folder of ygg-backlog-run.sh (no project/.factory/runs and brief.md)"
 if [ -z "$run_id" ]; then
   mapfile -t found < <(find "$proj/.factory/runs" -mindepth 2 -maxdepth 2 -name run.json -printf '%h\n' | sort)
   [ "${#found[@]}" -eq 1 ] || fail "${#found[@]} runs in $work; name one with --run ID"
@@ -115,7 +115,10 @@ if [ "$after" = 1 ]; then
     git -C "$proj/$path" checkout -q --detach "$mc" || fail "cannot check out $mc in $path"
     git -C "$proj" add -- "$path" || fail "cannot stage the pointer of $path"
   done
-  git -C "$proj" commit -q -m "$title ($item): the change's documents and the pointers to its merged pull requests
+  # the operator's own git identity; a machine with none (a fresh one, a test) gets the one Odin's commits have
+  ident=()
+  [ -n "$(git -C "$proj" config user.email 2>/dev/null)" ] || ident=(-c user.name=ygg -c user.email=ygg@example.invalid)
+  git -C "$proj" "${ident[@]}" commit -q -m "$title ($item): the change's documents and the pointers to its merged pull requests
 
 Opened by ygg-run-prs.sh from the run $rid." || fail "nothing to commit: the documents and the pointers are already on the main of $urepo"
   "$AS_BOT" "$urepo" git -C "$proj" push -q origin "$branch" || fail "the push to $urepo failed; nothing was opened"
