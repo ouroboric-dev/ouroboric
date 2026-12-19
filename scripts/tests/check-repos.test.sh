@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for check-repos.sh's ruleset check against a fake gh.   scripts/tests/check-repos.test.sh
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks images.
+# Sections: ruleset settings shared agents services operator make compose ci reviewfix blocks sync images.
+# shellcheck disable=SC2016 # the bash -c texts in the sync section are data: $1 and $2 are for the inner shell
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
@@ -407,6 +408,43 @@ check "blocks, a realm web template (Vitest): PASS" [ "${out%% *}" = PASS ]
 out="$(wcheck blocks blk-absent)"
 check "blocks, no clone: FAIL, no local clone" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'no local clone' <<<\"\$1\"" _ "$out"
 check "blocks, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw blocks"
+
+fi
+
+if shard sync; then
+# sync (OU-WI-11): an umbrella has `make sync` and the same scripts/sync-submodules.sh as Ouroboric's.
+SW="$T/sync-root"; mkdir -p "$SW"
+scr() { mkdir -p "$SW/$1/scripts"; cp "$HERE/../sync-submodules.sh" "$SW/$1/scripts/sync-submodules.sh"; }
+mks() { mkdir -p "$SW/$1"; printf '%b' "$2" >"$SW/$1/Makefile"; }
+scheck() { CHECK_REPOS_ROOT="$SW" "$HERE/../check-repos.sh" --check sync "$@"; }
+SYNC_MK='.PHONY: help sync\nhelp:\n\t@echo help\nsync:\n\t@scripts/sync-submodules.sh\n'
+mks ouroboric "$SYNC_MK"; scr ouroboric
+mks yggdrasil "$SYNC_MK"; scr yggdrasil
+mks asgard '.PHONY: help\nhelp:\n\t@echo help\n'; scr asgard
+mks plain '.PHONY: help\nhelp:\n\t@echo help\n'
+mks gm-nosync '.PHONY: help\nhelp:\n\t@echo help\n'; printf '[submodule "x"]\n\tpath = x\n\turl = u\n' >"$SW/gm-nosync/.gitmodules"
+mks yg2 "$SYNC_MK"; mkdir -p "$SW/yg2/scripts"; printf '#!/bin/sh\necho other\n' >"$SW/yg2/scripts/sync-submodules.sh"; printf '[submodule "x"]\n\tpath = x\n\turl = u\n' >"$SW/yg2/.gitmodules"
+mks yg3 "$SYNC_MK"; printf '[submodule "x"]\n\tpath = x\n\turl = u\n' >"$SW/yg3/.gitmodules"
+out="$(scheck ouroboric)"; rc=$?
+check "sync, the umbrella with the target and the script: PASS, exit 0" bash -c '[ "${1%% *}" = PASS ] && [ "$2" -eq 0 ]' _ "$out" "$rc"
+out="$(scheck yggdrasil)"
+check "sync, yggdrasil with the target and the same script: PASS" [ "${out%% *}" = PASS ]
+out="$(scheck asgard)"; rc=$?
+check "sync, an umbrella with no sync target: FAIL naming OU-WI-11 and the target, exit 1" bash -c '[ "${1%% *}" = FAIL ] && grep -q "OU-WI-11" <<<"$1" && grep -q "no target sync" <<<"$1" && [ "$2" -eq 1 ]' _ "$out" "$rc"
+out="$(scheck gm-nosync)"
+check "sync, a repo with a .gitmodules is an umbrella even when not listed: FAIL" bash -c '[ "${1%% *}" = FAIL ] && grep -q "no target sync" <<<"$1"' _ "$out"
+out="$(scheck plain)"
+check "sync, a repo with no submodules is not an umbrella: PASS" bash -c '[ "${1%% *}" = PASS ] && grep -q "not an umbrella" <<<"$1"' _ "$out"
+out="$(scheck yg2)"
+check "sync, a script that is not Ouroboric's copy: FAIL naming the script" bash -c '[ "${1%% *}" = FAIL ] && grep -q "differs" <<<"$1" && grep -q "sync-submodules.sh" <<<"$1"' _ "$out"
+out="$(scheck yg3)"
+check "sync, the target without the script: FAIL naming the script" bash -c '[ "${1%% *}" = FAIL ] && grep -q "no scripts/sync-submodules.sh" <<<"$1"' _ "$out"
+out="$(scheck sync-absent)"
+check "sync, no clone: FAIL, no local clone" bash -c '[ "${1%% *}" = FAIL ] && grep -q "no local clone" <<<"$1"' _ "$out"
+mks nomk-um ''; rm -f "$SW/nomk-um/Makefile"; printf '[submodule "x"]\n\tpath = x\n\turl = u\n' >"$SW/nomk-um/.gitmodules"
+out="$(scheck nomk-um)"
+check "sync, an umbrella with no Makefile: FAIL" bash -c '[ "${1%% *}" = FAIL ] && grep -q "no Makefile" <<<"$1"' _ "$out"
+check "sync, not in the default checks" bash -c "! sed -n 's/.*checks=(\\(settings.*\\))\$/\\1/p' '$HERE/../check-repos.sh' | grep -qw sync"
 
 fi
 
