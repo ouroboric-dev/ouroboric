@@ -189,7 +189,9 @@ R="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep . | ta
 if [ "$guard" -eq 1 ]; then
   # The run is expected to stop at guardrail-change when the task would land; the smoke approves it as the operator
   # would, and the checks below judge the run that went on.
-  stop_node="$(sed -n 's/^Run [^ ]* stopped at approval point \([a-z0-9-]*\)\..*/\1/p' "$work/run.txt" | tail -n 1)"
+  # Odin's output: "Run ID stopped at the hard approval point guardrail-change. Read DIR, then run:" and, under it,
+  # "  ygg approve ID NODE [--note ...]": the node is the one the approval names.
+  stop_node="$(sed -n 's/^ *ygg approve [^ ]* \([a-z0-9-]*\) .*/\1/p' "$work/run.txt" | tail -n 1)"
   gate_file="$R/gates/$stop_node-1.md"
   if [ "$run_rc" -eq 3 ] && [ -n "$R" ] && [ -n "$stop_node" ] && grep -q -s -F "(guardrail-change)" "$gate_file"; then
     verdict 0 "the run stopped at guardrail-change before the task landed (exit 3, node $stop_node)"

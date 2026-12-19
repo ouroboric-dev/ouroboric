@@ -114,7 +114,9 @@ stop() { # stop NODE: a hard stop at guardrail-change, as Odin writes it
   mkdir -p "$R/gates"
   printf '# Hard stop at node %s (guardrail-change)\n\n## Why\n\nthe change touches guarded paths:\n  main.go (the program the task changes)\n' "$1" >"$R/gates/$1-1.md"
   ev gate_pending "$1" guardrail-change >>"$R/ledger.jsonl"
-  echo "Run $id stopped at approval point $1. Read $R/gates/$1-1.md, then run one of:"
+  echo "Run $id stopped at the hard approval point guardrail-change. Read $R/gates, then run:"
+  echo "  ygg approve $id $1 [--note \"...\" | --decisions <file>]"
+  echo "A hard stop takes no rejection: to drop the work, start a new run."
   exit 3
 }
 if [ "$cmd" = approve ]; then
