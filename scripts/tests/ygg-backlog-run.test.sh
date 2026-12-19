@@ -43,6 +43,9 @@ g -C "$T/src/ygg" submodule add -q "$T/src/odin" engine/odin && g -C "$T/src/ygg
 git -C "$T/src/ouro" init -q -b main && echo r >"$T/src/ouro/README.md" && g -C "$T/src/ouro" add -A && g -C "$T/src/ouro" commit -q -m ouro
 g -C "$T/src/ouro" submodule add -q "$T/src/ygg" products/yggdrasil && g -C "$T/src/ouro" commit -q -m "pin yggdrasil"
 PIN="$(git -C "$T/src/ygg" rev-parse HEAD)"
+# a later commit on yggdrasil's main than the one ouroboric pins: a stale pin, as the real one is before a release
+echo newer >"$T/src/ygg/NEWER.md"; g -C "$T/src/ygg" add -A; g -C "$T/src/ygg" commit -q -m "a commit after the pin"
+NEWER="$(git -C "$T/src/ygg" rev-parse HEAD)"
 ODINC="$(git -C "$T/src/odin" rev-parse HEAD)"
 UMB="$T/src/ouro/products/yggdrasil"
 git -C "$UMB" submodule update --init -q
@@ -116,9 +119,20 @@ brun B-002
 check "an item that is done: exit 2, the reason, and no folder left" bash -c '[ "$1" -eq 2 ] && grep -q done "$2" && [ -z "$(ls -A "$3")" ]' _ "$rc" "$T/err" "$F"
 check "...and ygg was not called" bash -c '[ ! -e "$1" ]' _ "$T/ygg.calls"
 
+# --- --ygg-ref: the project from yggdrasil's own ref, not the pin (a pilot while the pin is stale)
+rm -rf "${F:?}"/*
+brun --ygg-ref main B-001
+W2="$(find "$F" -maxdepth 1 -name "backlog-B-001-*" | head -n 1)"
+check "--ygg-ref main: the project is at that commit (plus the root commit), not at the pin" bash -c '[ "$(git -C "$1/project" rev-parse HEAD~1)" = "$2" ] && [ -f "$1/project/NEWER.md" ]' _ "$W2" "$NEWER"
+check "--ygg-ref: the line says it is not the pin" bash -c 'grep -q "not the pin" "$1"' _ "$T/out"
+rm -rf "${F:?}"/*
+brun --ygg-ref no-such-ref B-001
+check "--ygg-ref with a ref that does not exist: exit 2, no folder left" bash -c '[ "$1" -eq 2 ] && grep -q "no-such-ref" "$2" && [ -z "$(ls -A "$3")" ]' _ "$rc" "$T/err" "$F"
+
 # --- a ygg that is not the one built from the clone's odin
 mkdir -p "$T/bin"; cp "$T/fake-ygg" "$T/bin/ygg"
 printf 'format: 1\nodin: 000000000000\nsha256: %s\n' "$(sha256sum "$T/bin/ygg" | cut -d' ' -f1)" >"$T/bin/ygg.build.txt"
+rm -rf "${F:?}"/* "$T/ygg.calls"
 YGG_CMD="$T/bin/ygg" brun B-001
 check "a ygg built from another odin: exit 2, STALE, no folder left, not called" bash -c '[ "$1" -eq 2 ] && grep -q STALE "$2" && [ -z "$(ls -A "$3")" ] && [ ! -e "$4" ]' _ "$rc" "$T/err" "$F" "$T/ygg.calls"
 rm -rf "${F:?}"/*

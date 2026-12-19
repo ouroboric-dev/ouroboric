@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One run of the change graph on one backlog item (backlog-run-flow BR-T02). Agent-run.
-#   scripts/ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--yggdrasil DIR]
+#   scripts/ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--ygg-ref REF] [--yggdrasil DIR]
 #                              [--dry-run] [--any-ygg] B-nnn
 # It makes the project of the run afresh: a clone of yggdrasil of its own (not a submodule of the umbrella: Gleipnir's
 # sandbox wants each leaf's git dir inside <project>/.git/modules) at the commit the umbrella REPO (default: this
@@ -16,6 +16,8 @@
 # `ygg review`, as ygg's own lines say. It exits with ygg's exit code: 0 done, 3 stopped, anything else a failure;
 # 2 when it refused before ygg started (the item is not one a run can take, the config is missing, the ygg is not the
 # one built from the project's odin: ygg-build.sh builds it; --any-ygg skips that check). A refusal leaves no folder.
+# --ygg-ref REF puts the project at that ref of yggdrasil (a branch, a tag or a commit) instead of the pin: for a pilot
+# while the pin is stale (the leaves' checks and configs are the ones the pin holds), never for a release.
 # --dry-run checks the item against --yggdrasil (default: this tree's), prints what it would do, and makes and starts
 # nothing. YGG_CMD replaces `ygg` (a test's stub). It costs what the roles of the config cost: look at the config
 # before a run that is not on a local model.
@@ -25,8 +27,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" config="" source="" ref=main umbrella="$(ygg_default_umbrella "$HERE")" dry=0 any_ygg=0 item=""
-usage() { echo "usage: ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--yggdrasil DIR] [--dry-run] [--any-ygg] B-nnn" >&2; exit 2; }
+dir="$HOME/ygg-it" config="" source="" ref=main yref="" umbrella="$(ygg_default_umbrella "$HERE")" dry=0 any_ygg=0 item=""
+usage() { echo "usage: ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--ygg-ref REF] [--yggdrasil DIR] [--dry-run] [--any-ygg] B-nnn" >&2; exit 2; }
 fail() { echo "backlog-run: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
     --config) [ $# -ge 2 ] || usage; config="$2"; shift 2 ;;
     --source) [ $# -ge 2 ] || usage; source="$2"; shift 2 ;;
     --ref) [ $# -ge 2 ] || usage; ref="$2"; shift 2 ;;
+    --ygg-ref) [ $# -ge 2 ] || usage; yref="$2"; shift 2 ;;
     --yggdrasil) [ $# -ge 2 ] || usage; umbrella="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
     --any-ygg) any_ygg=1; shift ;;
@@ -82,7 +85,12 @@ git clone -q -- "$ygg_url" "$proj" 2>"$work/clone.err" || { m="$(cat "$work/clon
 rm -rf -- "$ouro"
 # Every repo of the project gets a local main at the commit it is pinned at (a submodule update leaves them detached,
 # and Odin lands on a leaf's main and commits the pointer on the umbrella's).
-git -C "$proj" checkout -q -B main "$pin" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the pinned commit $pin of $ygg_url: $m"; }
+target="$pin"
+if [ -n "$yref" ]; then
+  target="$(git -C "$proj" rev-parse -q --verify "origin/$yref^{commit}" 2>/dev/null || git -C "$proj" rev-parse -q --verify "$yref^{commit}" 2>/dev/null)" || refuse "no ref $yref in $ygg_url (--ygg-ref)"
+  echo "backlog-run: the project is at $yref (${target:0:12}), not the pin (${pin:0:12}): a run from a ref is for a pilot, a release moves the pin"
+fi
+git -C "$proj" checkout -q -B main "$target" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out $target of $ygg_url: $m"; }
 # Odin runs a tree from its root, and Gleipnir wants the root's own git dir: the project is made the root of its own tree,
 # in one local commit that no pull request takes (phase 2 of ygg-run-prs.sh takes the run's documents and pointers only).
 [ -f "$proj/umbrella.yaml" ] || refuse "the project has no umbrella.yaml at the pin $pin"
