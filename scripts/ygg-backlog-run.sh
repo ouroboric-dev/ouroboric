@@ -6,7 +6,8 @@
 # sandbox wants each leaf's git dir inside <project>/.git/modules) at the commit the umbrella REPO (default: this
 # tree's `origin`) at REF (default `main`) pins for products/yggdrasil, with its submodules, so the run works on the
 # released pin and never on your working copy; writes the brief of the item (backlog-brief.py, read from the project's
-# own backlog); puts the project and every leaf on a local branch main at the commit each is pinned at (a submodule
+# own backlog) and makes it the root of its own tree (one local commit that adds root: true to its umbrella.yaml;
+# Odin runs a tree from its root); puts the project and every leaf on a local branch main at the commit each is pinned at (a submodule
 # update leaves them detached, and Odin lands on main); and starts
 #   ygg run --project PROJECT --config FILE --graph voluspa/change --brief BRIEF
 # with its output on the screen and in run.txt. Everything is in DIR/backlog-B-nnn-XXXXXX/ (project/, brief.md,
@@ -60,7 +61,7 @@ if [ "$dry" = 1 ]; then
   ygg_guard backlog-run "$(ygg_leaf "$umbrella" odin)" "$any_ygg" 1 "${YGG_CMD:-}"
   echo "backlog-run: dry run: $item can be run; nothing is made or started."
   echo "backlog-run: it would clone $source at $ref into a new folder under $dir, write the brief there, then run:"
-  echo "  ${ygg[*]} run --project <clone>/products/yggdrasil --config $config --graph voluspa/change --brief <brief>"
+  echo "  ${ygg[*]} run --project <project> --config $config --graph voluspa/change --brief <brief>"
   exit 0
 fi
 
@@ -82,6 +83,15 @@ rm -rf -- "$ouro"
 # Every repo of the project gets a local main at the commit it is pinned at (a submodule update leaves them detached,
 # and Odin lands on a leaf's main and commits the pointer on the umbrella's).
 git -C "$proj" checkout -q -B main "$pin" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the pinned commit $pin of $ygg_url: $m"; }
+# Odin runs a tree from its root, and Gleipnir wants the root's own git dir: the project is made the root of its own tree,
+# in one local commit that no pull request takes (phase 2 of ygg-run-prs.sh takes the run's documents and pointers only).
+[ -f "$proj/umbrella.yaml" ] || refuse "the project has no umbrella.yaml at the pin $pin"
+if ! grep -q -x 'root: true' "$proj/umbrella.yaml"; then
+  { printf 'root: true\n'; cat "$proj/umbrella.yaml"; } >"$proj/umbrella.yaml.new" || refuse "cannot write the umbrella.yaml of the project"
+  mv -- "$proj/umbrella.yaml.new" "$proj/umbrella.yaml"
+  git -C "$proj" add umbrella.yaml
+  git -C "$proj" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "ygg-backlog-run: run this project as the root of its own tree" || refuse "cannot make the project the root of its tree"
+fi
 git -C "$proj" submodule update --init --recursive -q 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the submodules of the project: $m"; }
 git -C "$proj" submodule foreach --recursive -q 'git checkout -q -B main HEAD' >/dev/null 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot put the leaves on a branch main: $m"; }
 python3 -I "$brief_py" --yggdrasil "$proj" --out "$work/brief.md" "$item" 2>"$work/brief.err" || { m="$(sed 's/^backlog-brief: //' "$work/brief.err")"; refuse "$m"; }

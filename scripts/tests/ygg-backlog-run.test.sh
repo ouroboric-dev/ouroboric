@@ -23,6 +23,7 @@ mkdir -p "$T/src/odin" "$T/src/ygg" "$T/src/ouro"
 git -C "$T/src/odin" init -q -b main && mkdir -p "$T/src/odin/internal/cli" && echo x >"$T/src/odin/internal/cli/graph.go"
 git -C "$T/src/odin" add -A && g -C "$T/src/odin" commit -q -m odin
 git -C "$T/src/ygg" init -q -b main && mkdir -p "$T/src/ygg/docs/2-engineering"
+printf "owner: example\nvisibility: public\nchildren:\n  engine/odin: {kind: leaf, owner: example, visibility: public}\n" >"$T/src/ygg/umbrella.yaml"
 cat >"$T/src/ygg/docs/2-engineering/backlog.md" <<'EOT'
 # Backlog
 
@@ -88,10 +89,12 @@ brun B-001
 check "a stop at an approval point: it exits 3 like ygg" [ "$rc" -eq 3 ]
 W="$(find "$F" -maxdepth 1 -name "backlog-B-001-*" | head -n 1)"
 check "a run folder holds the project (its own git dir), the brief and run.txt" bash -c '[ -d "$1/project/.git" ] && [ -s "$1/brief.md" ] && [ -s "$1/run.txt" ]' _ "$W"
-check "the clone's yggdrasil is at the pin" bash -c '[ "$(git -C "$1/project" rev-parse HEAD)" = "$2" ]' _ "$W" "$PIN"
-check "the umbrella and its leaf are on a branch main, at the pin (Odin lands on main, and a submodule update leaves none)" bash -c '[ "$(git -C "$1/project" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" rev-parse HEAD)" = "$2" ] && [ "$(git -C "$1/project" rev-parse HEAD)" = "$3" ]' _ "$W" "$ODINC" "$PIN"
+check "the project is at the pin, plus the one commit that makes it a root" bash -c '[ "$(git -C "$1/project" rev-parse HEAD~1)" = "$2" ]' _ "$W" "$PIN"
+check "the umbrella and its leaf are on a branch main, at the pin (Odin lands on main, and a submodule update leaves none)" bash -c '[ "$(git -C "$1/project" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" rev-parse HEAD)" = "$2" ] && [ "$(git -C "$1/project" rev-parse HEAD~1)" = "$3" ]' _ "$W" "$ODINC" "$PIN"
 check "the leaf's git dir is inside the project's .git/modules, as the sandbox requires (a project that is a submodule keeps it outside)" bash -c '[ "$(git -C "$1/project/engine/odin" rev-parse --absolute-git-dir)" = "$1/project/.git/modules/engine/odin" ]' _ "$W"
 check "no clone of the source's umbrella is left beside the project" bash -c '[ ! -e "$1/clone" ] && [ ! -e "$1/ouroboric.tmp" ]' _ "$W"
+check "the project is made the root of its own tree: umbrella.yaml says root: true, committed on main, the tree clean" bash -c 'head -n 1 "$1/project/umbrella.yaml" | grep -q -x "root: true" && [ -z "$(git -C "$1/project" status --porcelain)" ] && [ "$(git -C "$1/project" rev-list --count "$2..HEAD")" -eq 1 ]' _ "$W" "$PIN"
+check "the source's umbrella.yaml is not changed" bash -c '! grep -q "root: true" "$1/umbrella.yaml"' _ "$T/src/ygg"
 check "the clone's leaf is checked out" bash -c '[ -f "$1/project/engine/odin/internal/cli/graph.go" ]' _ "$W"
 check "the brief is the item word for word" bash -c 'grep -q -F -- "- **Problem:** it does." "$1/brief.md" && grep -q "backlog item B-001" "$1/brief.md"' _ "$W"
 check "ygg was called once, with the project, the config, the graph and the brief" bash -c '[ "$(wc -l <"$1")" -eq 1 ] && grep -q -F -- "run --project $2/project --config $3 --graph voluspa/change --brief $2/brief.md" "$1"' _ "$T/ygg.calls" "$W" "$CFG"
