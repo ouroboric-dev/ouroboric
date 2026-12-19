@@ -196,3 +196,32 @@ Check: `scripts/check-repos.sh --check blocks` reports, per repo, each shell sui
 over 300 lines with no `SHARD=`/`shard()` selector and each `AGENTS.md` (a realm template's included) that
 documents `go test` but never `-run`. Reporting only, until every repo passes, as with `--check make`,
 `--check compose` and `--check ci`. Pytest, Vitest and Playwright suites have native filters and are exempt.
+
+## OU-WI-11 (MUST) Every umbrella has `make sync`, which brings its submodules to the latest main
+
+Tightens: none
+
+An umbrella pins each child at a commit, and a clone, a pull or a `git submodule update` leaves each child
+detached at that pin, often behind its `main`. The work then starts on a stale base, a pull request carries a stale
+pointer, or a factory run starts from a project that is not the tip. Every umbrella MUST therefore have the target
+`make sync`, which is the one way to bring a working copy to the tip, recursively.
+
+- The target MUST run `scripts/sync-submodules.sh`, and that file MUST be byte for byte Ouroboric's copy, so that
+  every umbrella syncs the same way. A change to the script lands in Ouroboric first, and each umbrella takes the
+  new copy.
+- For each submodule, depth first, it MUST initialise one that is not checked out, fetch `origin/main`, and
+  fast-forward the checkout to it: a branch `main` by fast-forward, a detached checkout onto a local `main` at
+  `origin/main`.
+- It MUST NOT lose work. A submodule with uncommitted changes, on a branch other than `main`, whose local `main`
+  holds commits that `origin/main` lacks, detached at a commit that is not on `origin/main`, or with no
+  `origin/main` MUST be skipped, with the reason, and the rest MUST still be synced. It never pushes, merges,
+  resets or switches a branch away from work.
+- It MUST print one line for each submodule and a summary, and exit 1 when it skipped any. `--dry-run` fetches and
+  changes no checkout. It does not commit the umbrella's own pointers: `git status` shows them, and whether to
+  commit them is a decision of the person or the plan.
+- A repo with no submodules has no `sync`, and the check passes it.
+
+Check: `scripts/check-repos.sh --check sync` reads the local clone of each repo. An umbrella is a name in
+`UMBRELLAS` or any repo with a `.gitmodules`. It fails an umbrella with no `Makefile`, no target `sync`, no
+`scripts/sync-submodules.sh`, or a script that is not Ouroboric's copy. Reporting only, until every umbrella passes,
+as with `--check make` and `--check blocks`.
