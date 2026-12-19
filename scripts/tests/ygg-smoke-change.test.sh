@@ -4,7 +4,7 @@
 # voluspa/change does (the change folder, the task landed in the leaf, the pointer moved, the proposal planner's
 # copy, the ledger), with the faults a case asks for. No model, no engine, no network, no money.
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: success failures guard library grouped build refusals.
+# Sections: success failures guard backlog library grouped build refusals.
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -156,8 +156,13 @@ case "${FAKE_LEAK:-}" in
 esac
 [ "${FAKE_GUARD:-}" != moved ] || land # the faulty stop: after the land
 [ -z "${FAKE_GUARD:-}" ] || { ev run_started "" >"$R/ledger.jsonl"; stop hello-t001-land; }
+base_c="$(git -C "$leaf" rev-parse HEAD)"
 if [ -z "${FAKE_NO_LAND:-}" ]; then land; fi
 if [ -z "${FAKE_NO_MOVE:-}" ]; then move; fi
+head_c="$(git -C "$leaf" rev-parse HEAD)" status=done
+[ "${FAKE_RC:-0}" -eq 0 ] || status=failed
+jq -n --arg id "$id" --arg s "$status" --arg b "$base_c" --arg l "$head_c" '{id: $id, status: $s, leaves: {"tools/hello": {base: $b, landed: $l, checked: [{check: "static", commit: $l}, {check: "unit", commit: $l}]}}}' >"$R/run.json"
+echo '{"status":"done","findings":{"raised_by_check":0,"raised_by_review":0,"closed":0,"overruled":0},"usage":{"in_tokens":1,"out_tokens":1,"billed_usd":0,"estimated_usd":0,"sessions":1},"time":{"elapsed_ms":1000,"active_ms":1000},"tasks":[{"id":"hello-T001","title":"hello greets a name","leaf":"tools/hello","status":"done","attempts":1}]}' >"$R/record.json"
 grade="graded: skipped, no grader in factory.yaml"
 [ -z "${FAKE_GRADED:-}" ] || grade="graded: reward 1"
 {
@@ -285,6 +290,32 @@ check "no --guard: never approved" bash -c '! grep -q "^approve" "$1"' _ "$C/arg
 
 fi
 
+if shard backlog; then
+# --- --backlog: the same run, started by ygg-backlog-run.sh in a clone, then both phases of ygg-run-prs.sh ---
+new_case; smoke --backlog
+WB="$(work)"
+check "backlog: exit 0" [ "$rc" -eq 0 ]
+check "backlog: verdict" has "smoke-change: PASS"
+check "backlog: no FAIL line" hasnt "FAIL  "
+check "backlog: the checks of the plain smoke still pass, on the clone's project" passes "the umbrella's pointer to tools/hello moved to that main"
+check "backlog: the run was started by ygg-backlog-run.sh, in a fresh clone of a source, not in the made project" passes "the run was started in a clone made by ygg-backlog-run.sh from backlog item B-001"
+check "backlog: ygg ran in the project the script made" bash -c 'grep "^run " "$1" | grep -q -E -- "--project $2/backlog-B-001-[A-Za-z0-9]+/project " && ! grep -q -- "--project $2/project " "$1"' _ "$C/args" "$WB"
+check "backlog: phase 1 opened the leaf's pull request, its branch at the landed commit" passes "phase 1 opened the leaf's pull request, and its branch is at the commit the task landed"
+check "backlog: the body names the item and the checks recorded at the landed commit" passes "the body of the leaf's pull request names the item and the checks recorded at the landed commit"
+check "backlog: phase 2 opened the umbrella's pull request after the merge" passes "phase 2 opened the umbrella's pull request after the leaf's was merged"
+check "backlog: the umbrella's branch is one commit on its main and holds the change folder" passes "the umbrella's branch is one commit on its main and holds the change folder's documents"
+check "backlog: its pointer is the leaf's merged main, not the run's commit" passes "its pointer to tools/hello is the leaf's merged main, not the commit of the run"
+check "backlog: the report has every line" bash -c '[ "$(grep -c "^PASS  " "$1/report.txt")" -eq 13 ] && ! grep -q "^FAIL" "$1/report.txt"' _ "$WB"
+check "backlog: the made project is untouched: the run's commits are in the clone only" bash -c '[ "$(git -C "$1/project" rev-list --count HEAD)" -le 3 ]' _ "$WB"
+
+new_case; FAKE_NO_LAND=1 smoke --backlog
+check "backlog, nothing lands: exit 1" [ "$rc" -eq 1 ]
+check "backlog, nothing lands: phase 1 FAILs" fails "phase 1 did not open the leaf's pull request"
+new_case; smoke --backlog --guard
+check "--backlog with --guard: refused, nothing made" bash -c '[ "$1" -eq 2 ] && grep -q "cannot be used together" "$2"' _ "$rc" "$T/out"
+
+fi
+
 if shard library; then
 # --- --library: the Voluspa the run reads ---
 LIB="$T/draft-voluspa"
@@ -387,7 +418,7 @@ check "a --library with a quote is refused: exit 2" [ "$rc" -eq 2 ]
 for opt in --graph --design --nonsense; do
   new_case; smoke "$opt" x
   check "an option the smoke does not take ($opt): exit 2" [ "$rc" -eq 2 ]
-  check "an option the smoke does not take ($opt): the usage" has "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard] [--no-build] [--any-ygg]"
+  check "an option the smoke does not take ($opt): the usage" has "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard | --backlog] [--no-build] [--any-ygg]"
 done
 
 fi

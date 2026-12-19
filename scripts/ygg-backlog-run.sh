@@ -2,16 +2,19 @@
 # One run of the change graph on one backlog item (backlog-run-flow BR-T02). Agent-run.
 #   scripts/ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--yggdrasil DIR]
 #                              [--dry-run] [--any-ygg] B-nnn
-# It makes a fresh clone of the umbrella REPO (default: this tree's `origin`) at REF (default `main`) with its
-# submodules, so the run's project is the released pin and never your working copy; writes the brief of the item
-# there (backlog-brief.py, read from the clone's own backlog); and starts
-#   ygg run --project CLONE/products/yggdrasil --config FILE --graph voluspa/change --brief BRIEF
-# with its output on the screen and in run.txt. Everything is in DIR/backlog-B-nnn-XXXXXX/ (clone/, brief.md,
-# run.txt); DIR defaults to ~/ygg-it, FILE to DIR/factory.yaml (the operator's config, outside the clone). The script
+# It makes the project of the run afresh: a clone of yggdrasil of its own (not a submodule of the umbrella: Gleipnir's
+# sandbox wants each leaf's git dir inside <project>/.git/modules) at the commit the umbrella REPO (default: this
+# tree's `origin`) at REF (default `main`) pins for products/yggdrasil, with its submodules, so the run works on the
+# released pin and never on your working copy; writes the brief of the item (backlog-brief.py, read from the project's
+# own backlog); puts the project and every leaf on a local branch main at the commit each is pinned at (a submodule
+# update leaves them detached, and Odin lands on main); and starts
+#   ygg run --project PROJECT --config FILE --graph voluspa/change --brief BRIEF
+# with its output on the screen and in run.txt. Everything is in DIR/backlog-B-nnn-XXXXXX/ (project/, brief.md,
+# run.txt); DIR defaults to ~/ygg-it, FILE to DIR/factory.yaml (the operator's config, outside the project). The script
 # approves nothing: a stop at an approval point (exit 3) is read and answered by a person with `ygg approve` or
 # `ygg review`, as ygg's own lines say. It exits with ygg's exit code: 0 done, 3 stopped, anything else a failure;
 # 2 when it refused before ygg started (the item is not one a run can take, the config is missing, the ygg is not the
-# one built from the clone's odin: ygg-build.sh builds it; --any-ygg skips that check). A refusal leaves no folder.
+# one built from the project's odin: ygg-build.sh builds it; --any-ygg skips that check). A refusal leaves no folder.
 # --dry-run checks the item against --yggdrasil (default: this tree's), prints what it would do, and makes and starts
 # nothing. YGG_CMD replaces `ygg` (a test's stub). It costs what the roles of the config cost: look at the config
 # before a run that is not on a local model.
@@ -62,11 +65,25 @@ if [ "$dry" = 1 ]; then
 fi
 
 work="$(mktemp -d "$dir/backlog-$item-XXXXXX")" || fail "cannot make a folder in $dir"
+proj="$work/project"
+chmod 755 "$work" # a sandbox's user reaches the project through it, as it does the folder of the smoke scripts
 refuse() { rm -rf -- "$work"; fail "$*"; }
-git clone -q --branch "$ref" -- "$source" "$work/clone" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot clone $source at $ref: $m"; }
-proj="$work/clone/products/yggdrasil"
-[ -d "$proj" ] || refuse "$source at $ref has no products/yggdrasil"
-git -C "$work/clone" submodule update --init --recursive -q -- products/yggdrasil 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the submodules of products/yggdrasil: $m"; }
+# The project is a clone of yggdrasil of its own, at the commit the umbrella REF pins: Gleipnir's sandbox wants a leaf's git
+# dir inside <project>/.git/modules, and a project that is itself a submodule of the umbrella keeps its git dir (and its
+# leaves') in the umbrella's .git/modules, outside it. The umbrella is cloned bare of files only to read the pin and the URL.
+ouro="$work/ouroboric.tmp"
+git clone -q --no-checkout --branch "$ref" -- "$source" "$ouro" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot clone $source at $ref: $m"; }
+pin="$(git -C "$ouro" ls-tree HEAD products/yggdrasil 2>/dev/null | awk '$1 == "160000" {print $3}')"
+[ -n "$pin" ] || refuse "$source at $ref has no products/yggdrasil submodule"
+{ git -C "$ouro" checkout -q HEAD -- .gitmodules products/yggdrasil && git -C "$ouro" submodule init -q -- products/yggdrasil; } 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot read the submodule products/yggdrasil of $source: $m"; }
+ygg_url="$(git -C "$ouro" config --get submodule.products/yggdrasil.url)" || refuse "no URL for products/yggdrasil in $source"
+git clone -q -- "$ygg_url" "$proj" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot clone $ygg_url: $m"; }
+rm -rf -- "$ouro"
+# Every repo of the project gets a local main at the commit it is pinned at (a submodule update leaves them detached,
+# and Odin lands on a leaf's main and commits the pointer on the umbrella's).
+git -C "$proj" checkout -q -B main "$pin" 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the pinned commit $pin of $ygg_url: $m"; }
+git -C "$proj" submodule update --init --recursive -q 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot check out the submodules of the project: $m"; }
+git -C "$proj" submodule foreach --recursive -q 'git checkout -q -B main HEAD' >/dev/null 2>"$work/clone.err" || { m="$(cat "$work/clone.err")"; refuse "cannot put the leaves on a branch main: $m"; }
 python3 -I "$brief_py" --yggdrasil "$proj" --out "$work/brief.md" "$item" 2>"$work/brief.err" || { m="$(sed 's/^backlog-brief: //' "$work/brief.err")"; refuse "$m"; }
 ygg_guard backlog-run "$(ygg_leaf "$proj" odin)" "$any_ygg" 0 "${YGG_CMD:-}" || { rm -rf -- "$work"; exit 2; }
 rm -f -- "$work/clone.err" "$work/brief.err"

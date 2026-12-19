@@ -42,6 +42,7 @@ g -C "$T/src/ygg" submodule add -q "$T/src/odin" engine/odin && g -C "$T/src/ygg
 git -C "$T/src/ouro" init -q -b main && echo r >"$T/src/ouro/README.md" && g -C "$T/src/ouro" add -A && g -C "$T/src/ouro" commit -q -m ouro
 g -C "$T/src/ouro" submodule add -q "$T/src/ygg" products/yggdrasil && g -C "$T/src/ouro" commit -q -m "pin yggdrasil"
 PIN="$(git -C "$T/src/ygg" rev-parse HEAD)"
+ODINC="$(git -C "$T/src/odin" rev-parse HEAD)"
 UMB="$T/src/ouro/products/yggdrasil"
 git -C "$UMB" submodule update --init -q
 SRCHEAD="$(git -C "$T/src/ouro" rev-parse HEAD)"
@@ -86,16 +87,19 @@ check "dry run: an item that is done is refused, exit 2" [ "$rc" -eq 2 ]
 brun B-001
 check "a stop at an approval point: it exits 3 like ygg" [ "$rc" -eq 3 ]
 W="$(find "$F" -maxdepth 1 -name "backlog-B-001-*" | head -n 1)"
-check "a run folder holds clone, brief and run.txt" bash -c '[ -d "$1/clone/.git" ] && [ -s "$1/brief.md" ] && [ -s "$1/run.txt" ]' _ "$W"
-check "the clone's yggdrasil is at the pin" bash -c '[ "$(git -C "$1/clone/products/yggdrasil" rev-parse HEAD)" = "$2" ]' _ "$W" "$PIN"
-check "the clone's leaf is checked out" bash -c '[ -f "$1/clone/products/yggdrasil/engine/odin/internal/cli/graph.go" ]' _ "$W"
+check "a run folder holds the project (its own git dir), the brief and run.txt" bash -c '[ -d "$1/project/.git" ] && [ -s "$1/brief.md" ] && [ -s "$1/run.txt" ]' _ "$W"
+check "the clone's yggdrasil is at the pin" bash -c '[ "$(git -C "$1/project" rev-parse HEAD)" = "$2" ]' _ "$W" "$PIN"
+check "the umbrella and its leaf are on a branch main, at the pin (Odin lands on main, and a submodule update leaves none)" bash -c '[ "$(git -C "$1/project" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1/project/engine/odin" rev-parse HEAD)" = "$2" ] && [ "$(git -C "$1/project" rev-parse HEAD)" = "$3" ]' _ "$W" "$ODINC" "$PIN"
+check "the leaf's git dir is inside the project's .git/modules, as the sandbox requires (a project that is a submodule keeps it outside)" bash -c '[ "$(git -C "$1/project/engine/odin" rev-parse --absolute-git-dir)" = "$1/project/.git/modules/engine/odin" ]' _ "$W"
+check "no clone of the source's umbrella is left beside the project" bash -c '[ ! -e "$1/clone" ] && [ ! -e "$1/ouroboric.tmp" ]' _ "$W"
+check "the clone's leaf is checked out" bash -c '[ -f "$1/project/engine/odin/internal/cli/graph.go" ]' _ "$W"
 check "the brief is the item word for word" bash -c 'grep -q -F -- "- **Problem:** it does." "$1/brief.md" && grep -q "backlog item B-001" "$1/brief.md"' _ "$W"
-check "ygg was called once, with the project, the config, the graph and the brief" bash -c '[ "$(wc -l <"$1")" -eq 1 ] && grep -q -F -- "run --project $2/clone/products/yggdrasil --config $3 --graph voluspa/change --brief $2/brief.md" "$1"' _ "$T/ygg.calls" "$W" "$CFG"
+check "ygg was called once, with the project, the config, the graph and the brief" bash -c '[ "$(wc -l <"$1")" -eq 1 ] && grep -q -F -- "run --project $2/project --config $3 --graph voluspa/change --brief $2/brief.md" "$1"' _ "$T/ygg.calls" "$W" "$CFG"
 check "ygg's own lines are shown" has "ygg approve 20261219-000000-abc"
 check "the script says it approves nothing and where the run is" bash -c 'grep -q "approves nothing" "$1" && grep -q -F "$2" "$1"' _ "$T/out" "$W"
 check "run.txt holds ygg's lines" bash -c 'grep -q "stopped at the approval point" "$1/run.txt"' _ "$W"
 check "the source repo is untouched" bash -c '[ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ -z "$(git -C "$1" status --porcelain)" ]' _ "$T/src/ouro" "$SRCHEAD"
-check "the clone is not inside the source" bash -c 'case "$1" in "$2"/*) exit 1;; esac' _ "$W" "$T/src/ouro"
+check "the project is not inside the source" bash -c 'case "$1" in "$2"/*) exit 1;; esac' _ "$W" "$T/src/ouro"
 
 # --- the other ends
 rm -rf "${F:?}"/* "$T/ygg.calls"
