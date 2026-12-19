@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that ouroboric-dev repos have the required setup. See standards/docs.md.
-#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci|blocks|images]... [repo...]
+#   check-repos.sh [--check settings|security|ruleset|reuse|agents|gitleaks|shared|bot|operator|services|make|compose|ci|blocks|sync|images]... [repo...]
 # services is not a default check and runs once per call: it keeps the services' versions equal in niflheim-local's
 # pack, mimir's client-gallery-lite Dockerfile and helheim-go's template CI.
 # make (OU-WI-01) is not a default check: it reports until the repos pass. It reads the local clone only and fails a
@@ -16,6 +16,9 @@
 # reads the local clone only: a shell suite (scripts/tests/*.test.sh) over BLOCK_SHELL_LINES lines with no
 # SHARD=/shard() selector, and an AGENTS.md (a realm template's included) that documents `go test` but never
 # `-run`, are reported. Pytest, Vitest and Playwright suites have native filters (-k, -t, -g) and are exempt.
+# sync (OU-WI-11) is not a default check either: it reports until the repos pass. It reads the local clone only. An
+# umbrella (a name in UMBRELLAS, or any repo with a .gitmodules) needs a Makefile target sync and the file
+# scripts/sync-submodules.sh, byte for byte the copy in Ouroboric's scripts/. A repo with no submodules passes.
 # images (OU-WI-05) is not a default check either: it reports until the repos pass. It reads the local clone only
 # (scripts/images_scan.py, PyYAML through uv). It fails a repo whose own workflow (.github/workflows/*.yml and *.yaml)
 # names a job container image (container: or container: image:) from Docker Hub (docker.io, index.docker.io,
@@ -286,6 +289,22 @@ check_blocks() { # OU-WI-10
   else
     ok "$1" blocks
   fi
+}
+
+check_sync() { # OU-WI-11
+  local d ref rc=0
+  d="$(local_path "$1")"
+  [ -d "$d" ] || { bad "$1" sync "OU-WI-11 no local clone at $d"; return; }
+  if [[ "$UMBRELLAS" != *" $1 "* ]] && [ ! -f "$d/.gitmodules" ]; then ok "$1" sync "not an umbrella"; return; fi
+  [ -f "$d/Makefile" ] || { bad "$1" sync "OU-WI-11 no Makefile for the target sync"; return; }
+  make_has "$d" sync || rc=$?
+  [ "$rc" != 124 ] || { bad "$1" sync "OU-WI-11 make did not answer in $(make_timeout) s"; return; }
+  [ "$rc" = 0 ] || { bad "$1" sync "OU-WI-11 no target sync"; return; }
+  [ -f "$d/scripts/sync-submodules.sh" ] || { bad "$1" sync "OU-WI-11 no scripts/sync-submodules.sh"; return; }
+  ref="$ROOT/ouroboric/scripts/sync-submodules.sh"
+  [ -f "$ref" ] || { bad "$1" sync "OU-WI-11 no reference copy at ouroboric/scripts/sync-submodules.sh"; return; }
+  cmp -s "$ref" "$d/scripts/sync-submodules.sh" || { bad "$1" sync "OU-WI-11 scripts/sync-submodules.sh differs from Ouroboric's copy"; return; }
+  ok "$1" sync
 }
 
 check_images() { # OU-WI-05; scripts/images_scan.py reads the YAML
