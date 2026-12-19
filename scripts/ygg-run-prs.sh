@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The pull request of a finished run, phase 1: the leaf's (backlog-run-flow BR-T03). Agent-run.
-#   scripts/ygg-run-prs.sh [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER
+# The pull requests of a finished run (backlog-run-flow BR-T03, BR-T04). Agent-run.
+#   scripts/ygg-run-prs.sh [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER                 phase 1: the leaf's
+#   scripts/ygg-run-prs.sh --after-merge [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER   phase 2: the umbrella's
 # WORKFOLDER is the folder ygg-backlog-run.sh made (clone/, brief.md). For each leaf where the run landed a change it
 # pushes the landed commit as the branch backlog/B-nnn-RUNID of the leaf's own repo and opens a pull request there
 # as ouroboric-pr-bot (scripts/as-bot.sh and scripts/pr-open.sh; AS_BOT and PR_OPEN replace them, as a test does).
@@ -18,14 +19,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AS_BOT="${AS_BOT:-$HERE/as-bot.sh}" PR_OPEN="${PR_OPEN:-$HERE/pr-open.sh}"
-base=main dry=0 run_id="" work=""
-usage() { echo "usage: ygg-run-prs.sh [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER" >&2; exit 2; }
+base=main dry=0 run_id="" work="" after=0
+usage() { echo "usage: ygg-run-prs.sh [--after-merge] [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER" >&2; exit 2; }
 fail() { echo "run-prs: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --run) [ $# -ge 2 ] || usage; run_id="$2"; shift 2 ;;
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
+    --after-merge) after=1; shift ;;
     -*) usage ;;
     *) [ -z "$work" ] || usage; work="$1"; shift ;;
   esac
@@ -49,6 +51,82 @@ head_line="$(sed -n '1s/^# Change request from backlog item \(B-[0-9]*\): \(.*\)
 [ -n "$head_line" ] || fail "$work/brief.md does not start with the heading of ygg-backlog-run.sh"
 item="${head_line%%$'\t'*}" title="${head_line#*$'\t'}"
 branch="backlog/$item-$rid"
+
+# repo_of DIR: the repo name of the origin of DIR (the last part of its URL, without .git)
+repo_of() {
+  local url r
+  url="$(git -C "$1" remote get-url origin 2>/dev/null)" || return 1
+  r="$(basename "${url%/}")"; r="${r%.git}"
+  [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  printf '%s\n' "$r"
+}
+
+no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home folder
+  if grep -q -F -e "${HOME:-/nonexistent-home}" -e "/home/" -- "$1"; then rm -f -- "$1"; fail "the body of the pull request for $2 holds a path of a home folder; nothing was pushed"; fi
+}
+
+if [ "$after" = 1 ]; then
+  [ -s "$work/prs.txt" ] || fail "no pull requests of phase 1 in $work (prs.txt): run phase 1 first, and merge them"
+  [ ! -s "$work/umbrella-pr.txt" ] || fail "the umbrella's pull request was already opened (see $work/umbrella-pr.txt)"
+  urepo="$(repo_of "$proj")" || fail "the umbrella $proj has no usable origin remote"
+  merges=()
+  while read -r path repo url _; do
+    [ -n "$path" ] || continue
+    info="$("$AS_BOT" --read "$repo" gh pr view "$url" --json state,mergeCommit)" || fail "cannot read the pull request $url"
+    state="$(jq -r '.state // "unknown"' <<<"$info")"
+    [ "$state" = MERGED ] || fail "the pull request $url is $state, not merged: the pointer moves after the merge"
+    mc="$(jq -r '.mergeCommit.oid // empty' <<<"$info")"
+    [ -n "$mc" ] || fail "the pull request $url is merged but names no merge commit"
+    "$AS_BOT" --read "$repo" git -C "$proj/$path" fetch -q origin main || fail "cannot fetch the main of $repo"
+    git -C "$proj/$path" merge-base --is-ancestor "$mc" refs/remotes/origin/main 2>/dev/null || fail "the merge commit $mc of $url is not on the main of $repo"
+    merges+=("$path"$'\t'"$repo"$'\t'"$url"$'\t'"$mc")
+  done <"$work/prs.txt"
+  "$AS_BOT" --read "$urepo" git -C "$proj" fetch -q origin main || fail "cannot fetch the main of $urepo"
+  mb="$(git -C "$proj" merge-base HEAD refs/remotes/origin/main)" || fail "the clone's umbrella shares no history with $urepo's main"
+  runhead="$(git -C "$proj" rev-parse HEAD)"
+  mapfile -d '' docs < <(git -C "$proj" diff -z --name-only --diff-filter=AM "$mb" "$runhead" -- docs/)
+  f="$work/pr-$urepo.md"
+  {
+    echo "## Summary"
+    echo
+    echo "Backlog item $item: $title. The change graph's run \`$rid\` made the change; its pull requests are merged, and this one moves the umbrella's pointers to them and publishes the change's documents."
+    echo
+    echo "## Pointers"
+    echo
+    for m in "${merges[@]}"; do IFS=$'\t' read -r path repo url mc <<<"$m"; echo "- \`$path\` moves to \`${mc:0:12}\`, the merge commit of $url."; done
+    echo
+    echo "## Documents of the change"
+    echo
+    if [ "${#docs[@]}" -gt 0 ]; then for d in "${docs[@]}"; do echo "- \`$d\`"; done; else echo "- none"; fi
+    echo
+    echo "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+  } >"$f"
+  no_home "$f" "$urepo"
+  if [ "$dry" = 1 ]; then
+    echo "run-prs: dry run: $urepo: would make $branch from origin/main, with ${#docs[@]} document(s) of the run and these pointers, push it and open a pull request on $base (body: $f):"
+    for d in "${docs[@]}"; do echo "  document $d"; done
+    for m in "${merges[@]}"; do IFS=$'\t' read -r path repo url mc <<<"$m"; echo "  pointer $path -> $mc"; done
+    exit 0
+  fi
+  git -C "$proj" checkout -q -b "$branch" refs/remotes/origin/main || fail "cannot make the branch $branch in the clone's umbrella"
+  if [ "${#docs[@]}" -gt 0 ]; then git -C "$proj" checkout -q "$runhead" -- "${docs[@]}" || fail "cannot take the run's documents"; fi
+  for m in "${merges[@]}"; do
+    IFS=$'\t' read -r path repo url mc <<<"$m"
+    git -C "$proj/$path" checkout -q --detach "$mc" || fail "cannot check out $mc in $path"
+    git -C "$proj" add -- "$path" || fail "cannot stage the pointer of $path"
+  done
+  git -C "$proj" commit -q -m "$title ($item): the change's documents and the pointers to its merged pull requests
+
+Opened by ygg-run-prs.sh from the run $rid." || fail "nothing to commit: the documents and the pointers are already on the main of $urepo"
+  "$AS_BOT" "$urepo" git -C "$proj" push -q origin "$branch" || fail "the push to $urepo failed; nothing was opened"
+  if ! url="$("$PR_OPEN" "$urepo" --base "$base" --head "$branch" --title "$title ($item): the change's documents and pointers" --body-file "$f")"; then
+    echo "run-prs: the branch $branch is pushed to $urepo, but no pull request was opened; open it by hand, or run pr-open.sh with $f" >&2; exit 1
+  fi
+  url="$(printf '%s\n' "$url" | tail -n 1)"
+  printf '%s %s %s\n' "$urepo" "$url" "$branch" >"$work/umbrella-pr.txt"
+  echo "$url"
+  exit 0
+fi
 [ ! -s "$work/prs.txt" ] || fail "pull requests were already opened for this folder (see $work/prs.txt)"
 
 mapfile -t rows < <(jq -r '.leaves|to_entries[]|select(.value.landed!=null)|[.key,.value.base,.value.landed]|@tsv' "$run/run.json")
@@ -59,9 +137,7 @@ for row in "${rows[@]}"; do
   dir="$proj/$path"
   [ "$(git -C "$dir" cat-file -t "$landed" 2>/dev/null)" = commit ] || fail "$path: the landed id $landed is no commit of the leaf"
   git -C "$dir" merge-base --is-ancestor "$lbase" "$landed" 2>/dev/null || fail "$path: the landed commit does not descend from the leaf's base $lbase"
-  url="$(git -C "$dir" remote get-url origin 2>/dev/null)" || fail "$path has no origin remote to push to"
-  repo="$(basename "${url%/}")"; repo="${repo%.git}"
-  [[ $repo =~ ^[A-Za-z0-9._-]+$ ]] || fail "$path: the origin '$url' names no repo"
+  repo="$(repo_of "$dir")" || fail "$path has no usable origin remote to push to"
   todo+=("$path"$'\t'"$lbase"$'\t'"$landed"$'\t'"$repo")
 done
 [ "${#todo[@]}" -gt 0 ] || fail "nothing landed in the run $rid: no leaf has a landed commit beyond its base"
@@ -107,7 +183,7 @@ for t in "${todo[@]}"; do
   IFS=$'\t' read -r path lbase landed repo <<<"$t"
   f="$work/pr-$repo.md"
   body "$path" "$lbase" "$landed" "$repo" >"$f"
-  if grep -q -F -e "${HOME:-/nonexistent-home}" -e "/home/" -- "$f"; then rm -f -- "$f"; fail "the body of the pull request for $repo holds a path of a home folder; nothing was pushed"; fi
+  no_home "$f" "$repo"
 done
 
 for t in "${todo[@]}"; do

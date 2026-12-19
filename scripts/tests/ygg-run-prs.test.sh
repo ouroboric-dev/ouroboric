@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for ygg-run-prs.sh, phase 1: the leaf's pull request (backlog-run-flow BR-T03).   scripts/tests/ygg-run-prs.test.sh
+# Tests for ygg-run-prs.sh: phase 1, the leaf's pull request (BR-T03), and --after-merge, the umbrella's (BR-T04).   scripts/tests/ygg-run-prs.test.sh
 # A made-up finished run (run.json, record.json, ledger) over a leaf with a local bare remote stands in for the real
 # one; fake as-bot.sh and pr-open.sh log their calls (the first runs the command after the repo, the second prints a URL).
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
@@ -14,18 +14,30 @@ run() { "$@" >"$T/out" 2>"$T/err"; rc=$?; }
 has() { grep -q -F -- "$1" "$T/out"; }
 errs() { grep -q -F -- "$1" "$T/err"; }
 export HOME="$T/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always # local submodules only
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 mkdir -p "$HOME"
 g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 
-# The leaf odin: a bare remote named odin.git, a checkout with a base commit and two landed ones.
-W="$T/work"; PROJ="$W/clone/products/yggdrasil"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"
-mkdir -p "$LEAF" "$T/remote"; git init -q --bare -b main "$REMOTE"
+# The leaf odin: a bare remote named odin.git. The umbrella (PROJ) is a git repo with a bare remote of its own and the
+# leaf as a submodule; the pin is the leaf's base commit. The run then landed two commits in the leaf and published
+# documents and moved the pointer in the umbrella.
+W="$T/work"; PROJ="$W/clone/products/yggdrasil"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"; UREMOTE="$T/remote/yggdrasil.git"
+mkdir -p "$LEAF" "$T/remote"; git init -q --bare -b main "$REMOTE"; git init -q --bare -b main "$UREMOTE"
 git -C "$LEAF" init -q -b main; git -C "$LEAF" remote add origin "$REMOTE"
 echo a >"$LEAF/a.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
 BASE="$(git -C "$LEAF" rev-parse HEAD)"
+git -C "$PROJ" init -q -b main; git -C "$PROJ" remote add origin "$UREMOTE"
+echo u >"$PROJ/README.md"; printf '.factory/\n' >"$PROJ/.gitignore"
+g -C "$PROJ" submodule add -q "$REMOTE" engine/odin >/dev/null 2>&1; g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "the umbrella, pinning odin at its base" >/dev/null
+git -C "$PROJ" push -q origin main; PINC="$(git -C "$PROJ" rev-parse HEAD)"
 echo b >"$LEAF/b_test.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m "test: the graph page needs no config"
 echo c >"$LEAF/b.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m "the graph page reads the pack from the run"
 LANDED="$(git -C "$LEAF" rev-parse HEAD)"
+CH=docs/2-engineering/changes/2026-12-19-graph-page; mkdir -p "$PROJ/$CH"
+for f in proposal delta tasks; do echo "$f of the run" >"$PROJ/$CH/$f.md"; done
+g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "Publish proposal's documents (run x, node proposal-docs)" >/dev/null
+g -C "$PROJ" add engine/odin; g -C "$PROJ" commit -q -m "Move engine/odin to $LANDED (run x, node odin-t001-move)" >/dev/null
 printf '# Change request from backlog item B-001: the graph page needs a config\n\n## The backlog item\n\n### B-001: the graph page needs a config\n\n- **Problem:** it does.\n' >"$W/brief.md"
 
 RID=20261219-000000-abc123
@@ -52,7 +64,9 @@ cat >"$RUN/ledger.jsonl" <<'EOJ'
 {"event":"gate_pending","ygg.node.id":"other","ygg.note":"design: read the proposal"}
 EOJ
 
-printf '#!/usr/bin/env bash\necho "as-bot $*" >>"%s/calls"\nshift\nexec "$@"\n' "$T" >"$T/as-bot"
+printf '#!/usr/bin/env bash\necho "as-bot $*" >>"%s/calls"\n[ "$1" = --read ] && shift\nshift\nexec "$@"\n' "$T" >"$T/as-bot"
+mkdir -p "$T/ghbin"; printf '#!/usr/bin/env bash\ncat "%s/gh-state"\n' "$T" >"$T/ghbin/gh"; chmod +x "$T/ghbin/gh"
+export PATH="$T/ghbin:$PATH"
 printf '#!/usr/bin/env bash\necho "pr-open $*" >>"%s/calls"\nwhile [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "%s/body-copy"; shift; done\necho https://github.example/ouroboric-dev/odin/pull/7\n' "$T" "$T" >"$T/pr-open"
 chmod +x "$T/as-bot" "$T/pr-open"
 export AS_BOT="$T/as-bot" PR_OPEN="$T/pr-open"
@@ -71,6 +85,9 @@ mkrun "done" "$(git -C "$LEAF" rev-parse "$BASE^{tree}")"; prs "$W"
 check "a landed id that is no commit of the leaf: exit 2" [ "$rc" -eq 2 ]
 mkrun "done" "$LANDED"
 check "...and nothing was pushed or opened" bash -c '[ ! -e "$1" ]' _ "$T/calls"
+
+prs --after-merge "$W"
+check "after-merge before phase 1: exit 2, it says to run phase 1" bash -c '[ "$1" -eq 2 ] && grep -q "phase 1" "$2"' _ "$rc" "$T/err"
 
 # --- a dry run pushes and opens nothing, and writes the body
 prs --dry-run "$W"
@@ -102,6 +119,38 @@ check "body: the attribution line" bash -c 'grep -q "Generated with \[Claude Cod
 check "body: it says the pointer follows after the merge" bash -c 'grep -q -i "pointer" "$1"' _ "$B"
 prs "$W"
 check "a second call on the same folder: exit 2, already opened" bash -c '[ "$1" -eq 2 ] && grep -q "already" "$2"' _ "$rc" "$T/err"
+
+# --- phase 2: --after-merge, the umbrella's pull request
+: >"$T/calls"
+echo '{"state":"OPEN","mergeCommit":null}' >"$T/gh-state"
+prs --after-merge "$W"
+check "after-merge: a pull request that is open: exit 2, it says OPEN and names the PR" bash -c '[ "$1" -eq 2 ] && grep -q OPEN "$2" && grep -q "pull/7" "$2"' _ "$rc" "$T/err"
+check "after-merge: nothing was pushed to the umbrella" bash -c '[ "$(git -C "$1" rev-parse refs/heads/main)" = "$2" ] && [ "$(git -C "$1" branch --list | wc -l)" -eq 1 ]' _ "$UREMOTE" "$PINC"
+echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$LANDED\"}}" >"$T/gh-state"
+prs --after-merge "$W"
+check "after-merge: a merge commit that is not on the leaf's main: exit 2" bash -c '[ "$1" -eq 2 ] && grep -q "not on" "$2"' _ "$rc" "$T/err"
+# the squash merge: a commit on the remote's main with another id than the run's
+git clone -q "$REMOTE" "$T/mr"; echo squashed >"$T/mr/squash.txt"; g -C "$T/mr" add -A; g -C "$T/mr" commit -q -m "squash: the graph page reads the pack (#7)"; git -C "$T/mr" push -q origin main
+MERGED="$(git -C "$T/mr" rev-parse HEAD)"
+echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$MERGED\"}}" >"$T/gh-state"
+: >"$T/calls"
+prs --after-merge --dry-run "$W"
+check "after-merge dry run: exit 0, names the repo, the branch, the leaf's merge commit and the documents" bash -c '[ "$1" -eq 0 ] && grep -q yggdrasil "$2" && grep -q "backlog/B-001-$3" "$2" && grep -q "${4:0:12}" "$2" && grep -q "proposal.md" "$2"' _ "$rc" "$T/out" "$RID" "$MERGED"
+check "after-merge dry run: nothing pushed, no pull request" bash -c '! grep -q "^pr-open" "$1" && [ "$(git -C "$2" branch --list | wc -l)" -eq 1 ]' _ "$T/calls" "$UREMOTE"
+prs --after-merge "$W"
+check "after-merge: exit 0 and the URL" bash -c '[ "$1" -eq 0 ] && grep -q "pull/7" "$2"' _ "$rc" "$T/out"
+UB="refs/heads/backlog/B-001-$RID"
+check "after-merge: the branch is on the umbrella's remote, one commit on its main" bash -c '[ "$(git -C "$1" rev-parse "$2^")" = "$3" ] && [ "$(git -C "$1" rev-parse refs/heads/main)" = "$3" ]' _ "$UREMOTE" "$UB" "$PINC"
+check "after-merge: the pointer is the merged commit, not the run's" bash -c '[ "$(git -C "$1" ls-tree "$2" engine/odin | awk "{print \$3}")" = "$3" ]' _ "$UREMOTE" "$UB" "$MERGED"
+check "after-merge: the run's documents are in the tree" bash -c 'for f in proposal delta tasks; do git -C "$1" cat-file -e "$2:$3/$f.md" || exit 1; done' _ "$UREMOTE" "$UB" "$CH"
+check "after-merge: nothing else of the run came along" bash -c '[ "$(git -C "$1" diff --name-only "$3" "$2" | sort | tr "\n" " ")" = "${4}engine/odin " ]' _ "$UREMOTE" "$UB" "$PINC" "$(printf '%s ' "$CH/delta.md" "$CH/proposal.md" "$CH/tasks.md")"
+check "after-merge: pr-open for the umbrella, base main" bash -c 'grep -q -F -- "pr-open yggdrasil --base main --head backlog/B-001-'"$RID"'" "$1"' _ "$T/calls"
+check "after-merge: the fetches and the push went through as-bot" bash -c 'grep -q "^as-bot --read odin git " "$1" && grep -q "^as-bot --read yggdrasil git " "$1" && grep -q "^as-bot yggdrasil git " "$1" && grep -q "^as-bot --read odin gh pr view" "$1"' _ "$T/calls"
+check "after-merge: the body names the leaf's PR, the merged commit and the documents" bash -c 'grep -q "odin/pull/7" "$1" && grep -q "${2:0:12}" "$1" && grep -q "proposal.md" "$1"' _ "$T/body-copy" "$MERGED"
+check "after-merge: the body holds no local path" bash -c '! grep -q -F -e "/home/" -e "$2" "$1"' _ "$T/body-copy" "$T"
+check "after-merge: umbrella-pr.txt records it" bash -c 'grep -q "yggdrasil https://github.example/ouroboric-dev/odin/pull/7 backlog/B-001-$2" "$1/umbrella-pr.txt"' _ "$W" "$RID"
+prs --after-merge "$W"
+check "after-merge: a second call: exit 2, already opened" bash -c '[ "$1" -eq 2 ] && grep -q already "$2"' _ "$rc" "$T/err"
 
 # --- --base stacks on another branch
 rm -f "$W/prs.txt" "$T/calls"; git -C "$REMOTE" update-ref -d "refs/heads/backlog/B-001-$RID"
