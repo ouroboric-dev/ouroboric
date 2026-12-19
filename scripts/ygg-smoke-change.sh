@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The change smoke (change graph CG-T15): the library graph voluspa/change on a made-up Example Studio project, with
 # SCRIPTED agents on a real container engine. No model, no credentials, no money.
-#   ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--no-build] [--any-ygg]
+#   ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard] [--no-build] [--any-ygg]
 # It builds the kit's fixture project (odin/testdata/smoke-change/project under --yggdrasil) in a new folder: an
 # umbrella that holds the kit's umbrella.yaml, and the leaf tools/hello (the kit's project/leaf, a Go module of the
 # realm nidavellir-go) as a git repo of its own, on main, added as a submodule of the umbrella the way Odin adds a leaf.
@@ -21,6 +21,17 @@
 #   - the task landed: the leaf's main moved from the commit the smoke made;
 #   - the pointer moved: the umbrella's HEAD records the leaf at that main;
 #   - the grade was skipped, as a run with no grader in factory.yaml skips it (its node_finished line in the ledger).
+# With --guard (guardrail-stop GS-T06) the leaf's first commit also holds a guardrails.yaml that guards main.go, the
+# program the task changes, and the run is expected to stop at guardrail-change when the task would land. It prints PASS
+# or FAIL for:
+#   - the run stopped at guardrail-change before the task landed (ygg exit 3, at the node the output names, whose gate
+#     file says guardrail-change);
+#   - the gate file names the guarded path main.go with its reason;
+#   - the leaf's main had not moved at the stop;
+#   - the run stopped at guardrail-change once: the pins that Odin makes are not a stop, and nothing else is.
+# The smoke then approves the stop with `ygg approve`, as the operator would (a NOTE line says so), and the checks
+# above run on the run that went on: it ends done, the task lands, the pointer moves. Without --guard a stop at any
+# approval point fails the smoke, as before.
 # It ends with `smoke-change: PASS` or `smoke-change: FAIL (<first reason>)` and the folder.
 # Before anything is made it refuses: a Voluspa folder (--library, else the umbrella's) with no library.yaml or no
 # graphs/change/graph.yaml at its HEAD (the run reads a library at its commit); a realm nidavellir-go (the umbrella's)
@@ -44,14 +55,15 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=1 any_ygg=0 library=""
-usage() { echo "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
+dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=1 any_ygg=0 library="" guard=0
+usage() { echo "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-change: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --folder) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --yggdrasil) [ $# -ge 2 ] || usage; umbrella="$2"; shift 2 ;;
     --library) [ $# -ge 2 ] || usage; library="$2"; shift 2 ;;
+    --guard) guard=1; shift ;;
     --no-build) build=0; shift ;;
     --any-ygg) any_ygg=1; shift ;;
     *) usage ;;
@@ -136,6 +148,9 @@ mkdir -p "$leaf"
 git -C "$p" init -q -b main
 cp -- "$kit/project/umbrella.yaml" "$p/umbrella.yaml"
 cp -R -- "$kit/project/leaf/." "$leaf/"
+if [ "$guard" -eq 1 ]; then # the list that the task's change to main.go must stop at (GS-T06)
+  printf 'version: 1\nguarded:\n  - path: main.go\n    why: the program the task changes\n' >"$leaf/guardrails.yaml"
+fi
 git -C "$leaf" init -q -b main
 git -C "$leaf" add -A
 commit "$leaf" "the tool hello of Example Studio"
@@ -171,6 +186,39 @@ run_rc="${PIPESTATUS[0]}"
 set -e
 after="$(find "$p/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort || true)"
 R="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep . | tail -n 1 || true)"
+if [ "$guard" -eq 1 ]; then
+  # The run is expected to stop at guardrail-change when the task would land; the smoke approves it as the operator
+  # would, and the checks below judge the run that went on.
+  stop_node="$(sed -n 's/^Run [^ ]* stopped at approval point \([a-z0-9-]*\)\..*/\1/p' "$work/run.txt" | tail -n 1)"
+  gate_file="$R/gates/$stop_node-1.md"
+  if [ "$run_rc" -eq 3 ] && [ -n "$R" ] && [ -n "$stop_node" ] && grep -q -s -F "(guardrail-change)" "$gate_file"; then
+    verdict 0 "the run stopped at guardrail-change before the task landed (exit 3, node $stop_node)"
+    if grep -q -s -F "main.go" "$gate_file" && grep -q -s -F "the program the task changes" "$gate_file"; then
+      verdict 0 "the gate file names the guarded path main.go with its reason"
+    else
+      verdict 1 "the gate file $gate_file does not name main.go with its reason (the program the task changes)"
+    fi
+    stopped_main="$(git -C "$leaf" rev-parse -q --verify refs/heads/main 2>/dev/null || true)"
+    if [ "$stopped_main" = "$leaf0" ]; then
+      verdict 0 "$leaf_path's main had not moved at the stop"
+    else
+      verdict 1 "$leaf_path's main had moved when the run stopped (${stopped_main:-nothing}, the smoke made it at $leaf0)"
+    fi
+    echo "NOTE  approved $stop_node, as its operator would (the task changes the guarded main.go)"
+    set +e
+    eval "$ygg approve '${R##*/}' '$stop_node' --project '$p' --config '$cfg' --note 'The change smoke approves the guarded path.'" 2>&1 | tee -a "$work/run.txt"
+    run_rc="${PIPESTATUS[0]}"
+    set -e
+    stops="$(grep -l -s -F "(guardrail-change)" "$R"/gates/*.md 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$stops" -eq 1 ]; then
+      verdict 0 "the run stopped at guardrail-change once: Odin's own pins stopped nothing"
+    else
+      verdict 1 "the run stopped at guardrail-change $stops times, want once"
+    fi
+  else
+    verdict 1 "the run did not stop at guardrail-change before the task landed (exit $run_rc, node ${stop_node:-none}; its output is $work/run.txt)"
+  fi
+fi
 rc=0
 { [ "$run_rc" -eq 0 ] && [ -n "$R" ]; } || rc=1
 said="ended done"

@@ -4,7 +4,7 @@
 # voluspa/change does (the change folder, the task landed in the leaf, the pointer moved, the proposal planner's
 # copy, the ledger), with the faults a case asks for. No model, no engine, no network, no money.
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: success failures library grouped build refusals.
+# Sections: success failures guard library grouped build refusals.
 # shellcheck disable=SC2329,SC2016 # check calls the helpers by name; the $ in bash -c text is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -96,15 +96,35 @@ cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
-[ "$1" = run ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
+[ "$1" = run ] || [ "$1" = approve ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
+cmd="$1" arg_run="${2:-}" arg_node="${3:-}"
 proj='' graph=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
 mark="smoke-change: the proposal planner wrote this in its copy of the project"
 id=20261213-000001-aaaaaa
+[ "$cmd" != approve ] || id="$arg_run"
 R="$proj/.factory/runs/$id"
 mkdir -p "$R"
 c() { git -C "$1" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "$2"; }
 ev() { jq -cn --arg e "$1" --arg n "$2" --arg r "${3:-}" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": $r}'; }
+leaf="$proj/tools/hello"
+land() { echo "// hello NAME" >>"$leaf/main.go"; git -C "$leaf" add main.go; c "$leaf" "hello greets a name (run $id, node hello-t001-land)"; }
+move() { git -C "$proj" add tools/hello; c "$proj" "Move tools/hello (run $id, node hello-t001-move)"; }
+stop() { # stop NODE: a hard stop at guardrail-change, as Odin writes it
+  mkdir -p "$R/gates"
+  printf '# Hard stop at node %s (guardrail-change)\n\n## Why\n\nthe change touches guarded paths:\n  main.go (the program the task changes)\n' "$1" >"$R/gates/$1-1.md"
+  ev gate_pending "$1" guardrail-change >>"$R/ledger.jsonl"
+  echo "Run $id stopped at approval point $1. Read $R/gates/$1-1.md, then run one of:"
+  exit 3
+}
+if [ "$cmd" = approve ]; then
+  [ -z "${FAKE_GUARD_TWICE:-}" ] || [ -f "$R/second" ] || { : >"$R/second"; land; stop hello-t001-move; }
+  [ -n "${FAKE_GUARD_TWICE:-}" ] && [ -f "$R/second" ] || land
+  [ -n "${FAKE_NO_MOVE:-}" ] || move
+  { ev node_started grade; ev node_finished grade "graded: skipped, no grader in factory.yaml"; ev run_finished ""; } >>"$R/ledger.jsonl"
+  echo "Run $id ended."
+  exit 0
+fi
 if [ -z "${FAKE_NO_COPY:-}" ]; then
   mkdir -p "$R/scratch/proposal/project/tools/hello"
   echo "$mark" >"$R/scratch/proposal/project/WRITTEN"
@@ -117,7 +137,6 @@ for f in proposal.json proposal.md delta.json delta.md plan.json tasks.md; do
   if [ "$f" = proposal.json ]; then echo '{"slug": "hello-name"}' >"$folder/$f"; else echo "$f" >"$folder/$f"; fi
 done
 git -C "$proj" add docs && c "$proj" "Publish the proposal, the delta and the plan (run $id, node plan-docs)"
-leaf="$proj/tools/hello"
 case "${FAKE_LEAK:-}" in
   umbrella) echo "$mark" >"$proj/WRITTEN"; git -C "$proj" add WRITTEN; c "$proj" "a leak" ;;
   leaf) git -C "$leaf" switch -q -c leak; echo "$mark" >>"$leaf/AGENTS.md"; git -C "$leaf" add AGENTS.md; c "$leaf" "a leak"; git -C "$leaf" switch -q main ;;
@@ -131,12 +150,10 @@ case "${FAKE_LEAK:-}" in
     # only the first check can see it: no mark in it, and gone from the tip and the working copy
     git -C "$proj" rm -q WRITTEN; c "$proj" "WRITTEN removed again" ;;
 esac
-if [ -z "${FAKE_NO_LAND:-}" ]; then
-  echo "// hello NAME" >>"$leaf/main.go"; git -C "$leaf" add main.go; c "$leaf" "hello greets a name (run $id, node hello-t001-land)"
-fi
-if [ -z "${FAKE_NO_MOVE:-}" ]; then
-  git -C "$proj" add tools/hello; c "$proj" "Move tools/hello (run $id, node hello-t001-move)"
-fi
+[ "${FAKE_GUARD:-}" != moved ] || land # the faulty stop: after the land
+[ -z "${FAKE_GUARD:-}" ] || { ev run_started "" >"$R/ledger.jsonl"; stop hello-t001-land; }
+if [ -z "${FAKE_NO_LAND:-}" ]; then land; fi
+if [ -z "${FAKE_NO_MOVE:-}" ]; then move; fi
 grade="graded: skipped, no grader in factory.yaml"
 [ -z "${FAKE_GRADED:-}" ] || grade="graded: reward 1"
 {
@@ -228,6 +245,39 @@ check "no move: the land still passes" passes "the task landed on tools/hello's 
 new_case; FAKE_GRADED=1 smoke
 check "a grade that ran: exit 1" [ "$rc" -eq 1 ]
 check "a grade that ran: FAIL" fails "the grade was not skipped"
+
+fi
+
+if shard guard; then
+# --- --guard: the task changes a path the leaf's guardrails.yaml guards, and the run stops at guardrail-change ---
+new_case; FAKE_GUARD=1 smoke --guard
+W4="$(work)"
+check "guard: exit 0" [ "$rc" -eq 0 ]
+check "guard: verdict" has "smoke-change: PASS"
+check "guard: no FAIL line" hasnt "FAIL  "
+check "guard: the run stopped at guardrail-change before the task landed" passes "the run stopped at guardrail-change before the task landed \(exit 3, node hello-t001-land\)"
+check "guard: the gate file names the path and its why" passes "the gate file names the guarded path main.go with its reason"
+check "guard: main had not moved at the stop" passes "tools/hello's main had not moved at the stop"
+check "guard: the smoke approved as the operator would, and says so" bash -c 'grep -q -F "approved hello-t001-land" "$1" && grep -q -E "^approve 20261213-000001-aaaaaa hello-t001-land --project $2/project " "$3"' _ "$T/out" "$W4" "$C/args"
+check "guard: only one guardrail stop: the run's own pins stopped nothing" passes "the run stopped at guardrail-change once"
+check "guard: the run ended done after the approval" passes "the voluspa/change run ended done"
+check "guard: the task landed" passes "the task landed on tools/hello's main"
+check "guard: the pointer moved" passes "the umbrella's pointer to tools/hello moved to that main"
+check "guard: the leaf's first commit holds the list that guards main.go" bash -c 'first="$(git -C "$1/tools/hello" rev-list --max-parents=0 HEAD)" && git -C "$1/tools/hello" show "$first:guardrails.yaml" | grep -q -F "path: main.go"' _ "$W4/project"
+check "guard: the report has every line" bash -c '[ "$(grep -c "^PASS  " "$1/report.txt")" -eq 11 ] && ! grep -q "^FAIL" "$1/report.txt"' _ "$W4"
+
+new_case; smoke --guard
+check "guard, the run does not stop: exit 1" [ "$rc" -eq 1 ]
+check "guard, the run does not stop: FAIL" fails "the run did not stop at guardrail-change"
+new_case; FAKE_GUARD=moved smoke --guard
+check "guard, stopped after the land: exit 1" [ "$rc" -eq 1 ]
+check "guard, stopped after the land: FAIL" fails "tools/hello's main had moved when the run stopped"
+new_case; FAKE_GUARD=1 FAKE_GUARD_TWICE=1 smoke --guard
+check "guard, a second stop: exit 1" [ "$rc" -eq 1 ]
+check "guard, a second stop: FAIL" fails "the run stopped at guardrail-change 2 times, want once"
+new_case; FAKE_GUARD=1 smoke
+check "no --guard: the run stops, and the smoke fails it as before" fails "the voluspa/change run did not end done \(exit 3"
+check "no --guard: never approved" bash -c '! grep -q "^approve" "$1"' _ "$C/args"
 
 fi
 
@@ -333,7 +383,7 @@ check "a --library with a quote is refused: exit 2" [ "$rc" -eq 2 ]
 for opt in --graph --design --nonsense; do
   new_case; smoke "$opt" x
   check "an option the smoke does not take ($opt): exit 2" [ "$rc" -eq 2 ]
-  check "an option the smoke does not take ($opt): the usage" has "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--no-build] [--any-ygg]"
+  check "an option the smoke does not take ($opt): the usage" has "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard] [--no-build] [--any-ygg]"
 done
 
 fi
