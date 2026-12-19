@@ -98,6 +98,8 @@ set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 [ "$1" = run ] || [ "$1" = approve ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
 cmd="$1" arg_run="${2:-}" arg_node="${3:-}"
+# the real ygg approve takes no --config: its flag set refuses it
+[ "$cmd" != approve ] || case " $* " in *" --config "*) echo "flag provided but not defined: -config"; exit 2 ;; esac
 proj='' graph=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
 mark="smoke-change: the proposal planner wrote this in its copy of the project"

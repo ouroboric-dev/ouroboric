@@ -208,7 +208,7 @@ if [ "$guard" -eq 1 ]; then
     fi
     echo "NOTE  approved $stop_node, as its operator would (the task changes the guarded main.go)"
     set +e
-    eval "$ygg approve '${R##*/}' '$stop_node' --project '$p' --config '$cfg' --note 'The change smoke approves the guarded path.'" 2>&1 | tee -a "$work/run.txt"
+    eval "$ygg approve '${R##*/}' '$stop_node' --project '$p' --note 'The change smoke approves the guarded path.'" 2>&1 | tee -a "$work/run.txt"
     run_rc="${PIPESTATUS[0]}"
     set -e
     stops="$(grep -l -s -F "(guardrail-change)" "$R"/gates/*.md 2>/dev/null | wc -l | tr -d ' ')"
