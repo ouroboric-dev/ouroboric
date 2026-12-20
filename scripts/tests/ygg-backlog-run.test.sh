@@ -101,6 +101,7 @@ check "the source's umbrella.yaml is not changed" bash -c '! grep -q "root: true
 check "the clone's leaf is checked out" bash -c '[ -f "$1/project/engine/odin/internal/cli/graph.go" ]' _ "$W"
 check "the brief is the item word for word" bash -c 'grep -q -F -- "- **Problem:** it does." "$1/brief.md" && grep -q "backlog item B-001" "$1/brief.md"' _ "$W"
 check "ygg was called once, with the project, the config, the graph and the brief" bash -c '[ "$(wc -l <"$1")" -eq 1 ] && grep -q -F -- "run --project $2/project --config $3 --graph voluspa/change --brief $2/brief.md" "$1"' _ "$T/ygg.calls" "$W" "$CFG"
+check "the run call marks the clone disposable" grep -q -F -- " --disposable-clone" "$T/ygg.calls"
 check "ygg's own lines are shown" has "ygg approve 20261219-000000-abc"
 check "the script says it approves nothing and where the run is" bash -c 'grep -q "approves nothing" "$1" && grep -q -F "$2" "$1"' _ "$T/out" "$W"
 check "run.txt holds ygg's lines" bash -c 'grep -q "stopped at the approval point" "$1/run.txt"' _ "$W"
