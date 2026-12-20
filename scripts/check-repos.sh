@@ -23,6 +23,8 @@
 # (scripts/images_scan.py, PyYAML through uv). It fails a repo whose own workflow (.github/workflows/*.yml and *.yaml)
 # names a job container image (container: or container: image:) from Docker Hub (docker.io, index.docker.io,
 # registry-1.docker.io, or a name with no registry host such as golang:1.26 or library/golang), with file and line.
+# When Ouroboric's scripts/ci-images.json is there (CHECK_REPOS_MIRROR_LIST names another), it also fails a job image that
+# is not a copy on ghcr.io/ouroboric-dev/mirror/ at the digest the list pins; a list that cannot be read fails the repo.
 # It notes, on a PASS or FAIL line and without failing: a workflow job's services: image, a `uses: docker://` step
 # and a root compose.yaml image from Docker Hub, and any image given as an expression (not checked). Templates,
 # tests, docs, Containerfiles and devcontainer.json are not read. An unexpired OU-WI-05 exception in Ouroboric's
@@ -312,7 +314,8 @@ check_images() { # OU-WI-05; scripts/images_scan.py reads the YAML
   d="$(local_path "$1")"
   [ -d "$d" ] || { bad "$1" images "OU-WI-05 no local clone at $d"; return; }
   out="$(uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$(dirname "${BASH_SOURCE[0]}")/images_scan.py" \
-    "$d" "$1" "$(date +%F)" "$ROOT/ouroboric/standards/urd/exceptions.yaml" 2>&1)" || rc=$?
+    "$d" "$1" "$(date +%F)" "$ROOT/ouroboric/standards/urd/exceptions.yaml" \
+    "${CHECK_REPOS_MIRROR_LIST:-$ROOT/ouroboric/scripts/ci-images.json}" 2>&1)" || rc=$?
   [ "$rc" = 0 ] || [ "$rc" = 2 ] || { bad "$1" images "OU-WI-05 images_scan.py failed (exit $rc): $(head -c 300 <<<"$out" | paste -sd' ' -)"; return; }
   while IFS= read -r line; do
     case "$line" in
@@ -325,7 +328,7 @@ check_images() { # OU-WI-05; scripts/images_scan.py reads the YAML
   notes="${notes:+ (NOTE, not a failure: $notes)}"
   [ -z "$err" ] || { bad "$1" images "OU-WI-05 $err"; return; }
   if [ -n "$fl" ] && [ -n "$ex" ]; then ok "$1" images "covered by exception $ex: $fl$notes"
-  elif [ -n "$fl" ]; then bad "$1" images "OU-WI-05 a CI job image comes from Docker Hub: $fl$notes"
+  elif [ -n "$fl" ]; then bad "$1" images "OU-WI-05 a CI job image is from Docker Hub or is not a mirror image at the listed digest: $fl$notes"
   else ok "$1" images "${notes# }"; fi
 }
 

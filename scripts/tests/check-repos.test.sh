@@ -565,6 +565,40 @@ check "images, the repo's own exceptions file cannot excuse an Ouroboric rule: F
 mkrepo img-note-svc "$WF/ci.yml" "$(jobs '    services:\n      db:\n        image: docker.io/library/postgres:18\n')"
 check "images, a services: image from docker.io is a NOTE, never a FAIL, exit 0" bash -c "grep -q 'NOTE' <<<\"\$1\" && [ \"\${1%% *}\" = PASS ] && [ \"\$2\" = 0 ]" _ "$(wcheck images img-note-svc)" 0
 
+# images with the mirror list (OU-WI-05, image mirror piece 4): a job container image must be a copy on the
+# organisation's mirror, at the digest the list pins. The rule applies only when the list is given.
+MIRROR_LIST="$T/ci-images.json"
+cp "$HERE/../ci-images.json" "$MIRROR_LIST"
+mimg() { CHECK_REPOS_MIRROR_LIST="$MIRROR_LIST" wcheck images "$@"; }
+GOD='sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff'
+mkrepo img-m-ok "$WF/ci.yml" "$(wfc "    container:\n      image: ghcr.io/ouroboric-dev/mirror/golang:1.26.12-bookworm@$GOD\n")"
+mkrepo img-m-ok-nodigest-tag "$WF/ci.yml" "$(wfc "    container:\n      image: ghcr.io/ouroboric-dev/mirror/golang@$GOD\n")"
+mkrepo img-m-ecr "$WF/ci.yml" "$(wfc '    container:\n      image: public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+mkrepo img-m-digest "$WF/ci.yml" "$(wfc '    container:\n      image: ghcr.io/ouroboric-dev/mirror/golang:1.26.12-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000\n')"
+mkrepo img-m-nodigest "$WF/ci.yml" "$(wfc '    container:\n      image: ghcr.io/ouroboric-dev/mirror/golang:1.26.12-bookworm\n')"
+mkrepo img-m-name "$WF/ci.yml" "$(wfc "    container:\n      image: ghcr.io/ouroboric-dev/mirror/unknown@$GOD\n")"
+mkrepo img-m-other "$WF/ci.yml" "$(wfc "    container:\n      image: ghcr.io/acme/tool:1@$GOD\n")"
+mkrepo img-m-expr "$WF/ci.yml" "$(wfc '    container:\n      image: ${{ vars.IMG }}\n')"
+out="$(mimg img-m-ok)"; rc=$?
+check "images+list, a mirror image at the listed digest: PASS, exit 0" bash -c "[ \"\${1%% *}\" = PASS ] && [ \"\$2\" = 0 ]" _ "$out" "$rc"
+check "images+list, a mirror image by digest alone: PASS" pass_ "$(mimg img-m-ok-nodigest-tag)"
+out="$(mimg img-m-ecr)"; rc=$?
+check "images+list, public.ecr.aws: FAIL naming the mirror and ci.yml, exit 1" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'mirror' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\" && [ \"\$2\" = 1 ]" _ "$out" "$rc"
+out="$(mimg img-m-digest)"
+check "images+list, a mirror image at another digest: FAIL naming the digest" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'digest' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\"" _ "$out"
+check "images+list, a mirror image with no digest: FAIL" isfail "$(mimg img-m-nodigest)"
+out="$(mimg img-m-name)"
+check "images+list, a mirror name that is not on the list: FAIL naming the list" bash -c "[ \"\${1%% *}\" = FAIL ] && grep -q 'list' <<<\"\$1\"" _ "$out"
+check "images+list, another organisation's ghcr.io image: FAIL" isfail "$(mimg img-m-other)"
+check "images+list, an image given as an expression is a NOTE, not a FAIL" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'not checked' <<<\"\$1\"" _ "$(mimg img-m-expr)"
+mkrepo img-m-exc "$WF/ci.yml" "$(wfc '    container:\n      image: public.ecr.aws/docker/library/golang:1.26@sha256:aa\n')"
+printf -- '- id: EX-M-1\n  rule: OU-WI-05\n  scope: ["img-m-exc"]\n  expires: 2999-01-01\n' > "$W/ouroboric/standards/urd/exceptions.yaml"
+out="$(mimg img-m-exc)"
+check "images+list, an OU-WI-05 exception for the repo still covers: PASS naming EX-M-1" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'EX-M-1' <<<\"\$1\"" _ "$out"
+check "images+list, a job image on Docker Hub: FAIL" isfail "$(mimg img-hub)"
+check "images+list, a missing list file: the rule is off, public.ecr.aws: PASS" pass_ "$(CHECK_REPOS_MIRROR_LIST="$T/none.json" wcheck images img-m-ecr)"
+check "images+list, an unreadable list: FAIL, never PASS" isfail "$(printf 'not json' >"$T/bad.json"; CHECK_REPOS_MIRROR_LIST="$T/bad.json" wcheck images img-m-ok)"
+
 fi
 
 if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
