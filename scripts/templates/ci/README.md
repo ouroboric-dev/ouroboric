@@ -94,7 +94,7 @@ Change the `rev` in a reviewed pull request. The release must be at least two we
 action SHAs and `pre-commit==...` follow the same rule. Run `bash scripts/tests/add-ci.test.sh` before the
 pull request, because it runs every hook for real.
 
-An org whose Actions policy allows only listed actions (ouroboric-dev's does) must list both of `lint.yml`'s
-actions, `actions/checkout` and `actions/setup-python`, at the exact SHAs it pins. Otherwise `lint` ends in
-`startup_failure` and never runs. So a bump of either action SHA also updates the org's allowlist. A
+An org whose Actions policy allows only listed actions (ouroboric-dev's does) must list all three of `lint.yml`'s
+actions, `actions/checkout`, `actions/setup-python` and `actions/cache`, at the exact SHAs it pins. Otherwise `lint`
+ends in `startup_failure` and never runs. So a bump of any action SHA also updates the org's allowlist. A
 user's repo holds its own allowlist: run `setup-repo.sh` on each of them after the bump.

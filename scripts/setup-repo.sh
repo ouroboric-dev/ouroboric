@@ -46,7 +46,7 @@ fi
 # A user has no org to hold the Actions allowlist, so the repo holds it: lint.yml's actions at the SHAs
 # it pins, and nothing else.
 if [ "$RC_OWNER" = user ]; then
-  pins="$(sed -n 's/^ *- uses: \([^ ]*\).*/\1/p' "$HERE/templates/ci/lint.yml" | jq -Rnc '[inputs]')"
+  pins="$(sed -n 's/^ *\(- \)\{0,1\}uses: \([^ ]*\).*/\2/p' "$HERE/templates/ci/lint.yml" | jq -Rnc '[inputs]')"
   [ "$pins" != '[]' ] || die "templates/ci/lint.yml names no actions"
   gh_api -X PUT "$R/actions/permissions" --input - >/dev/null <<<'{"enabled":true,"allowed_actions":"selected"}'
   jq -cn --argjson p "$pins" '{github_owned_allowed:false,verified_allowed:false,patterns_allowed:$p}' \
