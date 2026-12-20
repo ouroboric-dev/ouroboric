@@ -83,7 +83,8 @@ public registry limits the data it serves to them too, so the job never starts a
 The copy has the same digest as the upstream image, so only the host and name in front of it change. The list is the one
 home of the base-image pins for CI. `make mirror-images` copies each image of the list that the mirror lacks, by digest,
 and never overwrites a tag; the workflow `mirror-images.yml` runs it on a change to the list and every week. A change of
-a base image is two pull requests: the list first, then the CI files that use it. A repo does not log in to Docker Hub to
+a base image is two steps: the list first, then the CI files that use it, which `scripts/mirror-bump.py` prepares and opens as one
+pull request per repo. A repo does not log in to Docker Hub to
 get around a limit. A CI job that needs another image records an exception (`OU-UR-01`).
 
 The image of a service in a `compose.yaml` SHOULD come from a registry that has no such limit. For Docker's official
