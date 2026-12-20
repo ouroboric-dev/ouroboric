@@ -151,6 +151,8 @@ case "$1 ${2:-}" in
     exit 0 ;;
   "run -d")
     [ -z "${FAKE_RUN_FAIL:-}" ] || { echo "no such image" >&2; exit 125; }
+    # FAKE_NO_CGROUP: an engine without the memory and pids controllers (rootless Podman on WSL2) refuses the limits.
+    case " $* " in *" --memory "* | *" --pids-limit "*) [ -z "${FAKE_NO_CGROUP:-}" ] || { echo "crun: open memory.max: No such file or directory" >&2; exit 126; } ;; esac
     [ -z "${FAKE_NO_ANSWER:-}" ] || exit 0
     host="" src="" i=0; args=("$@")
     for a in "${args[@]}"; do
@@ -285,6 +287,11 @@ check "--build builds the Go realm's images first" bash -c 'head -n 1 "$1" | gre
 check "--build still passes" has "smoke-pi: PASS"
 new_case; YGG_PI_STANDIN_IMAGE=example.invalid/python3:x smoke
 check "YGG_PI_STANDIN_IMAGE names the stand-in's image" bash -c 'grep -q " example.invalid/python3:x python3 -I -B /standin/standin.py " "$1/podman.calls"' _ "$C/fake"
+new_case; FAKE_NO_CGROUP=1 smoke
+check "an engine without the cgroup controllers still runs the smoke" has "smoke-pi: PASS"
+check "the stand-in was tried with its limits first, then started without them" bash -c '[ "$(grep -c "^run -d" "$1/podman.calls")" -eq 2 ] && [ "$(grep "^run -d" "$1/podman.calls" | grep -c -e "--memory")" -eq 1 ] && grep "^run -d" "$1/podman.calls" | tail -n 1 | grep -q -e "--cap-drop=ALL.*--read-only"' _ "$C/fake"
+check "and the stand-in stays hardened without the limits" bash -c 'grep "^run -d" "$1/podman.calls" | tail -n 1 | grep -q -e "--security-opt no-new-privileges"' _ "$C/fake"
+check "and a NOTE says the limits were left out" has "NOTE  the engine has no memory or pids controller"
 new_case; FAKE_STREAM=1 smoke
 check "a session that asks for a stream passes" has "smoke-pi: PASS"
 check "and the NOTE says it asked for one" has "stream: true"
