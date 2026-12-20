@@ -59,7 +59,7 @@ These decide the proposal. Each is a short experiment, before any change to a re
 
 ## 5. The proposal in detail
 
-1. **The list.** `standards/ci-images.yaml` in this repo names each image: the source (`public.ecr.aws/docker/library/golang`),
+1. **The list.** `scripts/ci-images.json` in this repo (JSON, because the runners have `jq` and no YAML parser) names each image: the source (`public.ecr.aws/docker/library/golang`),
    the tag, the digest and the name of the copy (`ghcr.io/ouroboric-dev/mirror/golang`). It is the one home of the
    base-image pins for CI; `OU-WI-05`'s "each service version has one home" applies.
 2. **The copy.** `make mirror-images` copies each image of the list that the mirror lacks, by digest. It never

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "golang",
+    "source": "public.ecr.aws/docker/library/golang",
+    "tag": "1.26.12-bookworm",
+    "digest": "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff",
+    "mirror": "ghcr.io/ouroboric-dev/mirror/golang"
+  },
+  {
+    "name": "node",
+    "source": "public.ecr.aws/docker/library/node",
+    "digest": "sha256:efd0ab5780c2d9ab1f0f869571a00d5edb17793bff4cce4a2792e3eb0ffc7562",
+    "mirror": "ghcr.io/ouroboric-dev/mirror/node"
+  }
+]
