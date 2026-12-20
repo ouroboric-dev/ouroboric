@@ -96,7 +96,7 @@ check "an unknown option: exit 2, and gh is never called" \
 # owner user: no org to hold the Actions allowlist, so each repo holds it. GitHub offers no secret
 # scanning or private vulnerability reporting on a user's private repo.
 printf '%s\n' '{"org":"me","owner":"user","licence":"MIT","copyright":"Me"}' > "$T/me.json"
-PINS="$(sed -n 's/^ *- uses: \([^ ]*\).*/\1/p' "$HERE/../templates/ci/lint.yml" | jq -Rnc '[inputs]')"
+PINS="$(sed -n 's/^ *\(- \)\{0,1\}uses: \([^ ]*\).*/\2/p' "$HERE/../templates/ci/lint.yml" | jq -Rnc '[inputs]')"
 # user_repo <dir> <visibility>: a fake for repos/me/widget with no ruleset yet
 user_repo() { export FAKE_GH_DIR="$T/$1"; mkdir -p "$FAKE_GH_DIR/GET" "$FAKE_GH_DIR/ERR"
   echo "{\"visibility\":\"$2\"}" > "$FAKE_GH_DIR/GET/repos_me_widget.json"
@@ -108,7 +108,7 @@ allowlisted() { logged '.method=="PUT" and .path=="repos/me/widget/actions/permi
     |length==1 and (.[0].body|fromjson|.patterns_allowed==$pins and .github_owned_allowed==false and .verified_allowed==false)' "$FAKE_GH_DIR/log" >/dev/null; }
 export -f logged allowlisted
 export PINS
-check "lint.yml pins two actions, each by a full SHA" bash -c "jq -e 'length==2 and all(test(\"@[0-9a-f]{40}\$\"))' <<<'$PINS' >/dev/null"
+check "lint.yml pins three actions, each by a full SHA" bash -c "jq -e 'length==3 and all(test(\"@[0-9a-f]{40}\$\"))' <<<'$PINS' >/dev/null"
 
 user_repo user-private private
 GH_TOKEN=fake "$HERE/../setup-repo.sh" --config "$T/me.json" widget > /dev/null 2> "$T/err"; rc=$?
