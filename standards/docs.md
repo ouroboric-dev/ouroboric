@@ -227,8 +227,8 @@ Run one check with `--check <name>`, or name repos to check only those.
   `markdown`, `shell`, `actions` and `yaml` ([the pieces](../scripts/templates/ci/README.md)).
   The convention: `lint.yml` has the required job `lint`, and `ci.yml`, the repo's own tests, has
   the required job `test`. `setup-repo.sh` requires the check of each of these workflows that the
-  repo has. The org's Actions allowlist must hold both of `lint.yml`'s actions, `actions/checkout`
-  and `actions/setup-python`, at the SHAs it pins, or `lint` never starts; a pin bump updates the
+  repo has. The org's Actions allowlist must hold all three of `lint.yml`'s actions, `actions/checkout`,
+  `actions/setup-python` and `actions/cache`, at the SHAs it pins, or `lint` never starts; a pin bump updates the
   allowlist too.
 - **Existing repos get the same base CI.** An agent prepares each repo's `base-ci` branch in a fresh
   clone under `rollout/`, beside the `ouroboric` checkout. `add-ci.sh --upgrade` replaces the old
