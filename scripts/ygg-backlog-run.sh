@@ -9,7 +9,8 @@
 # own backlog) and makes it the root of its own tree (one local commit that adds root: true to its umbrella.yaml;
 # Odin runs a tree from its root); puts the project and every leaf on a local branch main at the commit each is pinned at (a submodule
 # update leaves them detached, and Odin lands on main); and starts
-#   ygg run --project PROJECT --config FILE --graph voluspa/change --brief BRIEF
+#   ygg run --project PROJECT --config FILE --graph voluspa/change --brief BRIEF --disposable-clone
+# (--disposable-clone marks the clone this script made as safe for `ygg runs rm --level clone` to delete whole)
 # with its output on the screen and in run.txt. Everything is in DIR/backlog-B-nnn-XXXXXX/ (project/, brief.md,
 # run.txt); DIR defaults to ~/ygg-it, FILE to DIR/factory.yaml (the operator's config, outside the project). The script
 # approves nothing: a stop at an approval point (exit 3) is read and answered by a person with `ygg approve` or
@@ -64,7 +65,7 @@ if [ "$dry" = 1 ]; then
   ygg_guard backlog-run "$(ygg_leaf "$umbrella" odin)" "$any_ygg" 1 "${YGG_CMD:-}"
   echo "backlog-run: dry run: $item can be run; nothing is made or started."
   echo "backlog-run: it would clone $source at $ref into a new folder under $dir, write the brief there, then run:"
-  echo "  ${ygg[*]} run --project <project> --config $config --graph voluspa/change --brief <brief>"
+  echo "  ${ygg[*]} run --project <project> --config $config --graph voluspa/change --brief <brief> --disposable-clone"
   exit 0
 fi
 
@@ -107,7 +108,7 @@ ygg_guard backlog-run "$(ygg_leaf "$proj" odin)" "$any_ygg" 0 "${YGG_CMD:-}" || 
 rm -f -- "$work/clone.err" "$work/brief.err"
 
 echo "backlog-run: $item: running the change graph in $work"
-"${ygg[@]}" run --project "$proj" --config "$config" --graph voluspa/change --brief "$work/brief.md" 2>&1 | tee "$work/run.txt"
+"${ygg[@]}" run --project "$proj" --config "$config" --graph voluspa/change --brief "$work/brief.md" --disposable-clone 2>&1 | tee "$work/run.txt"
 rc="${PIPESTATUS[0]}"
 case "$rc" in
   0) echo "backlog-run: $item: the run is done. Its folder: $work" ;;
