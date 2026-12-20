@@ -344,7 +344,7 @@ check "what was stopped is kept" grep -q "dbdbdbdbdbdb" "$W/fault.txt"
 check "the project is Example Studio's" grep -q '^owner: example-studio$' "$P/umbrella.yaml"
 check "the report is kept" grep -q '^PASS  ' "$W/report.txt"
 check "the output of the run, the approval and the rejection is kept" bash -c '[ -s "$1/run.txt" ] && [ -s "$1/approve.txt" ] && [ -s "$1/reject.txt" ]' _ "$W"
-check "every role is scripted" [ "$(grep -c "agent: scripted, model: none, script: $F/script.yaml" "$W/factory.yaml")" -eq 5 ]
+check "every role is scripted" [ "$(grep -c "agent: scripted, model: none, options: { script: $F/script.yaml } }" "$W/factory.yaml")" -eq 5 ]
 check "no other agent" bash -c '! grep -E "agent: (claude-code|opencode)" "$1"' _ "$W/factory.yaml"
 check "the run is unattended and stops for a person at a loop that escalates" bash -c 'grep -q "^mode: unattended$" "$1" && grep -q "^  escalation: stop$" "$1"' _ "$W/factory.yaml"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"

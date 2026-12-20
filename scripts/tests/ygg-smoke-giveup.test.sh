@@ -166,7 +166,7 @@ check "the retry names the run, the task and the reason" grep -q -E -- "^retry 2
 check "the project is Example Studio's" grep -q '^owner: example-studio$' "$P/umbrella.yaml"
 check "the report is kept" grep -q '^PASS  ' "$W/report.txt"
 check "the output of the run and of the retry is kept" bash -c '[ -s "$1/run.txt" ] && [ -s "$1/retry.txt" ]' _ "$W"
-check "every role is scripted" [ "$(grep -c "agent: scripted, model: none, script: $F/script.yaml" "$W/factory.yaml")" -eq 5 ]
+check "every role is scripted" [ "$(grep -c "agent: scripted, model: none, options: { script: $F/script.yaml } }" "$W/factory.yaml")" -eq 5 ]
 check "no other agent" bash -c '! grep -E "agent: (claude-code|opencode)" "$1"' _ "$W/factory.yaml"
 check "the run is unattended, and no line makes it stop at a loop that gave up" bash -c 'grep -q "^mode: unattended$" "$1" && ! grep -q "escalation" "$1"' _ "$W/factory.yaml"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"

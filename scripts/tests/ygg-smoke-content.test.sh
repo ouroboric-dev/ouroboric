@@ -71,8 +71,8 @@ gates:
   design: auto
   ui: auto
 roles:
-  planner: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml }
-  reviewer: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml }
+  planner: { agent: scripted, model: none, options: { script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml } }
+  reviewer: { agent: scripted, model: none, options: { script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-content/script.yaml } }
 sandbox:
   engine: unix:///mnt/wsl/podman-sockets/podman-machine-default/podman-user.sock
   mounts:

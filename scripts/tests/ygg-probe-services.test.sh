@@ -139,7 +139,7 @@ check "the run used the project of Example Studio" grep -q '^owner: example-stud
 check "the run is of the probe's own graph" [ "$(grep -c -F -- "--graph $F/graph " "$C/args")" -eq 1 ]
 check "the run is given no design input" bash -c '! grep -q -- "--design" "$1"' _ "$C/args"
 check "the brief is the probe's" grep -q -F -- "--brief $F/brief.md" "$C/args"
-check "every role is scripted, with the folder's copy of the answers" [ "$(grep -c -F "agent: scripted, model: none, script: $W/script.yaml" "$W/factory.yaml")" -eq 5 ]
+check "every role is scripted, with the folder's copy of the answers" [ "$(grep -c -F "agent: scripted, model: none, options: { script: $W/script.yaml } }" "$W/factory.yaml")" -eq 5 ]
 check "no other agent" bash -c '! grep -E "agent: (claude-code|opencode)" "$1"' _ "$W/factory.yaml"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
 check "the realms of the umbrella" bash -c 'grep -A1 "^realms:" "$1" | grep -q -F "dir: $2"' _ "$W/factory.yaml" "$U"

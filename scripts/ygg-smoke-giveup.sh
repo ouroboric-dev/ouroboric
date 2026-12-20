@@ -86,7 +86,7 @@ git -C "$project" add umbrella.yaml
 git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 
 # The config says nothing of the escalation: an unattended run then gives up the task whose loop gave up (spec §7.2).
-role="{ agent: scripted, model: none, script: $data/script.yaml }"
+role="{ agent: scripted, model: none, options: { script: $data/script.yaml } }"
 cat >"$work/factory.yaml" <<EOF
 mode: unattended
 privacy: strict

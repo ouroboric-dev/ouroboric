@@ -153,7 +153,7 @@ check "the run used the project of Example Studio" grep -q '^owner: example-stud
 check "the run is of the software graph" [ "$(grep -c -F -- "--graph software " "$C/args")" -eq 1 ]
 check "the run was given the design input" [ "$(grep -c -F -- "--design $U/midgard-react/testdata/design-input" "$C/args")" -eq 1 ]
 check "the brief is the smoke's" grep -q -F -- "--brief $F/brief.md" "$C/args"
-check "every role is scripted" [ "$(grep -c 'agent: scripted, model: none, script: ' "$W/factory.yaml")" -eq 5 ]
+check "every role is scripted" [ "$(grep -c 'agent: scripted, model: none, options: { script: ' "$W/factory.yaml")" -eq 5 ]
 check "no other agent" bash -c '! grep -E "agent: (claude-code|opencode)" "$1"' _ "$W/factory.yaml"
 check "the designer role is there" grep -q "^  designer: " "$W/factory.yaml"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"

@@ -94,7 +94,7 @@ git -C "$project" add umbrella.yaml
 git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 sed "s/@RESOLVE_SECONDS@/$seconds/g" "$data/script.yaml" >"$work/script.yaml"
 
-role="{ agent: scripted, model: none, script: $work/script.yaml }"
+role="{ agent: scripted, model: none, options: { script: $work/script.yaml } }"
 cat >"$work/factory.yaml" <<EOF
 mode: unattended
 privacy: strict

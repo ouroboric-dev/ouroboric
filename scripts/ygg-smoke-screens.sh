@@ -80,7 +80,7 @@ git -C "$project" add umbrella.yaml
 git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 
 config() { # config RUN: the factory.yaml of the first or the second run, on stdout
-  local role="{ agent: scripted, model: none, script: $data/$1.yaml }"
+  local role="{ agent: scripted, model: none, options: { script: $data/$1.yaml } }"
   cat <<EOF
 mode: unattended
 privacy: strict
