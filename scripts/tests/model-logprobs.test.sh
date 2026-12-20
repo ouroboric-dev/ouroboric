@@ -50,10 +50,10 @@ d=json.load(open(sys.argv[1]))
 assert d["model_entry"]=="m-a" and d["prompts_sha256"]==hashlib.sha256(open(sys.argv[2],"rb").read()).hexdigest()
 assert len(d["results"])==20 and all(len(r["tokens"])==32 and len(r["first_top"])==5 for r in d["results"])
 assert d["server"]["system_fingerprint"]=="b-a" and d["server"]["model"]=="fake.gguf" and d["server"]["build_info"]=="fake-a"' "$T/a.json" "$PROMPTS"
-check "  the request: temperature 0, a seed, logprobs, top_logprobs 5, thinking off" python3 -I -c '
+check "  the request: the model name, temperature 0, a seed, logprobs, top_logprobs 5, thinking off" python3 -I -c '
 import json,sys
 r=json.loads(open(sys.argv[1]).readline())
-assert r["temperature"]==0 and "seed" in r and r["logprobs"] is True and r["top_logprobs"]==5 and r["max_tokens"]==32
+assert r["model"]=="m-a" and r["temperature"]==0 and "seed" in r and r["logprobs"] is True and r["top_logprobs"]==5 and r["max_tokens"]==32
 assert r["chat_template_kwargs"]=={"enable_thinking":False}' "$T/port-a.requests"
 
 run py capture --models "$T/list.yaml" --model other --prompts "$PROMPTS" --out "$T/x.json"

@@ -14,6 +14,8 @@ The URL is --url, else the one `ygg-models.sh --models FILE status` prints. The 
 NAME is an error. FILE (the models list) is only passed to ygg-models.sh, never read or printed here. YGG_MODELS_SH
 replaces the ygg-models.sh beside this script (the test does). Thinking is switched off in the chat template
 (enable_thinking false) so the 32 tokens are the answer's start; --think leaves the template alone.
+Each request names the model entry (the `model` field), as a router-mode llama-server requires; a server with one
+model ignores it.
 
 compare reads two captures of the same prompts (it refuses different prompts hashes) and prints, for a reader who
 does not know KLD:
@@ -109,7 +111,7 @@ def cmd_capture(a):
     server = {"build_info": props.get("build_info"), "model_path": props.get("model_path")}
     results = []
     for p in prompts:
-        body = {"messages": [{"role": "user", "content": p["text"]}], "temperature": 0, "seed": SEED,
+        body = {"model": a.model, "messages": [{"role": "user", "content": p["text"]}], "temperature": 0, "seed": SEED,
                 "max_tokens": a.max_tokens, "logprobs": True, "top_logprobs": TOP, "stream": False}
         if not a.think:
             body["chat_template_kwargs"] = {"enable_thinking": False}
