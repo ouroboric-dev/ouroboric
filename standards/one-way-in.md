@@ -76,16 +76,25 @@ Every image that a `compose.yaml` or a container file names MUST carry its diges
 service is the one that the runtime realm names, digest included. A product that needs another version records an
 exception (`OU-UR-01`).
 
-A CI job's own image (the `container: image:` of a workflow) MUST NOT come from Docker Hub. Docker Hub refuses
-anonymous pulls from the shared addresses of the CI runners (`toomanyreq`), the job never starts, and a re-run does
-not help for long. The image of a service in a `compose.yaml` SHOULD come from a registry that has no such limit. For
-Docker's official images the recommended source is the AWS public registry, `public.ecr.aws/docker/library/<name>`.
-It serves the same image at the same digest, so the pin stays the same: only the host in front of it changes. A
-repo does not log in to Docker Hub to get around the limit. A CI job or service that needs Docker Hub records an
-exception (`OU-UR-01`).
+A CI job's own image (the `container: image:` of a workflow) in a repo of the Ouroboric organisation MUST be the
+organisation's copy on `ghcr.io/ouroboric-dev/mirror/<name>`, pinned by the digest that `scripts/ci-images.json` lists
+for it. Docker Hub refuses anonymous pulls from the shared addresses of the CI runners (`toomanyreq`), and the AWS
+public registry limits the data it serves to them too, so the job never starts and a re-run does not help for long.
+The copy has the same digest as the upstream image, so only the host and name in front of it change. The list is the one
+home of the base-image pins for CI. `make mirror-images` copies each image of the list that the mirror lacks, by digest,
+and never overwrites a tag; the workflow `mirror-images.yml` runs it on a change to the list and every week. A change of
+a base image is two steps: the list first, then the CI files that use it, which `scripts/mirror-bump.py` prepares and opens as one
+pull request per repo. A repo does not log in to Docker Hub to
+get around a limit. A CI job that needs another image records an exception (`OU-UR-01`).
+
+The image of a service in a `compose.yaml` SHOULD come from a registry that has no such limit. For Docker's official
+images the recommended source is the AWS public registry, `public.ecr.aws/docker/library/<name>`. It serves the same
+image at the same digest, so the pin stays the same: only the host in front of it changes. A repo outside the Ouroboric
+organisation keeps that source for a CI job's image too.
 
 Check: `scripts/check-repos.sh --check images` reads each repo's own local clone. It fails a repo whose workflow
-(`.github/workflows/*.yml` or `*.yaml`) names a job `container:` image from Docker Hub (`docker.io/...`,
+(`.github/workflows/*.yml` or `*.yaml`) names a job `container:` image that is not a copy on the mirror at the digest
+the list pins, or comes from Docker Hub (`docker.io/...`,
 `index.docker.io/...`, `registry-1.docker.io/...`, or a name with no registry host such as `golang:1.26`), and prints
 the file and line. It only notes, and does not fail, each Docker Hub image of a job's `services:`, of a
 `uses: docker://` step and of the root `compose.yaml`, and each image it cannot read because it is an expression
