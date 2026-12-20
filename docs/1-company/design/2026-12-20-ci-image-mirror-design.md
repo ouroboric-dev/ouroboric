@@ -15,7 +15,7 @@ style: direction
 | **Engineering specs** | none here: each piece in §6 gets its own change proposal |
 | **Process** | tier 3, [spec-driven development](../../4-ways-of-working/spec-driven-development.md) |
 
-Nothing below is decided. Every choice is **Proposed**, with its reason.
+Each choice is marked. **Decided** is the founder's, in §7. The rest is **Proposed**, with its reason.
 
 ## 1. Summary
 
@@ -43,8 +43,8 @@ These decide the proposal. Each is a short experiment, before any change to a re
 
 1. **Does a pull from `ghcr.io` fail under load?** GitHub documents no pull limit for a public package pulled from its
    own runners. The experiment: pull the golang copy from 20 jobs at once and read the logs.
-2. **Can a job pull without a login?** A public package needs none. If the organisation's policy makes new packages
-   private, `container: credentials:` with the job's token is needed, and the job needs `packages: read`.
+2. **Can a job pull without a login?** A public package needs none (decided in §7). The experiment checks it, with
+   the organisation's package settings as they are.
 3. **Does the copy keep the digest?** `skopeo copy --all` and `docker buildx imagetools create` keep the manifest
    digest; a pull and a push does not always. The experiment compares the digests.
 
@@ -68,8 +68,11 @@ These decide the proposal. Each is a short experiment, before any change to a re
    fails an image that is not on the mirror's host, and a digest that is not on the list.
 4. **The standard.** `OU-WI-05` names the mirror, not AWS, as the source for a CI job's image. A repo outside the
    organisation keeps the AWS rule.
-5. **Failure is plain.** A new digest that the mirror lacks fails the job with "manifest unknown", which names the
-   fix: run the workflow. The list's change and the mirror's copy are one pull request.
+5. **A bump takes two pull requests.** The first adds the new digest to the list. When it merges, the workflow
+   copies the image. The second changes `container: image:` in the CI files. The workflow runs only on `main`
+   and on a schedule, never on a pull request, so no unreviewed change can push to the registry.
+6. **Failure is plain.** A digest that the mirror lacks fails the job with "manifest unknown". The fix is the
+   first pull request, or a run of the workflow.
 
 ## 6. Pieces of work, in order
 
@@ -79,8 +82,11 @@ These decide the proposal. Each is a short experiment, before any change to a re
 4. `OU-WI-05` and `check-repos.sh --check images`, with their tests.
 5. One pull request per repo that changes the image, nidavellir-go with its Containerfile and its test.
 
-## 7. Open questions for the founder
+## 7. Decisions
 
-1. Is a public package on `ghcr.io/ouroboric-dev` acceptable? The images are public Docker official images.
-2. Is the weekly copy enough, or must a digest bump be copied the same hour? (The proposal: same pull request.)
-3. Should a product outside Ouroboric's organisation be told to do the same, or only checked?
+- **Decided 2026-12-20:** the scope is the `ouroboric-dev` organisation only. A repo outside it keeps the AWS rule
+  of `OU-WI-05`, and is not checked for the mirror.
+- **Decided 2026-12-20:** the packages are public. A job pulls with no login, so a `ci.yml` changes only its image
+  line. Each new package is set to public once by a founder, because GitHub makes a new package private.
+- **Decided 2026-12-20:** a bump takes two pull requests (§5, point 5), and the workflow also runs weekly to repair a
+  gap.
