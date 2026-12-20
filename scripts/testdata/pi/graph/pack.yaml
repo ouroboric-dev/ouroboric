@@ -1,0 +1,4 @@
+# The graph pack of the pi smoke (ygg-smoke-pi.sh, pi adapter PI-T08). One graph, one prompt, no recipe.
+name: smoke-pi
+version: 0.1.0
+graph: graph.yaml
