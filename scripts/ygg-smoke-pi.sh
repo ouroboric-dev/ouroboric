@@ -184,11 +184,22 @@ if ! podman image exists "$image" >/dev/null 2>&1; then
   echo "smoke-pi: pulling $image (the stand-in's image; set YGG_PI_STANDIN_IMAGE for another with python3)"
   podman pull -q "$image" >/dev/null || refuse "smoke-pi: could not pull $image; set YGG_PI_STANDIN_IMAGE to an image on the engine that has python3"
 fi
-podman run -d --name "$server" --network "$network" -p "127.0.0.1:$host_port:8080" \
-  --cap-drop=ALL --security-opt no-new-privileges --read-only --memory 128m --pids-limit 64 \
-  -v "$(eng "$work/standin"):/standin:ro" "$image" \
-  python3 -I -B /standin/standin.py --model "$model" --router-port 8080 --gate-port "$gate" --submit-file /standin/submit.json \
-  >/dev/null || refuse "smoke-pi: could not start the stand-in $server on $network"
+# The stand-in is hardened (no capabilities, no new privileges, a read-only root) and, where the engine allows it, has
+# a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (Podman on WSL2) refuses
+# the limits; the stand-in then starts without them and the report says so. Nothing else is loosened.
+start_standin() {
+  podman run -d --name "$server" --network "$network" -p "127.0.0.1:$host_port:8080" \
+    --cap-drop=ALL --security-opt no-new-privileges --read-only "$@" \
+    -v "$(eng "$work/standin"):/standin:ro" "$image" \
+    python3 -I -B /standin/standin.py --model "$model" --router-port 8080 --gate-port "$gate" --submit-file /standin/submit.json \
+    >/dev/null
+}
+limits_left_out=0
+if ! start_standin --memory 128m --pids-limit 64 2>/dev/null; then
+  podman rm -f -t 0 "$server" >/dev/null 2>&1 || true
+  limits_left_out=1
+  start_standin || refuse "smoke-pi: could not start the stand-in $server on $network"
+fi
 router="http://127.0.0.1:$host_port"
 up=0
 for _ in $(seq 1 60); do
@@ -197,6 +208,7 @@ for _ in $(seq 1 60); do
 done
 [ "$up" -eq 1 ] || refuse "smoke-pi: the stand-in $server does not answer at $router/models (see: podman logs $server)"
 echo "smoke-pi: the stand-in $server is on the network $network, the router at $router, the gate at $server:$gate"
+[ "$limits_left_out" -eq 0 ] || note "the engine has no memory or pids controller: the stand-in ran without its memory and pids limits (the rest of its hardening held)"
 
 if [ "$build" -eq 1 ]; then
   eval "$ygg sandbox build --config '$work/factory.yaml' --realm helheim-go"
