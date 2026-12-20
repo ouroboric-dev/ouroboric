@@ -1,0 +1,8 @@
+# The graph of the pi smoke (ygg-smoke-pi.sh, pi adapter PI-T08): one scratch session, by the retrospective role,
+# whose output is a ygg.retro/v1. The role is `agent: pi` on a local model that a stand-in server answers.
+# yamllint disable rule:braces rule:line-length
+name: smoke-pi
+version: 0.1.0
+schema: 2
+nodes:
+  - { id: note, kind: agent, role: retrospective, prompt: prompts/note.md, scratch: true, max_turns: 8, timeout: 5m, output: ygg.retro/v1 }
