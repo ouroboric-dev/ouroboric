@@ -58,8 +58,8 @@ mode: unattended
 gates:
   design: auto
 roles:
-  planner: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-change/script.yaml }
-  reviewer: { agent: scripted, model: none, script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-change/script.yaml }
+  planner: { agent: scripted, model: none, options: { script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-change/script.yaml } }
+  reviewer: { agent: scripted, model: none, options: { script: /home/OPERATOR/yggdrasil/odin/testdata/smoke-change/script.yaml } }
 sandbox:
   engine: unix:///mnt/wsl/podman-sockets/podman-machine-default/podman-user.sock
   mounts:

@@ -110,10 +110,10 @@ assert c["gates"] == {"design": "auto", "escalation": "stop"} and c["models"] ==
 assert c["sandbox"] == {"engine": "unix:///x.sock"}'
 check "a role the arm names in layers.harness.roles wins (a scripted implementer, no models file)" py '
 import dataclasses, yaml
-arm2 = dataclasses.replace(arm, layers=dict(arm.layers, harness={"roles": {"implementer": {"agent": "scripted", "model": "none", "script": "/s.yaml"}}}))
+arm2 = dataclasses.replace(arm, layers=dict(arm.layers, harness={"roles": {"implementer": {"agent": "scripted", "model": "none", "options": {"script": "/s.yaml"}}}}))
 base = yaml.safe_load((T / "base.yaml").read_text())
 c = ee.cell_config(base, arm2, None)
-assert c["roles"]["implementer"]["script"] == "/s.yaml" and "models" not in c, c'
+assert c["roles"]["implementer"]["options"]["script"] == "/s.yaml" and "models" not in c, c'
 check "the base config is not changed" py '
 import yaml
 before = (T / "base.yaml").read_text(); engine().run_cell(spec, arm, cell, T / "cells")

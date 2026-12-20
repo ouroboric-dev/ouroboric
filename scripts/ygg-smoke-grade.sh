@@ -160,8 +160,8 @@ config() {
 mode: unattended
 privacy: strict
 roles:
-  implementer: { agent: scripted, model: none, script: $work/$1/script.yaml }
-  reviewer: { agent: scripted, model: none, script: $work/$1/script.yaml }
+  implementer: { agent: scripted, model: none, options: { script: $work/$1/script.yaml } }
+  reviewer: { agent: scripted, model: none, options: { script: $work/$1/script.yaml } }
 budget:
   per_run: { tokens: 100000, turns: 100 }
   per_day: { tokens: 1000000, turns: 1000 }

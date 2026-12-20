@@ -92,7 +92,7 @@ new_project() { # new_project DIR
   git -C "$1" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 }
 config() { # config FILE SCRIPT [IMPLEMENTER_SCRIPT]: every role scripted from SCRIPT; the implementer from the third word
-  local role="{ agent: scripted, model: none, script: $2 }" impl="{ agent: scripted, model: none, script: ${3:-$2} }"
+  local role="{ agent: scripted, model: none, options: { script: $2 } }" impl="{ agent: scripted, model: none, options: { script: ${3:-$2} } }"
   cat >"$1" <<EOF
 mode: unattended
 privacy: strict

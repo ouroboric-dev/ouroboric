@@ -98,7 +98,7 @@ git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -
 
 # escalation: stop makes an unattended run wait for a person at a loop that escalates, as the other modes do
 # (spec §7.2): without it the task of the third proof would be given up and the run would go on.
-role="{ agent: scripted, model: none, script: $data/script.yaml }"
+role="{ agent: scripted, model: none, options: { script: $data/script.yaml } }"
 cat >"$work/factory.yaml" <<EOF
 mode: unattended
 privacy: strict

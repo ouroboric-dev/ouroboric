@@ -86,7 +86,7 @@ printf 'root: true\nowner: example-studio\nvisibility: private\n' >"$project/umb
 git -C "$project" add umbrella.yaml
 git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 
-role="{ agent: scripted, model: none, script: $data/script.yaml }"
+role="{ agent: scripted, model: none, options: { script: $data/script.yaml } }"
 cat >"$work/factory.yaml" <<EOF
 mode: unattended
 privacy: strict

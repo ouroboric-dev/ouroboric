@@ -150,7 +150,7 @@ run_dir() { find "$1/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null 
 if [ -z "$source_outputs" ]; then
   printf 'steps: {}\n' >"$work/no-steps.yaml"
   new_project "$work/source/project"
-  config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, script: $work/no-steps.yaml }"
+  config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, options: { script: $work/no-steps.yaml } }"
   redact() {
     (
       { set +x; } 2>/dev/null
@@ -224,7 +224,7 @@ fi
 task="$first_task"
 
 # 3. The free phase.
-replay="{ agent: scripted, model: none, script: $out/replay.yaml }"
+replay="{ agent: scripted, model: none, options: { script: $out/replay.yaml } }"
 rm -rf -- "$out/project" "$out/factory.yaml"
 new_project "$out/project"
 config "$out/factory.yaml" "$replay" "$replay"
