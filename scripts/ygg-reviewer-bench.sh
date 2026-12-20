@@ -3,7 +3,7 @@
 # reviewer-model.md). IT COSTS MONEY unless --dry-run or a local model: each session is one OpenCode session on
 # OpenRouter (a paid API: OPENROUTER_API_KEY), about 1 cent for qwen/qwen3.8-27b.
 #   ygg-reviewer-bench.sh --model MODEL --leaf DIR --sessions N [--fault REGEX] [--effort low|medium|high|off]
-#                         [--out OUT] [--odin DIR] [--tasks DIR] [--gleipnir DIR] [--opencode BIN] [--any-opencode]
+#                         [--out OUT] [--odin DIR] [--tasks DIR] [--review-prompt FILE] [--gleipnir DIR] [--opencode BIN] [--any-opencode]
 #                         [--dry-run]
 #   ygg-reviewer-bench.sh --model local/NAME [--url URL] [--context N] [--output N] --leaf DIR --sessions N ...
 # A local model (local/NAME, a model of the operator's list, loaded on the model server of ygg-models.sh) costs
@@ -12,6 +12,10 @@
 # reasoning, and the limits --context (102400) and --output (32768); no key and no effort. The model list sets the
 # effort (reasoning-effort), so --effort is refused. The engine's sessions reach the server through the model gate;
 # the bench reaches llama-server on the host port, so load NAME first (ygg-models.sh load NAME).
+# --review-prompt FILE is the reviewer's prompt in place of odin's smoke prompt (testdata/smoke-grade/prompts/review.md),
+# which is written for the smoke web product: use it for a leaf of another kind, such as a Go diff, with the prompt a
+# library graph gives its reviewers. The brief (--tasks DIR/smoke-notes/instruction.md) may then hold the task and the
+# attempt's diff.
 # Each session reviews a fresh copy of the leaf (one git commit, no .git of the original) with the prompt the
 # engine gives the smoke's reviewer:
 #   1. odin's smoke pack reviewer prompt, testdata/smoke-grade/prompts/review.md (odin PRs #21 and #22);
@@ -57,7 +61,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
 usage() {
-  echo "usage: ygg-reviewer-bench.sh --model MODEL --leaf DIR --sessions N [--fault REGEX] [--effort low|medium|high|off] [--out OUT] [--odin DIR] [--tasks DIR] [--gleipnir DIR] [--opencode BIN] [--any-opencode] [--dry-run]" >&2
+  echo "usage: ygg-reviewer-bench.sh --model MODEL --leaf DIR --sessions N [--fault REGEX] [--effort low|medium|high|off] [--out OUT] [--odin DIR] [--tasks DIR] [--review-prompt FILE] [--gleipnir DIR] [--opencode BIN] [--any-opencode] [--dry-run]" >&2
   exit 2
 }
 fail() { echo "reviewer-bench: $*" >&2; exit 2; }
@@ -80,6 +84,7 @@ while [ $# -gt 0 ]; do
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     --odin) [ $# -ge 2 ] || usage; odin="$2"; shift 2 ;;
     --tasks) [ $# -ge 2 ] || usage; tasks="$2"; shift 2 ;;
+    --review-prompt) [ $# -ge 2 ] || usage; review_prompt="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -109,9 +114,9 @@ leaf="$(cd "$leaf" && pwd)"
 if [ -n "$fault" ] && ! python3 -I -c 'import re, sys; re.compile(sys.argv[1])' "$fault" 2>/dev/null; then
   fail "--fault '$fault' is not a Python regular expression"
 fi
-review="$odin/testdata/smoke-grade/prompts/review.md"
+review="${review_prompt:-$odin/testdata/smoke-grade/prompts/review.md}"
 brief="$tasks/smoke-notes/instruction.md"
-[ -f "$review" ] || fail "$review is missing (--odin): it is the smoke reviewer's prompt"
+[ -f "$review" ] || fail "$review is missing (--odin, or --review-prompt): it is the reviewer's prompt"
 [ -f "$brief" ] || fail "$brief is missing (--tasks): it is the brief of the task"
 
 # The OpenCode: the version the engine's sandbox pins (gleipnir sandbox/images.go, OpenCode = "X").

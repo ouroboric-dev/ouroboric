@@ -128,6 +128,14 @@ check "dry run: XDG_DATA_HOME is set, outside HOME" \
   eval 'has "XDG_DATA_HOME=" && ! grep -q "XDG_DATA_HOME=[^ ]*$HOME" "$T/out"'
 check "dry run: the prompt is written, from odin's review.md, the brief and the report format" \
   eval 'grep -q REVIEW-PROMPT-MARK "$T/dry/prompt.md" && grep -q "^## Brief$" "$T/dry/prompt.md" && grep -q BRIEF-MARK "$T/dry/prompt.md" && grep -q "Your id is review" "$T/dry/prompt.md"'
+# --review-prompt FILE: the reviewer's prompt is FILE, for a leaf the smoke prompt does not fit (a Go diff); the odin's
+# review.md is then not needed.
+printf 'Review the Go change. OWN-PROMPT-MARK\n' >"$T/own-prompt.md"
+run bash "$B" --dry-run --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --review-prompt "$T/own-prompt.md" --out "$T/dryown" --odin "$T/nowhere" --tasks "$M" --gleipnir "$G"
+check "dry run: --review-prompt replaces odin's review.md, the brief and the report format stay" \
+  eval '[ $rc = 0 ] && grep -q OWN-PROMPT-MARK "$T/dryown/prompt.md" && ! grep -q REVIEW-PROMPT-MARK "$T/dryown/prompt.md" && grep -q BRIEF-MARK "$T/dryown/prompt.md" && grep -q "Your id is review" "$T/dryown/prompt.md"'
+run bash "$B" --dry-run --model qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --review-prompt "$T/no-such-prompt.md" --out "$T/dryown2" "${common[@]}"
+check "a review prompt that is not there is refused" eval '[ $rc = 2 ] && has "no-such-prompt.md"'
 run bash "$B" --dry-run --model openrouter/qwen/qwen3.8-27b --leaf "$F/P4" --sessions 1 --effort off --out "$T/dry2" "${common[@]}"
 check "dry run: an openrouter/ prefix is accepted, and effort off names no effort" \
   eval '[ $rc = 0 ] && has "-m openrouter/qwen/qwen3.8-27b" && hasnt "openrouter/openrouter" && hasnt "\"effort\""'
