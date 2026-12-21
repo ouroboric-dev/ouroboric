@@ -3,7 +3,7 @@
 # leftover containers of that project's runs.
 #   ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]
 # The projects are the PROJECTs named, or every folder that holds .factory/runs at DIR, DIR/NAME or DIR/NAME/SUB
-# (default DIR $HOME/ygg-it), so DIR/smoke-real-TIME/project and DIR/proof-NAME-TIME/project. DIR/hidden-suites and
+# (default: the work folder, as lib/ygg-home.sh resolves it), so DIR/smoke-real-TIME/project and DIR/proof-NAME-TIME/project. DIR/hidden-suites and
 # DIR/dc are never entered. A PROJECT (and a --keep) is a name under DIR, else a folder. --keep P also keeps every
 # project inside the folder P, so `--keep DIR/proof-r1-X` keeps that proof run's project. A PROJECT or --keep under
 # DIR/hidden-suites is refused by its path, before the folder is entered.

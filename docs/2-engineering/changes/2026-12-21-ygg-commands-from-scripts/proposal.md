@@ -1,0 +1,87 @@
+---
+title: Which scripts become ygg commands
+status: draft
+date: 2026-12-21
+related: [../2026-12-21-native-linux-host/proposal.md]
+style: direction
+---
+
+# Change proposal: which scripts become ygg commands
+
+## Bottom line
+
+Port the scripts that answer "is my machine ready?" and "what did my run do?" into `ygg`: they act on
+Yggdrasil's own concepts and a person who has only Yggdrasil needs them. Leave the rest as scripts: they belong to
+the Ouroboric company, to the maintainers of the factory, or to research. Do it in four small changes, host check
+first. This proposal only sorts the scripts and orders the work; nothing here is built yet.
+
+## The test
+
+A script becomes a `ygg` command when all three hold:
+
+1. A user with only Yggdrasil (an open-source, AGPL checkout, no Ouroboric umbrella) needs it.
+2. It acts on Yggdrasil's own things: the engine, the work folder, the config, the runs and the ledger, the models.
+3. Its behaviour is stable: it is not a one-off migration, an experiment or a debugging aid.
+
+A script stays when it needs the company's GitHub organisation, bot or repositories, when only people who build the
+factory run it, or when it is research.
+
+## What already moved
+
+`ygg starter`, `ygg sandbox build`, `ygg models preset|server|sources|image|build`, `ygg runs rm` and `ygg init` are
+scripts that became commands. The pattern is proven: the script is a prototype, and the command replaces it.
+
+## Port
+
+| Script | Becomes | Why, and what to watch |
+| --- | --- | --- |
+| `ygg-engine.sh check` | `ygg doctor --host` (a check that needs no project) | One answer to "is my machine ready?": socket answers and is rootless, devcontainer CLI is the pinned version, `subuid`/`subgid`, `memory` and `pids` delegated, and the GPU spec when models are configured. Prints `fix:` lines. Read-only. |
+| `ygg-engine.sh env\|run` | inside `ygg run`, `ygg models`, `ygg sandbox` | A run must never depend on the shell's `CONTAINER_HOST`, registry helper or `PATH`. Odin sets that environment itself, so no wrapper is needed. The word `run` of the script wraps arbitrary commands (`podman run`); that stays a script until `ygg gpu` and `ygg models` no longer need it. |
+| `ygg-gpu.sh` | `ygg gpu check\|setup` | The check reads the toolkit, the CDI spec and its `hostPath` entries, and runs the CUDA image. `setup` needs `sudo`: it runs one `nvidia-ctk cdi generate`, or prints it. Keep `ygg doctor --host` read-only and let it point at `ygg gpu setup`. |
+| `ygg-models.sh` | `ygg models setup\|start\|stop\|status\|load\|template\|clean` | The script is the orchestration around the `ygg models` commands that exist. Folding it in removes the second place where the model list is read. The largest port (684 lines). |
+| `ygg-clean.sh` | `ygg runs rm` and `ygg doctor` | It loops `ygg doctor` over many projects. `ygg runs rm` already cleans by workspace. Check what is left, then retire the script. |
+| `ygg-cost.sh` | `ygg metrics` | `ygg metrics` already sums sessions and splits billed from estimated cost. Retire the script. |
+| `ygg-repair-path.sh` | `ygg metrics` (a KPI of the harness section) | It answers one question from the ledger: was a finding raised, fixed and closed? The harness section of `ygg metrics` already counts repairs. |
+| `ygg-evidence.sh` | `ygg report --redact`, or `ygg evidence` | A report that is safe to paste: status, doctor, the ledger lines that matter, secrets removed. The redaction list is the part to port with care and tests. |
+
+## Port, later
+
+| Script | Becomes | Why later |
+| --- | --- | --- |
+| `sync-submodules.sh` (`make sync`) | `ygg sync` | Every umbrella carries the same file, and an umbrella is a Yggdrasil concept. It is useful, safe and small, but nobody is blocked on it. |
+| `ygg-smoke-pi.sh` | `ygg doctor --host --deep` | One real proof that a host runs a scripted session end to end. It needs a stand-in model server and Python today. Port only after the check above exists. |
+| `guardrails-map.sh` | `ygg guardrails map` | It wraps gungnir's `guardrails check`. Useful to any product with a `guardrails.yaml`. |
+
+## Keep as scripts
+
+| Group | Scripts | Reason |
+| --- | --- | --- |
+| Build of `ygg` itself | `ygg-build.sh`, `ygg-build-facts.sh` | It builds the binary the others need, and guards against a stale one. A command cannot build itself. |
+| Maintainers' proofs | the other `ygg-smoke-*.sh`, `ygg-probe-services.sh`, `experiment-freeze-proof.sh` | They need the kits and fixtures of the Yggdrasil checkout. They belong in the yggdrasil repository, not in the company umbrella: move them there so open-source users can run them. |
+| Costly real runs | `ygg-proof-run.sh`, `ygg-smoke-real.sh`, `ygg-reviewer-bench.*` | They spend money and write evidence for the founder. |
+| Ouroboric's backlog flow | `ygg-backlog-run.sh`, `ygg-run-prs.sh`, `backlog-brief.py` | They depend on Ouroboric's backlog format, the bot and its pull-request rules. |
+| Research | `experiment*.py`, `lab-graph.py`, `qwen-*`, `model-logprobs.py` | Loop experiments and local-model studies. |
+| A realm's check | `ygg-ui-measure.*` | It measures a UI design with the rules of the measured check: it belongs in `midgard-react` as a check, not in the CLI. |
+| Company operations | `as-bot.sh`, `pr-open.sh`, `create-*.sh`, `new-repo.sh`, `setup-repo.sh`, `rollout-ci.sh`, `add-*.sh`, `mirror-*`, `scan-history.sh`, `check-repos.sh`, `check_standards.py`, `journal-check.sh`, `impeccable-*`, `compare-*`, `tokens-copy.sh`, `brand_copy.py`, `diagrams.sh`, `md-same-text.*`, `plan-*`, `scaffold-component.sh`, `repo-config.sh`, `ci_make.py`, `images_scan.py` | Ouroboric's organisation, standards, brand and process. |
+| One-offs | `ygg-regroup.sh`, `ygg-events-watch.sh` | A migration and a debugging aid for backlog item B-051. Delete when they have served. |
+
+## Order
+
+1. **`ygg doctor --host`** and Odin setting its own engine environment. This answers the question the first-run
+   guide asks, and it needs the least new behaviour.
+2. **Retire what `ygg` already does:** `ygg-cost.sh`, `ygg-repair-path.sh`, `ygg-clean.sh`, after a check that the
+   commands cover their cases.
+3. **`ygg gpu` and `ygg models`.** Largest; the GPU part carries the `sudo` decision.
+4. **`ygg report --redact`**, then `ygg sync` and the rest of the "later" table.
+
+Each step is its own pull request with Go tests first. A script that a command replaces becomes a thin wrapper for
+one release, then goes, so no documented command breaks without notice.
+
+## Risks
+
+- **Drift:** while a script and its command both exist, a fix lands in one. Keep the window short; the script
+  calls the command from the first release.
+- **Pins in two places:** the devcontainer CLI version already lives in Odin and in `ygg-engine.sh`. A command
+  that owns the check removes the second copy.
+- **Open questions for you:** is `ygg doctor --host` the right name, or a separate `ygg host check`? Should `ygg
+  gpu setup` ever run `sudo` itself, or only print the command?
