@@ -285,11 +285,11 @@ check "start: a list that ygg refuses stops with ygg's message, and no engine ca
 # the GPU
 reset; touch "$SD/image"; echo "missing: stale spec" >"$T/gpu.state"
 run bash "$M" --models "$LIST" start
-check "start: a stale CDI spec is set up again, then the server starts" \
-  eval '[ $rc = 0 ] && grep -q "^gpu setup" "$T/gpu.log" && logged "run -d"'
+check "start: a stale CDI spec stops and names ygg-gpu.sh setup (it needs sudo: never run in the middle of a start)" \
+  eval '[ $rc != 0 ] && has "ygg-gpu.sh setup" && ! grep -q "^gpu setup" "$T/gpu.log" && [ ! -e "$T/podman.log" ]'
 reset; touch "$SD/image"; echo "missing: toolkit" >"$T/gpu.state"
 run bash "$M" --models "$LIST" start
-check "start: any other missing GPU state stops and names ygg-gpu.sh setup" \
+check "start: a missing toolkit stops and names ygg-gpu.sh setup" \
   eval '[ $rc != 0 ] && has "ygg-gpu.sh setup" && ! grep -q "^gpu setup" "$T/gpu.log" && [ ! -e "$T/podman.log" ]'
 
 # a container that exits while starting

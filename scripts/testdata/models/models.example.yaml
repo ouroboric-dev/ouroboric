@@ -1,10 +1,10 @@
 # An example model list for scripts/ygg-models.sh and `ygg models`. `scripts/ygg-models.sh setup --price IN:OUT`
-# writes it to ~/.config/ygg/models.yaml with your folders and price; or copy it there and change the two folders
+# writes it to ~/.ygg/models.yaml with your folders and price; or copy it there and change the two folders
 # to absolute paths on your machine. Never commit your own list. When you copy it, comment out chat-template-file
 # below until `scripts/ygg-models.sh template NAME` has made the file: a model whose template file is missing does not
 # load (setup does this for you).
-# The engine is a Podman machine that sees host files only through the `sandbox.mounts` of factory.yaml, so both
-# folders must be under a folder of those mounts (for the founder's setup, under ~/ygg-it).
+# The engine runs on this host and sees its paths as they are: both folders may be anywhere the operator can write
+# (the work folder's models/ is the default). A factory.yaml that still has `sandbox.mounts` limits them to those.
 server:
   name: ygg-models        # the container's name and its name on the network
   network: ygg-models     # an internal podman network
@@ -29,7 +29,7 @@ models:
       # override the model's own values.
       min-p: "0"   # Qwen's recommendation; the model file has no min_p, and llama-server's own default is 0.05
       reasoning-effort: low
-      # Out-of-memory-safe values for a WSL2 machine with limited RAM: a small prompt cache and few checkpoints.
+      # Out-of-memory-safe values for a machine with limited RAM: a small prompt cache and few checkpoints.
       cache-ram: "2048"
       ctx-checkpoints: "4"
       # MTP: the draft model speeds up decoding. The draft file is under weights, at the path it has in the repo.
