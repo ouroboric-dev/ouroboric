@@ -23,7 +23,7 @@ scripts=()
 while IFS= read -r f; do scripts+=("$f"); done < <(cd "$S" && grep -l 'ygg_folder' ./*.sh | sed 's|^\./||' | grep -v '^lib/' | sort)
 check "there are scripts that resolve the work folder" test "${#scripts[@]}" -ge 20
 for f in "${scripts[@]}"; do
-  args=(); [ "$f" != ygg-engine.sh ] || args=(check) # its mode comes first
+  args=(); case "$f" in ygg-engine.sh | ygg-gpu.sh) args=(check) ;; esac # their mode comes first
   bare bash "$S/$f" "${args[@]}"
   check "$f: no folder anywhere is exit 2 and says ygg init" bash -c "[ $rc = 2 ] && grep -q 'ygg init' '$T/out' && ! grep -q 'ygg-it' '$T/out'"
   bare env YGG_FOLDER="$T/work" bash "$S/$f" "${args[@]}"

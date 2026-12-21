@@ -1,6 +1,6 @@
 ---
 title: The umbrella's scripts run on a native Linux host, with one place for their config
-status: draft
+status: accepted
 date: 2026-12-21
 related: [delta.md, tasks.md, ../../../4-ways-of-working/spec-driven-development.md]
 style: direction
@@ -59,7 +59,7 @@ script in the umbrella, so there is one implementation and a user without the um
 | repo | `.ouroboric/` | Ouroboric's checks. Committed, guarded by the Hvergelmir baseline, and unchanged |
 
 The work folder (runs, model weights, grading suites) is data. It is never inside either root; `config.yaml` points
-at it. The XDG variables are no longer read. There is no fallback to the old `~/.config` paths.
+at it. The XDG variables are no longer read for settings; Odin's spend journal (state, not a setting) stays in `XDG_STATE_HOME`. There is no fallback to the old `~/.config` paths.
 
 ## What changes
 

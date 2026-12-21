@@ -5,7 +5,7 @@
 #   ygg-engine.sh check [--folder DIR]      check the engine and print one line per check; exit 2 on the first problem
 #   ygg-engine.sh env   [--folder DIR]      check, then print `export` lines to eval:  eval "$(ygg-engine.sh env)"
 #   ygg-engine.sh run   [--folder DIR] -- CMD...   check, then run CMD in that environment
-# DIR (default $HOME/ygg-it) holds factory.yaml; its `sandbox.engine` is the one place that names the engine
+# DIR (the work folder: --folder, YGG_FOLDER, then config.yaml) holds factory.yaml; its `sandbox.engine` is the one place that names the engine
 # (a unix:// URL of a rootless socket, such as unix:///run/user/1000/podman/podman.sock). The environment it sets:
 #   CONTAINER_HOST      the engine of factory.yaml (an ambient value, e.g. the root socket, is replaced);
 #                       CONTAINER_CONNECTION and DOCKER_HOST are unset

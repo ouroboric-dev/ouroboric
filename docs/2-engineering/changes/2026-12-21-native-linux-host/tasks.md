@@ -1,6 +1,6 @@
 ---
 title: Tasks for the native Linux host
-status: draft
+status: accepted
 date: 2026-12-21
 related: [proposal.md, delta.md]
 style: spec
