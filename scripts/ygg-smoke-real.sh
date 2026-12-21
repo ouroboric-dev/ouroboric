@@ -5,7 +5,7 @@
 #                     [--from-leaf LEAF] [--implementer AGENT:MODEL] [--models FILE] [--brief-note FILE] [--any-ygg]
 # The suite is the PUBLIC sample suite of the task (no hidden suite of smoke-notes exists); the agents never mount
 # it. Needs DIR/factory.yaml (it names the engine; this script never writes it), the credentials file, the
-# devcontainer CLI 0.89.0, jq and python3, the engine up, the bind mount present, and a checkout of `mimir`. It
+# devcontainer CLI 0.89.0, jq and python3, the engine up, and a checkout of `mimir`. It
 #   1. checks the engine, the tools and the task, and that the ygg is not stale: when a build from --odin does not
 #      give the ygg, the one from PATH, or YGG_CMD when it is one executable file (a YGG_CMD of several words is
 #      used unchecked, and the script says so), must have build facts (BINARY.build.txt, written by
@@ -55,7 +55,7 @@
 # in this script echoes, greps for a value, or copies them. The exit code is the run's (0 done, 1 a node failed,
 # 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall clock ended it) or 2 for a refusal before it.
 # Defaults: DIR=$HOME/ygg-it, FILE=$HOME/.config/ouroboric/factory.env. For tests and other machines: YGG_CMD (how
-# ygg runs), YGG_ODIN (the odin folder), YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind), YGG_CLI_VERSION
+# ygg runs), YGG_ODIN (the odin folder), YGG_CLI_VERSION
 # (default 0.89.0). The engine environment comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,6 +63,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-config.sh
+. "$HERE/lib/ygg-config.sh"
 any_ygg=0
 dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir" wall=90m dry=0 build=0 clip=0
 leaf="" implementer="" note="" models=""
@@ -88,7 +90,6 @@ while [ $# -gt 0 ]; do
 done
 fail() { echo "smoke-real: $*" >&2; exit 2; }
 task=smoke-notes
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 [[ $wall =~ ^[1-9][0-9]*[smh]$ ]] || fail "--wall is a number and s, m or h, such as 90m"
 # The implementer goes into a YAML line as it is, so its model has only the characters a model id needs.
 if [ -n "$implementer" ]; then
@@ -250,7 +251,6 @@ fi
 text="$(<"$example")"
 text="${text//@ENGINE@/$engine}"
 text="${text//@FOLDER@/$dir}"
-text="${text//@BIND@/$bind}"
 text="${text//@TASKS@/$grader_tasks}"
 text="${text//@SUITES@/$work/suites}"
 if [ "$need_router" -eq 0 ]; then
@@ -259,6 +259,7 @@ if [ "$need_router" -eq 0 ]; then
 fi
 if [ "$need_local" -eq 1 ]; then text+=$'\nmodels:\n'"  file: $models"; fi
 printf '%s\n' "$text" >"$work/factory.yaml"
+ygg_strip_mounts "$work/factory.yaml" # the engine sees the host's own paths: an example config may still carry mounts
 if grep -q '@[A-Z]*@' "$work/factory.yaml"; then fail "$work/factory.yaml still has a place to fill: $(grep -o '@[A-Z]*@' "$work/factory.yaml" | sort -u | tr '\n' ' ')"; fi
 if [ -n "$implementer" ]; then
   n="$(grep -c '^  implementer:' "$work/factory.yaml" || true)"

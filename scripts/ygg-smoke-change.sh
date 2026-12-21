@@ -53,7 +53,7 @@
 # lacks a file. The realm and the libraries are read at HEAD because the run reads them there: a change that is not
 # committed does not count.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
-# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0), jq and git. --yggdrasil is the
 # folder that holds odin (and its kit), voluspa, jormungandr and the realm nidavellir-go, flat or in groups as its
 # .gitmodules says (default: the yggdrasil folder beside this repo); --library replaces only its voluspa: a Voluspa
 # folder, which holds library.yaml. --no-build skips the image build. The ygg is the one from PATH, or YGG_CMD, built
@@ -61,14 +61,16 @@
 # Everything goes to a new folder DIR/smoke-change-<time>.*, which is kept: the config, the project, the run's output
 # (run.txt) and report.txt. The run's day budget is kept there too (XDG_STATE_HOME), apart from the operator's. Exit 0
 # PASS, 1 a check failed, 2 refused before any run.
-# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default
-# /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
+# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0)
+# and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-config.sh
+. "$HERE/lib/ygg-config.sh"
 dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=1 any_ygg=0 library="" guard=0 backlog=0
 usage() { echo "usage: ygg-smoke-change.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--guard | --backlog] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-change: $*" >&2; exit 2; }
@@ -85,7 +87,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$guard" -eq 0 ] || [ "$backlog" -eq 0 ] || fail "--guard and --backlog cannot be used together"
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
@@ -151,7 +152,7 @@ sed -e "s|/home/OPERATOR/yggdrasil/engine/odin|$odin|g" -e "s|/home/OPERATOR/ygg
   -e "s|/home/OPERATOR/yggdrasil/engine/jormungandr|$jormungandr|g" -e "s|/home/OPERATOR/yggdrasil/jormungandr|$jormungandr|g" \
   -e "s|/home/OPERATOR/yggdrasil/realms|$realms_dir|g" -e "s|/home/OPERATOR/yggdrasil|$umbrella|g" -e "s|/home/OPERATOR/ygg|$dir|g" \
   -e "s|^\([[:space:]]*engine:\)[[:space:]]*unix://[^[:space:]#,}]*|\1 $engine|" "$kit/factory.example.yaml" >"$cfg"
-sed -i -e "s|\({ host: [^,]*, engine: \)[^ }]*|\1$bind|" "$cfg"
+ygg_strip_mounts "$cfg" # the engine sees the host's own paths: a kit's example config may still carry mounts
 
 # The project: Example Studio's umbrella, and its leaf at the path the kit's umbrella.yaml lists, a git repo on main
 # added as a submodule and absorbed into the umbrella's .git, as Odin adds a leaf (internal/remote/local.go).

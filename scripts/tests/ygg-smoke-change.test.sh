@@ -200,7 +200,7 @@ check "done: the run's output is kept" [ -s "$W/run.txt" ]
 check "done: the spend journal is kept in the work folder" grep -q "XDG_STATE_HOME" "$S/ygg-smoke-change.sh"
 check "done: the config has no OPERATOR left" bash -c '! grep -q OPERATOR "$1/factory.yaml"' _ "$W"
 check "done: the config has the engine of DIR/factory.yaml" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
-check "done: the config has the bind mount of DIR" grep -q -F "{ host: $C/it, engine: /mnt/wsl/ygg-bind }" "$W/factory.yaml"
+check "done: the config has no mounts (the engine sees the host's own paths), whatever the kit's example had" bash -c '! grep -q -e mounts: -e /mnt/wsl "$1"' _ "$W/factory.yaml"
 check "done: the config has the kit's script under --yggdrasil" grep -q -F "script: $U/odin/testdata/smoke-change/script.yaml" "$W/factory.yaml"
 check "done: the config has the libraries under --yggdrasil" bash -c 'grep -q -F "voluspa: { dir: $1/voluspa }" "$2" && grep -q -F "jormungandr: { dir: $1/jormungandr }" "$2"' _ "$U" "$W/factory.yaml"
 check "done: the config's realms are the folder that holds nidavellir-go" bash -c 'grep -A1 "^realms:" "$1" | grep -q -x -F "  dir: $2"' _ "$W/factory.yaml" "$U"

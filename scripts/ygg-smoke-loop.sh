@@ -2,8 +2,8 @@
 # Run the loop smoke realm (v0-H11) with its checks, then print the evidence report.
 #   ygg-smoke-loop.sh [--build] [--folder DIR] [--env FILE] [--graph DIR] [--clip]
 # Needs: DIR/factory.yaml (the operator's config; this script never writes it), the devcontainer CLI 0.89.0
-# first on PATH (or in DIR/dc/node_modules/.bin), the engine up and the bind mount present. It
-#   1. checks the devcontainer CLI version and the bind mount, and stops with a reason if one is wrong;
+# first on PATH (or in DIR/dc/node_modules/.bin), the engine up . It
+#   1. checks the devcontainer CLI version, and stops with a reason if one is wrong;
 #   2. makes the project DIR/smoke-loop if it is missing (never touches an existing one: the state that an
 #      earlier run left in it is allowed: the untracked .factory/ and a moved repos/<leaf> pointer; any
 #      other change stops the script);
@@ -14,7 +14,7 @@
 #   6. prints the report of ygg-evidence.sh, with the credentials removed (also in DIR/h11-report.txt): paste it.
 # Defaults: DIR=$HOME/ygg-it, FILE=$HOME/.config/ouroboric/factory.env, graph=testdata/smoke-loop of the
 # odin folder. For tests and other machines: YGG_CMD (how ygg runs), YGG_ODIN (the odin folder),
-# YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind) and YGG_CLI_VERSION (default 0.89.0).
+# and YGG_CLI_VERSION (default 0.89.0).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
@@ -32,14 +32,12 @@ while [ $# -gt 0 ]; do
 done
 odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
 [ -n "$realm" ] || realm="$odin/testdata/smoke-loop"
-want="${YGG_CLI_VERSION:-0.89.0}" bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
+want="${YGG_CLI_VERSION:-0.89.0}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 [ -f "$dir/factory.yaml" ] || { echo "smoke-loop: $dir/factory.yaml is missing; copy odin/testdata/smoke-loop/factory.example.yaml there and set the mount" >&2; exit 2; }
 [ -f "$envfile" ] || { echo "smoke-loop: the credentials file $envfile is missing" >&2; exit 2; }
 got="$(devcontainer --version 2>/dev/null | head -n 1 || true)"
 [ "$got" = "$want" ] || { echo "smoke-loop: devcontainer CLI is '${got:-missing}', want $want; put the right one first on PATH" >&2; exit 2; }
-[ -d "$bind" ] || { echo "smoke-loop: the bind mount $bind is missing; a WSL restart removes it (see Phase 3 v0-H07)" >&2; exit 2; }
-mountpoint -q "$bind" || { echo "smoke-loop: the bind mount $bind is a folder with nothing mounted on it; run: sudo mount --bind <the host folder of factory.yaml's mount> $bind (a WSL restart removes it, see Phase 3 v0-H07)" >&2; exit 2; }
 
 project="$dir/smoke-loop"
 if [ ! -d "$project" ]; then

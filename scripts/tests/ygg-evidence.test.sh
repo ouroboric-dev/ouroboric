@@ -45,12 +45,7 @@ esac
 EOF
 # shellcheck disable=SC2016  # the printf format holds a literal ${...}, not an expansion
 printf '#!/usr/bin/env bash\necho "${FAKE_CLI_VERSION:-0.89.0}"\n' > "$T/bin/devcontainer"
-# mountpoint -q DIR succeeds only for a folder that holds a .fake-mounted file (nothing is really mounted here).
-cat > "$T/bin/mountpoint" <<'EOF'
-#!/usr/bin/env bash
-[ -e "${2:?}/.fake-mounted" ]
-EOF
-chmod +x "$T/bin/ygg" "$T/bin/devcontainer" "$T/bin/mountpoint"
+chmod +x "$T/bin/ygg" "$T/bin/devcontainer"
 export PATH="$T/bin:$PATH"
 
 # --- ygg-evidence.sh on a project with a ledger.
@@ -96,21 +91,16 @@ unset SOME_API_KEY
 # --- ygg-smoke-loop.sh.
 D="$T/ygg-it"; mkdir -p "$D"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/factory.env"
-mkdir -p "$T/bind" "$T/plain"
-touch "$T/bind/.fake-mounted"
-export YGG_BIND="$T/bind" YGG_ODIN="$T/odin" YGG_CMD="$T/bin/ygg"
+export YGG_ODIN="$T/odin" YGG_CMD="$T/bin/ygg"
 args=(--folder "$D" --env "$T/factory.env" --graph "$T/realm")
 run "$S/ygg-smoke-loop.sh" "${args[@]}"
 check "a missing factory.yaml is refused" test "$rc" -eq 2
 touch "$D/factory.yaml"
 FAKE_CLI_VERSION=0.88.0 run "$S/ygg-smoke-loop.sh" "${args[@]}"
 check "a wrong devcontainer version is refused" test "$rc" -eq 2
-YGG_BIND="$T/missing" run "$S/ygg-smoke-loop.sh" "${args[@]}"
-check "a missing bind mount is refused" test "$rc" -eq 2
-YGG_BIND="$T/plain" run "$S/ygg-smoke-loop.sh" "${args[@]}"
-check "a bind folder with nothing mounted on it is refused (loop)" bash -c "[ $rc = 2 ] && grep -q 'nothing mounted' '$T/out' && grep -q 'sudo mount --bind' '$T/out'"
 FAKE_RUN_RC=4 run "$S/ygg-smoke-loop.sh" --build "${args[@]}"
 check "the exit code of the run is the script's" test "$rc" -eq 4
+check "no bind mount is asked for (loop)" bash -c "! grep -q -i 'bind mount\|mountpoint' '$T/out'"
 check "the project is made" test -f "$D/smoke-loop/umbrella.yaml"
 check "the images are built on request" has "built"
 check "the report is printed" has "# ygg evidence: run 20261017-000000-000001"
@@ -144,12 +134,9 @@ check "and the refusal says why" has "no realms section"
 printf 'mode: unattended\nrealms:\n  dir: /somewhere\ngraphs:\n  dir: /somewhere\n' > "$R/factory.yaml"
 FAKE_CLI_VERSION=0.88.0 run "$S/ygg-smoke-realms.sh" "${rargs[@]}"
 check "a wrong devcontainer version is refused (realms)" test "$rc" -eq 2
-YGG_BIND="$T/missing" run "$S/ygg-smoke-realms.sh" "${rargs[@]}"
-check "a missing bind mount is refused (realms)" test "$rc" -eq 2
-YGG_BIND="$T/plain" run "$S/ygg-smoke-realms.sh" "${rargs[@]}"
-check "a bind folder with nothing mounted on it is refused (realms)" bash -c "[ $rc = 2 ] && grep -q 'nothing mounted' '$T/out' && grep -q 'sudo mount --bind' '$T/out'"
 FAKE_RUN_RC=5 run "$S/ygg-smoke-realms.sh" --build "${rargs[@]}"
 check "the exit code of the run is the script's (realms)" test "$rc" -eq 5
+check "no bind mount is asked for (realms)" bash -c "! grep -q -i 'bind mount\|mountpoint' '$T/out'"
 projects=("$R"/smoke-realms-*/)
 check "a project is made, with no leaf" test -f "${projects[0]}umbrella.yaml"
 check "the images of every realm are built on request" has "built"

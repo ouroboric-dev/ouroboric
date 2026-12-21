@@ -39,7 +39,6 @@ umask 022 # the caller's umask: the project and what ygg makes follow it; only t
 mode_is() { [ "$(stat -c %a "$2")" = "$1" ]; } # MODE PATH
 export YGG_ENGINE_CHECK=0
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-export YGG_BIND="$T/bind"; mkdir -p "$YGG_BIND"
 export YGG_PROOF_TASK=tiny-task
 
 D="$T/it"; mkdir -p "$D"

@@ -27,13 +27,12 @@
 # the scripted answers with the seconds filled in (script.yaml), the output of the run (run.txt), the probe's output
 # (probe/) and report.txt. The run's day budget is kept there too, apart from the operator's.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
-# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq and git. --yggdrasil is the
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0), jq and git. --yggdrasil is the
 # folder that holds odin, gleipnir and the realms (default: the yggdrasil folder beside this repo): it is the realm
 # store. --build first builds the sandbox images of the Go realm and pulls the runtime realm's service images, which
 # a first run needs. The ygg is the one from PATH, or YGG_CMD, built from that odin (ygg-build.sh; --any-ygg skips
 # the check).
-# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount,
-# default /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
+# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
@@ -56,7 +55,6 @@ done
 case "$seconds" in '' | *[!0-9]*) fail "--resolve-seconds is a whole number of seconds, 0 to 1500 (got '$seconds')" ;; esac
 # The implementer's session has 30 minutes in the graph; the loop leaves five of them to the rest of the session.
 [ "${#seconds}" -le 4 ] && [ "$seconds" -le 1500 ] || fail "--resolve-seconds is at most 1500 (got $seconds)"
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
@@ -109,8 +107,6 @@ budget:
   per_day: { tokens: 2000000, turns: 2000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 EOF

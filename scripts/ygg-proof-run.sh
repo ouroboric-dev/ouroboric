@@ -98,7 +98,7 @@
 # A ygg with no facts, or other ones, is refused before anything is made ("run scripts/ygg-build.sh"); --any-ygg
 # skips the check and says so; a dry run prints the result and is not refused. A YGG_CMD of several words (or one
 # that is no executable file) is used unchecked, and the script says so in one line.
-# For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind).
+# For tests and other machines: YGG_CMD (how ygg runs).
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -232,7 +232,6 @@ safe_path() { # FLAG VALUE
   [[ $2 =~ ^[A-Za-z0-9._/@+-]+$ ]] || fail "$1 '$2' has a character outside A-Za-z0-9._/@+- (no spaces); it goes into factory.yaml"
 }
 safe_path --folder "$dir"; safe_path --tasks "$tasks"; safe_path --suites "$suites"; safe_path --yggdrasil "$ygg_dir"
-safe_path YGG_BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
 # A role goes into a YAML line as it is, so its model has only the characters a model id needs.
 role_ok() { # FLAG VALUE: sets agent_of and model_of
   local flag="$1" v="$2" agent model
@@ -435,7 +434,7 @@ if [ -z "$cont" ]; then
   fill RETRO_AGENT "$retro_agent"; fill RETRO_MODEL "$retro_model"
   fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
   fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
-  fill ENGINE "$engine"; fill FOLDER "$dir_abs"; fill BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
+  fill ENGINE "$engine"
   fill REALMS "$(dirname "$(ygg_leaf "$ygg_dir" midgard-react)")"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
   fill TASKS "$tasks"; fill SUITES "$suites"
   # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.

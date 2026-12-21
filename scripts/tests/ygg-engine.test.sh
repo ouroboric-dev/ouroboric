@@ -15,15 +15,14 @@ run() { "$@" >"$T/out" 2>&1; rc=$?; }
 has() { grep -q -F -- "$1" "$T/out"; }
 export HOME="$T/home"; mkdir -p "$HOME"
 
-# A unix socket the script can find, a folder with a factory.yaml that names it, and a bind mount folder.
+# A unix socket the script can find, and a folder with a factory.yaml that names it. No mount is needed: the engine
+# sees the host's own paths.
 SOCK="$T/user.sock"
 python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])" "$SOCK"
-D="$T/it"; mkdir -p "$D" "$T/bind"
+D="$T/it"; mkdir -p "$D"
 cat > "$D/factory.yaml" <<YAML
 sandbox:
   engine: unix://$SOCK
-  mounts:
-    - { host: $D, engine: $T/bind }
 YAML
 # Fakes: podman answers `info` from $FAKE_ROOTLESS (true by default), hangs when FAKE_HANG is set, or fails
 # with FAKE_ERR on stderr (after a blank line and before a noise line) and exit 125; it logs calls to FAKE_LOG;
@@ -40,19 +39,13 @@ cat > "$T/bin/devcontainer" <<'EOF2'
 #!/usr/bin/env bash
 echo "${FAKE_CLI:-0.89.0}"
 EOF2
-# mountpoint -q DIR succeeds only for a folder that holds a .fake-mounted file (nothing is really mounted here).
-cat > "$T/bin/mountpoint" <<'EOF2'
-#!/usr/bin/env bash
-[ -e "${2:?}/.fake-mounted" ]
-EOF2
-chmod +x "$T/bin/podman" "$T/bin/devcontainer" "$T/bin/mountpoint"
-touch "$T/bind/.fake-mounted"
+chmod +x "$T/bin/podman" "$T/bin/devcontainer"
 mkdir -p "$T/xdg"
 export XDG_RUNTIME_DIR="$T/xdg"
-export PATH="$T/bin:$PATH" YGG_BIND="$T/bind" YGG_ENGINE_TIMEOUT=2
+export PATH="$T/bin:$PATH" YGG_ENGINE_TIMEOUT=2
 
 run bash "$S/ygg-engine.sh" check --folder "$D"
-check "check passes on a rootless engine, the right CLI and the bind mount, and says what it found" \
+check "check passes on a rootless engine and the right CLI, with no mount, and says what it found" \
   bash -c "[ $rc = 0 ]" && has "answers and is rootless" && has "devcontainer CLI 0.89.0"
 
 CONTAINER_HOST=unix:///run/podman/podman-root.sock DOCKER_HOST=tcp://x run bash "$S/ygg-engine.sh" env --folder "$D"
@@ -82,7 +75,7 @@ check "check quotes podman's first error line when podman fails at once, and doe
 rm -f "$T/calls"
 XDG_RUNTIME_DIR="$T/no-such-xdg" FAKE_LOG="$T/calls" run bash "$S/ygg-engine.sh" check --folder "$D"
 check "check names a missing XDG_RUNTIME_DIR with both fixes, and never calls podman" \
-  bash -c "[ $rc = 2 ] && grep -q -F '$T/no-such-xdg' '$T/out' && grep -q 'WSL restart' '$T/out' && grep -q -F 'mkdir -p -m 700' '$T/out' && grep -q -F '/run/user/' '$T/out' && [ ! -e '$T/calls' ] && [ ! -e '$T/no-such-xdg' ]"
+  bash -c "[ $rc = 2 ] && grep -q -F '$T/no-such-xdg' '$T/out' && grep -q 'user session' '$T/out' && ! grep -q -i 'wsl' '$T/out' && grep -q -F 'mkdir -p -m 700' '$T/out' && grep -q -F '/run/user/' '$T/out' && [ ! -e '$T/calls' ] && [ ! -e '$T/no-such-xdg' ]"
 
 env -u XDG_RUNTIME_DIR bash "$S/ygg-engine.sh" check --folder "$D" >"$T/out" 2>&1; rc=$?
 check "check does not mind an unset XDG_RUNTIME_DIR" bash -c "[ $rc = 0 ]" && has "answers and is rootless"
@@ -90,16 +83,13 @@ check "check does not mind an unset XDG_RUNTIME_DIR" bash -c "[ $rc = 0 ]" && ha
 FAKE_CLI=0.90.0 run bash "$S/ygg-engine.sh" check --folder "$D"
 check "check refuses another devcontainer CLI version" bash -c "[ $rc = 2 ]" && has "want 0.89.0"
 
-YGG_BIND="$T/nowhere" run bash "$S/ygg-engine.sh" check --folder "$D"
-check "check refuses a missing bind mount" bash -c "[ $rc = 2 ]" && has "bind mount"
-
-mkdir -p "$T/plain"
-YGG_BIND="$T/plain" run bash "$S/ygg-engine.sh" check --folder "$D"
-check "check refuses a folder that exists but has nothing mounted on it" bash -c "[ $rc = 2 ] && grep -q 'nothing mounted' '$T/out' && grep -q 'sudo mount --bind' '$T/out'"
+check "check says nothing of a bind mount, and passes with YGG_BIND set to a folder that is not there" \
+  bash -c "YGG_BIND='$T/nowhere' bash '$S/ygg-engine.sh' check --folder '$D' >'$T/out' 2>&1 && ! grep -q -i 'bind' '$T/out'"
 
 D2="$T/other"; mkdir -p "$D2"; printf 'sandbox:\n  engine: unix://%s/gone.sock\n' "$T" > "$D2/factory.yaml"
 run bash "$S/ygg-engine.sh" check --folder "$D2"
-check "check names a socket that is not there" bash -c "[ $rc = 2 ]" && has "gone.sock is not there"
+check "check names a socket that is not there, and how to start the user socket" \
+  bash -c "[ $rc = 2 ] && grep -q -F 'gone.sock is not there' '$T/out' && grep -q -F 'systemctl --user start podman.socket' '$T/out' && ! grep -q -i 'machine' '$T/out'"
 
 printf 'sandbox:\n  engine: tcp://x\n' > "$D2/factory.yaml"
 run bash "$S/ygg-engine.sh" check --folder "$D2"

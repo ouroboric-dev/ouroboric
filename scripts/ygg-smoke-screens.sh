@@ -15,7 +15,7 @@
 # agents answer from testdata/smoke-screens/ whatever they are told, so nothing here shows that a model would use
 # what it was given.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
-# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), jq, python3 and git. --yggdrasil
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0), jq, python3 and git. --yggdrasil
 # is the folder that holds odin, voluspa and the realms (default: the yggdrasil folder beside this repo): it is the
 # realm store, and its voluspa the graph store. --design is the design input of both runs (default: the test design
 # input of that midgard-react). --build first builds the web realm's sandbox images, which a first run needs and
@@ -23,8 +23,7 @@
 # --any-ygg skips the check). Everything goes to a new folder DIR/smoke-screens-<time>.*, which is kept: the project,
 # the two configs, the output of each run (first-run.txt, second-run.txt) and report.txt. The runs' day budget is
 # kept there too, apart from the operator's. Exit 0 every check passed, 1 a check failed, 2 refused before any run.
-# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount,
-# default /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
+# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
@@ -44,7 +43,6 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
@@ -98,8 +96,6 @@ budget:
   per_day: { tokens: 2000000, turns: 2000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 graphs:

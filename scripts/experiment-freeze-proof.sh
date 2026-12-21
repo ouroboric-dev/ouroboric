@@ -17,8 +17,8 @@
 # python3, git, uv. --yggdrasil is the folder that holds odin, voluspa and the realms (default: the one beside this
 # repo). --design is the design input (default: the one of midgard-react's testdata). The ygg is the one from PATH, or
 # YGG_CMD (ygg-build.sh; --any-ygg skips the check of which odin built it). The sandbox images of the realms must exist
-# (`ygg sandbox build`, or ygg-smoke-giveup.sh --build once). For tests and other machines: YGG_CMD, YGG_BIND (default
-# /mnt/wsl/ygg-bind) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
+# (`ygg sandbox build`, or ygg-smoke-giveup.sh --build once). For tests and other machines: YGG_CMD and YGG_ENGINE_CHECK=0 (skips
+# ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
@@ -38,7 +38,6 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
@@ -111,8 +110,6 @@ budget:
   per_day: { tokens: 2000000, turns: 2000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 graphs:

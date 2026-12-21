@@ -27,7 +27,7 @@
 # run, whose output goes through a filter that removes the values; this script never prints it. --dry-run prints the plan
 # and starts nothing (step 1 is not run; the credentials are not loaded).
 # Needs: DIR/../factory.yaml or --folder DIR/factory.yaml (it names sandbox.engine; never written), what ygg-engine.sh
-# checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_BIND (default /mnt/wsl/ygg-bind), YGG_ENGINE_CHECK=0 as in
+# checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_ENGINE_CHECK=0 as in
 # experiment-freeze-proof.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,7 +61,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$out" ] || usage
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 for tool in jq python3 git uv timeout; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 [ -f "$brief" ] || fail "no brief at $brief (--brief)"
 brief="$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")"
@@ -136,8 +135,6 @@ budget:
   per_day: { tokens: 12000000, turns: 1200 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 graphs:

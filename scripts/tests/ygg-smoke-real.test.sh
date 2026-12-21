@@ -35,7 +35,6 @@ hasnt() { ! grep -q -F -- "$1" "$T/out"; }
 export HOME="$T/home"; mkdir -p "$HOME"
 export YGG_ENGINE_CHECK=0 # the engine environment has its own test (ygg-engine.test.sh)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-export YGG_BIND="$T/bind"; mkdir -p "$YGG_BIND"
 
 # A made-up mimir and a made-up odin (a git repo, so the build case can name its commit).
 # Its task.toml has every field odin's task loader checks, so a derived copy can be checked as the loader would.
