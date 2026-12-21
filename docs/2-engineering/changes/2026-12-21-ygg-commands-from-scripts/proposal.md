@@ -62,15 +62,16 @@ Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|sto
 
 ## The command tree
 
-An operator remembers one rule per group. About 25 top-level commands become 8:
+An operator remembers one rule per group. About 25 top-level commands become 9:
 
 | Group | Intention | Subcommands (old name) |
 | --- | --- | --- |
 | `ygg init` | set up this machine, once | none |
 | `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project`, `--clean` |
 | `ygg project` | work on a product's tree | `init` (`starter`), `pin` (`pin`), `sync` (new), `deps bump` (`deps bump`) |
-| `ygg run` | start a run, or act on one | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record`, `rm` (`runs rm`) |
-| `ygg view` | look; never changes anything | `status`, `metrics`, `report`, `board`, `graph` |
+| `ygg run` | start a run, or act on one; anything that writes a file or changes state | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record` (writes `record.json`), `report` (writes `report.md`), `rm` (`runs rm`) |
+| `ygg view` | look; never changes anything | `status`, `metrics`, `board` |
+| `ygg graph` | the graph editor's page; it edits graphs, so it is not a view | `graph` |
 | `ygg dashboard` | the page of every workspace | `serve`, `url`, `rotate-key`, `workspace add\|list\|remove\|reindex` (`workspace`) |
 | `ygg models` | the local model server | `setup`, `start`, `stop`, `status`, `load`, `template`, `clean`; advanced: `preset`, `server`, `sources`, `image`, `build` |
 | `ygg sandbox` | the sandbox images | `build` |
@@ -82,7 +83,11 @@ An operator remembers one rule per group. About 25 top-level commands become 8:
 - `ygg bridge` is started by the Harbor adapter, not by people: it leaves the help.
 - Every old name stays as an alias for one release. It prints the new name and does the same work, so the scripts,
   the docs and the Harbor adapter keep working. Bare `ygg run --graph …` still starts a run.
-- To check before the rename: how `ygg record` differs from `ygg report`, which fixes where `record` sits.
+- `ygg record` and `ygg report` are two files from the same ledger, and both write into the run's folder: `record.json`
+  (`ygg.run-record/v1`, the machine-readable setup, metrics, tasks and harness health, read by the experiment tools)
+  and `report.md` (the human one: tasks given up, interventions, disputes; `--commit` keeps a copy in `docs/runs/`).
+  `ygg metrics` prints the same figures and writes nothing. Because `view` never changes anything, `record` and
+  `report` live under `run`. `ygg run report --redact` is where `ygg-evidence.sh` lands.
 
 ## Port, later
 
