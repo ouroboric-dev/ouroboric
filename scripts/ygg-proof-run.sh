@@ -572,7 +572,10 @@ run_part() {
   [ -z "$cont_what" ] || echo "proof-run: continuing run $cont: $cont_what"
   (
     load_env || { put "$work/run.rc" 2; exit 0; }
-    "${timeout_argv[@]}" "${run_argv[@]}" &
+    # The subshell this runs in ignores INT and HUP, and a signal that is ignored when a program starts stays ignored
+    # across timeout (coreutils 9.12 does not reset it): the run would never see the signal the trap forwards. env
+    # puts both back to their defaults first.
+    env --default-signal=INT,HUP "${timeout_argv[@]}" "${run_argv[@]}" &
     tp=$!
     put "$work/run.pid" "$tp"
     if stopped; then kill -s "$(cat "$work/run.stop")" "$tp" 2>/dev/null; fi
