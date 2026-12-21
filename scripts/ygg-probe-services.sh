@@ -35,11 +35,13 @@
 # Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0) and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0 seconds=0
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0 seconds=0
 usage() { echo "usage: ygg-probe-services.sh [--build] [--folder DIR] [--yggdrasil DIR] [--resolve-seconds N] [--any-ygg]" >&2; exit 2; }
 fail() { echo "probe-services: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -52,6 +54,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 case "$seconds" in '' | *[!0-9]*) fail "--resolve-seconds is a whole number of seconds, 0 to 1500 (got '$seconds')" ;; esac
 # The implementer's session has 30 minutes in the graph; the loop leaves five of them to the rest of the session.
 [ "${#seconds}" -le 4 ] && [ "$seconds" -le 1500 ] || fail "--resolve-seconds is at most 1500 (got $seconds)"

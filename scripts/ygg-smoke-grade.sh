@@ -37,9 +37,11 @@
 # comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference=""
+dir="" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference=""
 odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
 usage() { echo "usage: ygg-smoke-grade.sh [--folder DIR] [--tasks DIR] [--odin DIR] [--build] [--limits] [--clip] [--task ID --suite-dir DIR --reference DIR]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -56,6 +58,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 fail() { echo "smoke-grade: $*" >&2; exit 2; }
 
 export PATH="$dir/dc/node_modules/.bin:$PATH"

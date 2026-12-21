@@ -32,11 +32,13 @@
 # Exit 0 every check passed, 1 a check failed or no engine ran, 2 refused before anything was made.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" engines=both build=0 any_ygg=0
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" engines=both build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-starter.sh [--engine docker|podman|both] [--build] [--folder DIR] [--yggdrasil DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-starter: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -49,6 +51,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 case "$engines" in docker | podman) ;; both) engines="docker podman" ;; *) usage ;; esac
 
 umbrella="$(cd "$umbrella" 2>/dev/null && pwd)" || fail "no folder $umbrella (--yggdrasil)"

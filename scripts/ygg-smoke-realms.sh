@@ -24,9 +24,11 @@
 # YGG_CLI_VERSION (default 0.89.0). The engine environment comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" build=0 clip=() graph="" brief="" design="" tag=h13
+dir="" envfile="" build=0 clip=() graph="" brief="" design="" tag=h13
 while [ $# -gt 0 ]; do
   case "$1" in
     --build) build=1; shift ;;
@@ -40,6 +42,8 @@ while [ $# -gt 0 ]; do
     *) echo "usage: ygg-smoke-realms.sh [--build] [--folder DIR] [--env FILE] [--clip] [--graph NAME|DIR] [--brief FILE] [--design DIR] [--tag TAG]" >&2; exit 2 ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$envfile" ] || envfile="$(ygg_home)/factory.env" || exit 2
 odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
 [ -n "$graph" ] || graph="$odin/testdata/smoke-realms/smoke-lead"
 want="${YGG_CLI_VERSION:-0.89.0}"

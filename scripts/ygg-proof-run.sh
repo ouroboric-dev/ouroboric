@@ -102,6 +102,8 @@
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
@@ -125,8 +127,8 @@ decisions="" decisions_set=0
 designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
-dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir"
-suites="$HOME/ygg-it/hidden-suites" ygg_dir="$(ygg_default_umbrella "$HERE")"
+dir="" envfile="" tasks="$HERE/../../mimir"
+suites="" ygg_dir="$(ygg_default_umbrella "$HERE")"
 while [ $# -gt 0 ]; do
   case "$1" in
     --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
@@ -173,6 +175,9 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$suites" ] || suites="$dir/hidden-suites"
+[ -n "$envfile" ] || envfile="$(ygg_home)/factory.env" || exit 2
 
 # 1. The flags.
 run_id_re='^[A-Za-z0-9][A-Za-z0-9._-]*$' # a run id is a folder name: never . or ..

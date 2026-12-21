@@ -31,9 +31,11 @@
 # Exit 0 only when every check passes.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" image="localhost/client-gallery-lite:latest" ygg="$(ygg_default_umbrella "$HERE")" api_image="" web_image=""
+dir="" image="localhost/client-gallery-lite:latest" ygg="$(ygg_default_umbrella "$HERE")" api_image="" web_image=""
 usage() { echo "usage: ygg-smoke-runtime.sh [--image REF] [--folder DIR] [--yggdrasil DIR] [--api-image REF] [--web-image REF]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 fail() { echo "smoke-runtime: $*" >&2; exit 2; }
 
 ygg="$(cd "$ygg" 2>/dev/null && pwd)" || fail "no yggdrasil folder at $ygg (--yggdrasil)"

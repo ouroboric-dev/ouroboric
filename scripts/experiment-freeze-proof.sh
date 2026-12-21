@@ -21,11 +21,13 @@
 # ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" any_ygg=0
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" any_ygg=0
 usage() { echo "usage: experiment-freeze-proof.sh [--folder DIR] [--yggdrasil DIR] [--design DIR] [--source-outputs DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "experiment-freeze-proof: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -38,6 +40,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2

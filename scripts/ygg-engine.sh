@@ -16,10 +16,13 @@
 # the devcontainer CLI is YGG_CLI_VERSION (0.89.0). The engine sees the host's own paths: no mount is needed.
 # It never starts, stops or restarts the engine: if it hangs, ask before restarting it.
 set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 usage() { echo "usage: ygg-engine.sh check|env|run [--folder DIR] [-- CMD...]" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 mode="$1"; shift
-dir="$HOME/ygg-it"
+dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --folder) dir="${2:?--folder needs a folder}"; shift 2 ;;
@@ -28,6 +31,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$mode" in check | env) [ $# -eq 0 ] || usage ;; run) [ $# -gt 0 ] || usage ;; *) usage ;; esac
+dir="$(ygg_folder "$dir")" || exit 2
 fail() { echo "ygg-engine: $*" >&2; exit 2; }
 
 [ -f "$dir/factory.yaml" ] || fail "$dir/factory.yaml is missing; it names the engine (sandbox.engine)"

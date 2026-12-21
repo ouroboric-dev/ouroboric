@@ -83,6 +83,8 @@
 # load), YGG_MODELS_POLL (1 second between polls).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 ygg="${YGG_CMD:-ygg}"
 engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
 gpu_sh="${YGG_GPU_SH:-$HERE/ygg-gpu.sh}"
@@ -99,8 +101,8 @@ usage() {
 }
 die() { echo "ygg-models: $*" >&2; exit 1; }
 bad() { echo "ygg-models: $*; nothing was changed" >&2; exit 2; }
-list="${XDG_CONFIG_HOME:-$HOME/.config}/ygg/models.yaml"
-dir="$HOME/ygg-it"
+list=""
+dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --models) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
@@ -108,6 +110,8 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$list" ] || list="$(ygg_home)/models.yaml" || exit 2
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
 new_weights="" new_state="" price="" want_model="" clean_state="" clean_weights=""

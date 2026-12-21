@@ -9,7 +9,11 @@
 #   as-bot.sh --read all scripts/check-repos.sh
 set -euo pipefail
 ORG="ouroboric-dev"
-DIR="${PR_BOT_DIR:-$HOME/.config/ouroboric/pr-bot}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+DIR="${PR_BOT_DIR:-}"
+[ -n "$DIR" ] || DIR="$(ouroboric_home)/pr-bot" || exit 2
 API="${PR_BOT_API:-https://api.github.com}"
 die() { echo "as-bot: $*" >&2; exit 2; }
 

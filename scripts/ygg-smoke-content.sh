@@ -70,13 +70,15 @@
 # and YGG_ENGINE_CHECK=0 (skips ygg-engine.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-config.sh
 . "$HERE/lib/ygg-config.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph="" variant="" kit_name=smoke-content
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=1 any_ygg=0 library="" graph="" variant="" kit_name=smoke-content
 usage() { echo "usage: ygg-smoke-content.sh [--folder DIR] [--yggdrasil DIR] [--library DIR] [--graph GRAPH] [--variant NAME] [--kit NAME] [--design DIR] [--no-build] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-content: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -93,6 +95,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 # A graph is a name such as software or voluspa/software-contract: it goes into a command line, so nothing else.
 [ -z "$graph" ] || [[ "$graph" =~ ^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$ ]] || fail "--graph '$graph' is not a graph's name (software, voluspa/software-contract)"
 # A variant names a file of the kit, script-NAME.yaml, and goes into the config: lower case letters, digits and dashes.

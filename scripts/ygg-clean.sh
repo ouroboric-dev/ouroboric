@@ -23,7 +23,9 @@
 # (default /proc).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-dir="$HOME/ygg-it" dry=0
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+dir="" dry=0
 keeps=() named=()
 usage() { echo "usage: ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]" >&2; exit 2; }
 fail() { echo "ygg-clean: $*" >&2; exit 2; }
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
     *) named+=("$1"); shift ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 [ -d "$dir" ] || fail "no folder at $dir (--folder)"
 dir="$(cd -P "$dir" && pwd -P)"
 ygg="${YGG_CMD:-ygg}"

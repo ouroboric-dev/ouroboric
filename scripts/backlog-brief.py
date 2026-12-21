@@ -14,7 +14,7 @@ The leaf of an item. The leaves are the submodules in DIR/.gitmodules (DIR is th
 products/yggdrasil of this tree, else the yggdrasil folder beside it). A leaf named in Where, as a word of its own
 (`odin`) or as the start of a path (`odin/internal/x.go`, `engine/odin/internal/x.go`), is the leaf. With none named, a path in Where (a backticked token with a slash or an extension, a trailing
 /** or a :line cut off, a glob allowed) names each leaf that tracks that file or folder. A path outside every leaf,
-such as ~/ygg-it, names none. The backlog is DIR/docs/2-engineering/backlog.md unless --backlog says another.
+such as the work folder, names none. The backlog is DIR/docs/2-engineering/backlog.md unless --backlog says another.
 Nothing is written but --out. Exit 0 done, 2 refused.
 """
 import argparse

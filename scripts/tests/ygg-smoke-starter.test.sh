@@ -35,7 +35,7 @@ unset YGG_ENGINE_CHECK
 TREE="$T/tree/scripts"
 mkdir -p "$TREE/lib" "$TREE/testdata"
 cp "$S/ygg-smoke-starter.sh" "$S/ygg-build-facts.sh" "$TREE/"
-cp "$S/lib/ygg-leaf.sh" "$TREE/lib/"
+cp "$S/lib/ygg-leaf.sh" "$S/lib/ygg-home.sh" "$TREE/lib/"
 cp -R "$S/testdata/starter" "$TREE/testdata/"
 cat >"$TREE/ygg-engine.sh" <<'EOF'
 #!/usr/bin/env bash
