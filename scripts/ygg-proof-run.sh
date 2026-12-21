@@ -69,7 +69,7 @@
 #      for it), `ygg report RUN`, after a run that ended 0 or 5 also `ygg record RUN` (it writes record.json and prints
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
 #      credentials' exact values, and is added to DIR/proof-NAME-TIME/report.txt (--clip copies this report to the
-#      Windows clipboard);
+#      clipboard);
 #      After a run that ended 0 or 5 the script prints the path of record.json and a line for the operator to fill,
 #      `ygg score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
@@ -104,6 +104,8 @@ shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
 . "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
@@ -670,8 +672,8 @@ rep_start=0 # a continuation adds its report to report.txt; --clip copies the ne
 private "$report"
 evidence_part 2>&1 | redact | tee -a "$report" || true
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1 && [ -f "$report" ]; then tail -c +"$((rep_start + 1))" "$report" | clip.exe; echo "proof-run: the report copied to the clipboard"
-  else echo "proof-run: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if [ -f "$report" ] && tail -c +"$((rep_start + 1))" "$report" | ygg_clip; then echo "proof-run: the report copied to the clipboard"
+  else echo "proof-run: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 echo "proof-run: the folder is $work"
 

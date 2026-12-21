@@ -50,7 +50,7 @@
 #   7. prints the evidence report (credentials removed) and keeps it in DIR/smoke-real-<time>/report.txt, with
 #      the ygg line; then the score; with --from-leaf, whether a finding took the repair path (ygg-repair-path.sh:
 #      raised, fixed, closed, or the missing step; also added to report.txt); and the COST read from the ledger.
-#      --clip copies the whole report.txt to the Windows clipboard (clip.exe, in WSL).
+#      --clip copies the whole report.txt to the clipboard (wl-copy or xclip).
 # The credentials are loaded by `. FILE` in the subshell that runs ygg, as the other smoke scripts do, and nothing
 # in this script echoes, greps for a value, or copies them. The exit code is the run's (0 done, 1 a node failed,
 # 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall clock ended it) or 2 for a refusal before it.
@@ -61,6 +61,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
 . "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
@@ -316,8 +318,8 @@ if ! eval "$ygg doctor --project '$project' --config '$work/factory.yaml'"; then
 after_run_notes() {
   if [ -n "$leaf" ]; then echo "smoke-real: after the run: ygg-repair-path.sh checks the repair path in the run's ledger (--from-leaf)"; fi
   if [ "$clip" -eq 1 ]; then
-    if command -v clip.exe >/dev/null 2>&1; then echo "smoke-real: after the run: report.txt is copied to the clipboard with clip.exe"
-    else echo "smoke-real: --clip needs clip.exe (WSL); the report will be in report.txt only"; fi
+    if tool="$(ygg_clip_name)"; then echo "smoke-real: after the run: report.txt is copied to the clipboard with $tool"
+    else echo "smoke-real: --clip needs wl-copy or xclip; the report will be in report.txt only"; fi
   fi
 }
 
@@ -371,8 +373,8 @@ if [ -n "$id" ] && [ -f "$project/.factory/runs/$id/ledger.jsonl" ]; then
 fi
 # The whole report.txt (the ygg line, the redacted evidence, the repair path) is what the founder pastes.
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1 && [ -f "$report" ]; then clip.exe <"$report"; echo "(report.txt copied to the clipboard)" >&2
-  else echo "smoke-real: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if [ -f "$report" ] && ygg_clip <"$report"; then echo "(report.txt copied to the clipboard)" >&2
+  else echo "smoke-real: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 echo "smoke-real: the folder is $work" >&2
 exit "$rc"

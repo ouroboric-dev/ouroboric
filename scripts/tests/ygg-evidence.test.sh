@@ -65,6 +65,11 @@ echo '{"seq":1,"event":"node_finished"}' > "$P/.factory/runs/r1/ledger.jsonl"
 export SOME_API_KEY="$SECRET"
 run "$S/ygg-evidence.sh" --config "$T/cfg.yaml" "$P"
 check "the newest run is the default" has "# ygg evidence: run r2"
+mkdir -p "$T/clip"; printf '#!/bin/sh\ncat >"%s"\n' "$T/clipped" >"$T/clip/wl-copy"; chmod +x "$T/clip/wl-copy"
+WAYLAND_DISPLAY=wayland-0 PATH="$T/clip:$PATH" run "$S/ygg-evidence.sh" --config "$T/cfg.yaml" "$P" --clip
+check "--clip copies the report with wl-copy" bash -c "grep -q -F '# ygg evidence: run r2' '$T/clipped' && grep -q 'copied to the clipboard' '$T/out'"
+run env -u WAYLAND_DISPLAY -u DISPLAY "$S/ygg-evidence.sh" --config "$T/cfg.yaml" "$P" --clip
+check "--clip with no desktop session says what it needs, and the report is still printed" bash -c "grep -q 'needs wl-copy or xclip' '$T/out' && grep -q '# ygg evidence: run r2' '$T/out'"
 check "status is in the report" has "status:   done"
 check "doctor is in the report" has "OK    config: fake"
 check "node results and pauses are in the ledger part" has '"event":"run_paused"'

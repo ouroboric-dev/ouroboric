@@ -39,6 +39,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
 . "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
 dir="" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference=""
@@ -336,8 +338,8 @@ echo "smoke-grade: the folder is $work"
 report="$work/report.txt"
 printf '%s\n' "${results[@]}" >"$report"
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1; then clip.exe <"$report"; echo "(copied to the clipboard)" >&2
-  else echo "smoke-grade: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if ygg_clip <"$report"; then echo "(copied to the clipboard)" >&2
+  else echo "smoke-grade: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 if [ "$bad" -ne 0 ]; then echo "smoke-grade: a check failed"; exit 1; fi
 echo "smoke-grade: every check passed"

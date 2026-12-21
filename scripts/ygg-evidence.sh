@@ -11,9 +11,11 @@
 # github_pat_..., Bearer ...). Read the report before you paste it anyway.
 # YGG_CMD (or --ygg) is the command that runs ygg; the default is `ygg` if it is on PATH, otherwise
 # `go run ./cmd/ygg` in $YGG_ODIN (default: the odin folder next to this repo in the umbrella).
-# --clip also copies the report to the Windows clipboard (clip.exe, in WSL).
+# --clip also copies the report to the clipboard (wl-copy in a Wayland session, xclip in an X one).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
 config='' output='' clip=0 ygg="${YGG_CMD:-}"
@@ -97,6 +99,6 @@ report() {
 text="$(report | redact)"
 printf '%s\n' "$text"
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1; then printf '%s\n' "$text" | clip.exe; echo "(copied to the clipboard)" >&2
-  else echo "ygg-evidence: --clip needs clip.exe (WSL); the report is above" >&2; fi
+  if printf '%s\n' "$text" | ygg_clip; then echo "(copied to the clipboard)" >&2
+  else echo "ygg-evidence: --clip needs wl-copy or xclip; the report is above" >&2; fi
 fi

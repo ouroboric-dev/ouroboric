@@ -182,7 +182,7 @@ if ! podman image exists "$image" >/dev/null 2>&1; then
   podman pull -q "$image" >/dev/null || refuse "smoke-pi: could not pull $image; set YGG_PI_STANDIN_IMAGE to an image on the engine that has python3"
 fi
 # The stand-in is hardened (no capabilities, no new privileges, a read-only root) and, where the engine allows it, has
-# a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (Podman on WSL2) refuses
+# a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (cgroups not delegated to the user) refuses
 # the limits; the stand-in then starts without them and the report says so. Nothing else is loosened.
 start_standin() {
   podman run -d --name "$server" --network "$network" -p "127.0.0.1:$host_port:8080" \
