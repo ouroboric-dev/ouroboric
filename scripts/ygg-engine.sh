@@ -63,7 +63,7 @@ if [ "$rc" -ne 0 ]; then
 fi
 [ "$rootless" = true ] || fail "the engine at $engine is not rootless ($rootless); the factory runs on the user socket only, never the root one"
 got="$(devcontainer --version 2>/dev/null | head -n 1 || true)"
-[ "$got" = "$want" ] || fail "the devcontainer CLI is '${got:-missing}', want $want; install it in $dir/dc (npm install --prefix $dir/dc @devcontainers/cli@$want)"
+[ "$got" = "$want" ] || fail "the devcontainer CLI is '${got:-missing}', want $want; run ygg init again, or install it in $dir/dc (npm install --prefix $dir/dc @devcontainers/cli@$want)"
 
 case "$mode" in
   check)

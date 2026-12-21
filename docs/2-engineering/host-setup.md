@@ -51,7 +51,8 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
 4. Build `ygg`: `scripts/ygg-build.sh`.
 5. Run `ygg init`. Give it the work folder. It detects the engine socket, shows both answers and waits for your
    confirmation. It writes `~/.ygg/config.yaml` and `<work folder>/factory.yaml`. It never overwrites a file.
-6. Install the devcontainer CLI in the work folder: `npm install --prefix <work folder>/dc @devcontainers/cli@0.89.0`.
+6. Check that `ygg init` installed the devcontainer CLI: `<work folder>/dc/node_modules/.bin/devcontainer --version` prints `0.89.0`.
+   If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
 8. Put the credentials a real run needs in `~/.ygg/factory.env`. Set its mode to `0600`. Never commit it.
 9. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
