@@ -37,7 +37,7 @@ scripts that became commands. The pattern is proven: the script is a prototype, 
 | --- | --- | --- |
 | `ygg-engine.sh check` | `ygg doctor --host` (a section that needs no project) | One answer to "is my machine ready?": socket answers and is rootless, devcontainer CLI is the pinned version, `subuid`/`subgid`, `memory` and `pids` delegated, and the GPU spec when models are configured. Prints `fix:` lines. Read-only. |
 | `ygg-engine.sh env\|run` | inside `ygg run`, `ygg models`, `ygg sandbox` | A run must never depend on the shell's `CONTAINER_HOST`, registry helper or `PATH`. Odin sets that environment itself, so no wrapper is needed. The word `run` of the script wraps arbitrary commands (`podman run`); that stays a script until `ygg doctor --gpu` and `ygg models` no longer need it. |
-| `ygg-gpu.sh` | `ygg doctor --gpu` | The section reads the toolkit, the CDI spec and its `hostPath` entries, and runs the CUDA image. The repair needs `sudo`: `ygg doctor --gpu --fix` runs one `nvidia-ctk cdi generate`, or prints it. Without `--fix` it only reads and prints the fix. |
+| `ygg-gpu.sh` | `ygg doctor --gpu` (the check) and `ygg models setup` (the repair) | The GPU exists in this factory for the model server only: the sandboxes of agent runs use none. So the section reads the toolkit, the CDI spec and its `hostPath` entries and runs the CUDA image, and the repair, one `sudo nvidia-ctk cdi generate`, is a step of `ygg models setup`, which is safe to run again. No `ygg gpu` command and no `--fix`. |
 | `ygg-models.sh` | `ygg models setup\|start\|stop\|status\|load\|template\|clean` | The script is the orchestration around the `ygg models` commands that exist. Folding it in removes the second place where the model list is read. The largest port (684 lines). |
 | `ygg-clean.sh` | `ygg runs rm` and `ygg doctor` | It loops `ygg doctor` over many projects. `ygg runs rm` already cleans by workspace. Check what is left, then retire the script. |
 | `ygg-cost.sh` | `ygg metrics` | `ygg metrics` already sums sessions and splits billed from estimated cost. Retire the script. |
@@ -56,7 +56,7 @@ wrong. Two rules keep it safe:
   runs. That surprises someone who runs a check. The cleaning moves behind `--clean` (it is `ygg runs rm`'s job
   anyway), with a release in which the old behaviour prints a notice. This is a behaviour change: decide it in the
   pull request that adds `--host`.
-- **A repair needs `--fix`,** and says what it will run first. Only `--gpu` has one (`sudo`).
+- **`doctor` never repairs.** It prints the command that does: for the GPU, `ygg models setup`; for a missing devcontainer CLI, `ygg init`.
 
 Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|stop|load` and `ygg models setup`.
 
@@ -87,7 +87,7 @@ Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|sto
    guide asks, and it needs the least new behaviour.
 2. **Retire what `ygg` already does:** `ygg-cost.sh`, `ygg-repair-path.sh`, `ygg-clean.sh`, after a check that the
    commands cover their cases.
-3. **`ygg models` lifecycle and the `--models` section.** Largest port; `--gpu --fix` carries the `sudo` decision.
+3. **`ygg models` lifecycle and the `--models` section.** Largest port; its GPU step carries the `sudo` decision.
 4. **`ygg report --redact`**, then `ygg sync` and the rest of the "later" table.
 
 Each step is its own pull request with Go tests first. A script that a command replaces becomes a thin wrapper for
@@ -99,5 +99,5 @@ one release, then goes, so no documented command breaks without notice.
   calls the command from the first release.
 - **Pins in two places:** the devcontainer CLI version already lives in Odin and in `ygg-engine.sh`. A command
   that owns the check removes the second copy.
-- **Open question for you:** may `ygg doctor --gpu --fix` run `sudo` itself, or only print the command? I lean
-  towards printing it.
+- **Open question for you:** may `ygg models setup` run `sudo` itself, or only print the command? I lean towards
+  running it after it shows the command and you confirm, as `ygg init` waits for a yes.
