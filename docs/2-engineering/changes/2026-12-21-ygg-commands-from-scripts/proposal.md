@@ -60,11 +60,35 @@ wrong. Two rules keep it safe:
 
 Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|stop|load` and `ygg models setup`.
 
+## The command tree
+
+An operator remembers one rule per group. About 25 top-level commands become 8:
+
+| Group | Intention | Subcommands (old name) |
+| --- | --- | --- |
+| `ygg init` | set up this machine, once | none |
+| `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project`, `--clean` |
+| `ygg project` | work on a product's tree | `init` (`starter`), `pin` (`pin`), `sync` (new), `deps bump` (`deps bump`) |
+| `ygg run` | start a run, or act on one | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record`, `rm` (`runs rm`) |
+| `ygg view` | look; never changes anything | `status`, `metrics`, `report`, `board`, `graph` |
+| `ygg dashboard` | the page of every workspace | `serve`, `url`, `rotate-key`, `workspace add\|list\|remove\|reindex` (`workspace`) |
+| `ygg models` | the local model server | `setup`, `start`, `stop`, `status`, `load`, `template`, `clean`; advanced: `preset`, `server`, `sources`, `image`, `build` |
+| `ygg sandbox` | the sandbox images | `build` |
+
+- `ygg init` is the machine; `ygg project init` is one product's root files (`compose.yaml`, `Makefile`, `.env`
+  template). Both help texts say which, and `ygg init` no longer calls its `factory.yaml` a starter.
+- `ygg project sync` brings a product umbrella's submodules to the latest `main` of their origins, as `make sync`
+  does. It is not `deps bump`, which moves one dependency to one version with a canary leaf first.
+- `ygg bridge` is started by the Harbor adapter, not by people: it leaves the help.
+- Every old name stays as an alias for one release. It prints the new name and does the same work, so the scripts,
+  the docs and the Harbor adapter keep working. Bare `ygg run --graph …` still starts a run.
+- To check before the rename: how `ygg record` differs from `ygg report`, which fixes where `record` sits.
+
 ## Port, later
 
 | Script | Becomes | Why later |
 | --- | --- | --- |
-| `sync-submodules.sh` (`make sync`) | `ygg sync` | Every umbrella carries the same file, and an umbrella is a Yggdrasil concept. It is useful, safe and small, but nobody is blocked on it. |
+| `sync-submodules.sh` (`make sync`) | `ygg project sync` | Every umbrella carries the same file, and an umbrella is a Yggdrasil concept. It is useful, safe and small, but nobody is blocked on it. |
 | `ygg-smoke-pi.sh` | `ygg doctor --host --deep` | One real proof that a host runs a scripted session end to end. It needs a stand-in model server and Python today. Port only after the check above exists. |
 | `guardrails-map.sh` | `ygg guardrails map` | It wraps gungnir's `guardrails check`. Useful to any product with a `guardrails.yaml`. |
 
