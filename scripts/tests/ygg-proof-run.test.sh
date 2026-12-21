@@ -381,6 +381,29 @@ runq proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml
 check "--models with no local role is refused" refuses "no role is on one"
 runq proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/Bad
 check "a bad local name is refused" refuses "local/<name>"
+# --- the pi adapter (B-500): pi takes the places opencode has, with the same two model forms
+rm -rf "$D"/proof-*
+run proof --name pilocal --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner claude-code:sonnet --implementer pi:local/qwen3.8-27b --reviewer claude-code:sonnet
+P="$(made)"
+check "a local pi implementer with --models: exit 0" test "$rc" -eq 0
+check "the config has the pi implementer" grep -q -x '  implementer: { agent: pi, model: local/qwen3.8-27b }' "$P/factory.yaml"
+check "the plan names the pi implementer" has "implementer pi:local/qwen3.8-27b"
+check "proof.meta keeps the pi implementer" grep -q '^implementer pi:local/qwen3.8-27b$' "$P/proof.meta"
+check "a local pi role asks for neither paid name" hasnt OPENROUTER_API_KEY
+runq proof --name pilocal --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:local/qwen3.8-27b --reviewer claude-code:sonnet
+check "a local pi role without --models is refused" refuses "--models FILE"
+rm -rf "$D"/proof-*
+run proof --name piopenrouter --dry-run --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b --reviewer pi:openrouter/qwen/qwen3.8-27b
+check "pi on openrouter: exit 0" test "$rc" -eq 0
+check "the config has the pi implementer on openrouter" grep -q -x '  implementer: { agent: pi, model: openrouter/qwen/qwen3.8-27b }' "$(made)/factory.yaml"
+check "and the pi reviewer with its reasoning" grep -q -x '  reviewer: { agent: pi, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
+check "pi on openrouter has the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
+runq proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
+check "pi on openrouter asks for OPENROUTER_API_KEY" refuses "OPENROUTER_API_KEY"
+runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:sonnet
+check "pi with a Claude model is refused with the opencode message form" refuses "a pi MODEL is openrouter/<model> or local/<name>"
+runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer nopi:local/a
+check "an unknown agent is refused and the three agents are named" refuses "AGENT claude-code, opencode or pi"
 rm -rf "$D"/proof-*
 (cd "$T" && run proof --name localrel --dry-run --env "$T/env-claude" --models models.yaml "${LR[@]}")
 check "a relative --models path is made absolute" grep -q -x "  file: $T/models.yaml" "$(made)/factory.yaml"

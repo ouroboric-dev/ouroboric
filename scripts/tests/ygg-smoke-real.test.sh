@@ -355,6 +355,14 @@ check "the reviewer is not changed" grep -q -F 'reviewer: { agent: opencode, mod
 check "it prints the implementer" has "smoke-real: the implementer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b }"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer claude-code:opus
 check "claude-code with another model is accepted" grep -q -F 'implementer: { agent: claude-code, model: opus }' "$(work)/factory.yaml"
+# B-500: pi takes the places opencode has
+run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer pi:openrouter/qwen/qwen3.8-27b
+check "a pi implementer on openrouter: exit 0" test "$rc" -eq 0
+check "the run's factory.yaml has the pi implementer" grep -q -E '^  implementer: \{ agent: pi, model: openrouter/qwen/qwen3\.8-27b \}' "$(work)/factory.yaml"
+check "it prints the pi implementer" has "smoke-real: the implementer: { agent: pi, model: openrouter/qwen/qwen3.8-27b }"
+run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer pi:sonnet
+check "pi with a Claude model is refused" test "$rc" -eq 2
+check "the refusal names the three agents" has "claude-code, opencode or pi"
 for bad in opencode qwen opencode: :sonnet scripted:x gemini:x opencode:qwen/qwen3.8-27b 'opencode:openrouter/a b' 'claude-code:a}'; do
   run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer "$bad"
   check "--implementer '$bad' is refused" test "$rc" -eq 2
@@ -366,6 +374,9 @@ fi
 if shard local; then
 # --- local-models LM-T13: opencode:local/<name> with --models FILE
 printf 'models: []\n' >"$T/models.yaml"
+run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer pi:local/qwen3.8-27b --models "$T/models.yaml"
+check "a local pi implementer with --models: exit 0" test "$rc" -eq 0
+check "the run's factory.yaml has the local pi implementer" grep -q -E '^  implementer: \{ agent: pi, model: local/qwen3\.8-27b \}' "$(work)/factory.yaml"
 run "$S/ygg-smoke-real.sh" "${rargs[@]}" --implementer opencode:local/qwen3.8-27b --models "$T/models.yaml"
 W="$(work)"
 check "a local implementer with --models: exit 0" test "$rc" -eq 0

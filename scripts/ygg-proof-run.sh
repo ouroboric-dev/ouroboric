@@ -14,7 +14,7 @@
 #   ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] |
 #                    --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])
 #                    [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]
-# AGENT is claude-code or opencode; an opencode MODEL is openrouter/<model> or local/<name> (a model of the operator's
+# AGENT is claude-code, opencode or pi; an opencode or pi MODEL is openrouter/<model> or local/<name> (a model of the operator's
 # model list, served by scripts/ygg-models.sh); a MODEL has only A-Za-z0-9._/:- because it goes into a YAML line. Defaults: key-points; planner and implementer claude-code:sonnet; reviewer
 # opencode:openrouter/qwen/qwen3.8-27b with --reviewer-reasoning medium (the reviewer role's reasoning effort: a
 # Qwen reviewer at the default high stalled a whole session in the rehearsal; a claude-code agent ignores the
@@ -236,18 +236,20 @@ safe_path YGG_BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
 # A role goes into a YAML line as it is, so its model has only the characters a model id needs.
 role_ok() { # FLAG VALUE: sets agent_of and model_of
   local flag="$1" v="$2" agent model
-  [[ $v == *:* ]] || fail "$flag is AGENT:MODEL, with AGENT claude-code or opencode, such as claude-code:sonnet"
+  [[ $v == *:* ]] || fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, such as claude-code:sonnet"
   agent="${v%%:*}" model="${v#*:}"
   [[ $model =~ ^[A-Za-z0-9._/:-]+$ && $model != *: ]] || fail "$flag has a MODEL with characters outside A-Za-z0-9._/:- or ends in a colon"
   case "$agent" in
     claude-code) ;;
-    opencode)
+    opencode | pi)
+      local article=an
+      [ "$agent" = pi ] && article=a
       if [[ $model == local/* ]]; then
         [[ ${model#local/} =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || fail "$flag: a local MODEL is local/<name>, with a name of a-z0-9._- that starts with a-z0-9 (at most 64), such as opencode:local/qwen3.8-27b"
       else
-        [[ $model == openrouter/?* ]] || fail "$flag: an opencode MODEL is openrouter/<model> or local/<name>, such as opencode:openrouter/qwen/qwen3.8-27b"
+        [[ $model == openrouter/?* ]] || fail "$flag: $article $agent MODEL is openrouter/<model> or local/<name>, such as $agent:openrouter/qwen/qwen3.8-27b"
       fi ;;
-    *) fail "$flag is AGENT:MODEL, with AGENT claude-code or opencode, not '$agent'" ;;
+    *) fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, not '$agent'" ;;
   esac
 }
 roles_ok() { # sets paid, need_claude, need_router and need_local
@@ -256,7 +258,7 @@ roles_ok() { # sets paid, need_claude, need_router and need_local
   # A proof folder from before the retrospective role has none: retro stays empty and the role is left out.
   retro=""
   if [ -n "$retro_agent$retro_model" ]; then
-    [[ $retro_agent != *:* ]] || fail "--retro-agent is claude-code or opencode, not '$retro_agent'"
+    [[ $retro_agent != *:* ]] || fail "--retro-agent is claude-code, opencode or pi, not '$retro_agent'"
     retro="$retro_agent:$retro_model"
     role_ok --retro-agent/--retro-model "$retro"
   fi
@@ -265,7 +267,7 @@ roles_ok() { # sets paid, need_claude, need_router and need_local
   for r in "$planner" "$designer" "$implementer" "$reviewer" ${retro:+"$retro"}; do
     case "${r%%:*}" in
       claude-code) need_claude=1 ;;
-      opencode) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else need_router=1; paid=1; fi ;;
+      opencode | pi) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else need_router=1; paid=1; fi ;;
     esac
   done
   # The server holds one model at a time (spec 5.2.1): roles on two local models are refused before anything is made.

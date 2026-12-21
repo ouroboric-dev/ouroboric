@@ -13,12 +13,12 @@
 #      ("run scripts/ygg-build.sh"); --any-ygg skips the check and says so; a dry run prints the result only;
 #   2. checks the credentials file WITHOUT reading it: the file exists, and each name the roles need is on one line
 #      with a value after it (grep -c counts the lines; no value is printed or kept). A claude-code role needs
-#      CLAUDE_CODE_OAUTH_TOKEN and an opencode role on openrouter/... needs OPENROUTER_API_KEY; a local role needs
+#      CLAUDE_CODE_OAUTH_TOKEN and an opencode or pi role on openrouter/... needs OPENROUTER_API_KEY; a local role needs
 #      none. The roles are the example's, with --implementer applied. If none is on OpenRouter, the "usd" caps
 #      are taken out of the config (only a paid API bills dollars);
 #   3. makes DIR/smoke-real-<time> with the project, the public suite and the factory.yaml filled from the
 #      example (its caps are the real ones). With --implementer AGENT:MODEL, its implementer line is replaced
-#      (AGENT is claude-code or opencode; an opencode MODEL is openrouter/<model> or local/<name>, a model of the
+#      (AGENT is claude-code, opencode or pi; an opencode or pi MODEL is openrouter/<model> or local/<name>, a model of the
 #      operator's model list), so one role changes (B-110). A local role needs --models FILE, the model list: the
 #      config then ends with `models:` and `  file: FILE`. FILE must exist; a relative path is made absolute from
 #      the caller's folder. A local role without --models is refused before anything is made, and so is --models
@@ -97,10 +97,10 @@ if [ -n "$implementer" ]; then
   if [[ $implementer == *:* ]] && [[ $impl_model =~ ^[A-Za-z0-9._/:-]+$ ]]; then
     case "$impl_agent" in
       claude-code) ok=1 ;;
-      opencode) { [[ $impl_model == openrouter/?* ]] || [[ $impl_model =~ ^local/[a-z0-9][a-z0-9._-]{0,63}$ ]]; } && ok=1 ;;
+      opencode | pi) { [[ $impl_model == openrouter/?* ]] || [[ $impl_model =~ ^local/[a-z0-9][a-z0-9._-]{0,63}$ ]]; } && ok=1 ;;
     esac
   fi
-  [ "$ok" = 1 ] || fail "--implementer is AGENT:MODEL, with AGENT claude-code or opencode; an opencode MODEL is openrouter/<model> or local/<name>, such as opencode:openrouter/qwen/qwen3.8-27b"
+  [ "$ok" = 1 ] || fail "--implementer is AGENT:MODEL, with AGENT claude-code, opencode or pi; an opencode or pi MODEL is openrouter/<model> or local/<name>, such as opencode:openrouter/qwen/qwen3.8-27b"
 fi
 
 export PATH="$dir/dc/node_modules/.bin:$PATH"
