@@ -35,14 +35,30 @@ scripts that became commands. The pattern is proven: the script is a prototype, 
 
 | Script | Becomes | Why, and what to watch |
 | --- | --- | --- |
-| `ygg-engine.sh check` | `ygg doctor --host` (a check that needs no project) | One answer to "is my machine ready?": socket answers and is rootless, devcontainer CLI is the pinned version, `subuid`/`subgid`, `memory` and `pids` delegated, and the GPU spec when models are configured. Prints `fix:` lines. Read-only. |
-| `ygg-engine.sh env\|run` | inside `ygg run`, `ygg models`, `ygg sandbox` | A run must never depend on the shell's `CONTAINER_HOST`, registry helper or `PATH`. Odin sets that environment itself, so no wrapper is needed. The word `run` of the script wraps arbitrary commands (`podman run`); that stays a script until `ygg gpu` and `ygg models` no longer need it. |
-| `ygg-gpu.sh` | `ygg gpu check\|setup` | The check reads the toolkit, the CDI spec and its `hostPath` entries, and runs the CUDA image. `setup` needs `sudo`: it runs one `nvidia-ctk cdi generate`, or prints it. Keep `ygg doctor --host` read-only and let it point at `ygg gpu setup`. |
+| `ygg-engine.sh check` | `ygg doctor --host` (a section that needs no project) | One answer to "is my machine ready?": socket answers and is rootless, devcontainer CLI is the pinned version, `subuid`/`subgid`, `memory` and `pids` delegated, and the GPU spec when models are configured. Prints `fix:` lines. Read-only. |
+| `ygg-engine.sh env\|run` | inside `ygg run`, `ygg models`, `ygg sandbox` | A run must never depend on the shell's `CONTAINER_HOST`, registry helper or `PATH`. Odin sets that environment itself, so no wrapper is needed. The word `run` of the script wraps arbitrary commands (`podman run`); that stays a script until `ygg doctor --gpu` and `ygg models` no longer need it. |
+| `ygg-gpu.sh` | `ygg doctor --gpu` | The section reads the toolkit, the CDI spec and its `hostPath` entries, and runs the CUDA image. The repair needs `sudo`: `ygg doctor --gpu --fix` runs one `nvidia-ctk cdi generate`, or prints it. Without `--fix` it only reads and prints the fix. |
 | `ygg-models.sh` | `ygg models setup\|start\|stop\|status\|load\|template\|clean` | The script is the orchestration around the `ygg models` commands that exist. Folding it in removes the second place where the model list is read. The largest port (684 lines). |
 | `ygg-clean.sh` | `ygg runs rm` and `ygg doctor` | It loops `ygg doctor` over many projects. `ygg runs rm` already cleans by workspace. Check what is left, then retire the script. |
 | `ygg-cost.sh` | `ygg metrics` | `ygg metrics` already sums sessions and splits billed from estimated cost. Retire the script. |
 | `ygg-repair-path.sh` | `ygg metrics` (a KPI of the harness section) | It answers one question from the ledger: was a finding raised, fixed and closed? The harness section of `ygg metrics` already counts repairs. |
 | `ygg-evidence.sh` | `ygg report --redact`, or `ygg evidence` | A report that is safe to paste: status, doctor, the ledger lines that matter, secrets removed. The redaction list is the part to port with care and tests. |
+
+## One entry point: `ygg doctor`
+
+Every readiness check is a section of `ygg doctor`, and a flag picks the sections: `--host` (engine, devcontainer CLI,
+`subuid`, cgroups), `--gpu`, `--models` (the model server answers and has a model loaded), and today's project and
+config checks. With no flag it runs the sections that fit where it is run: the project sections inside a project, the
+host sections outside one. A person learns one command, and `ygg doctor` is the first thing to run when something is
+wrong. Two rules keep it safe:
+
+- **Read-only by default.** Today `ygg doctor --project` also removes empty pods and leftover containers of ended
+  runs. That surprises someone who runs a check. The cleaning moves behind `--clean` (it is `ygg runs rm`'s job
+  anyway), with a release in which the old behaviour prints a notice. This is a behaviour change: decide it in the
+  pull request that adds `--host`.
+- **A repair needs `--fix`,** and says what it will run first. Only `--gpu` has one (`sudo`).
+
+Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|stop|load` and `ygg models setup`.
 
 ## Port, later
 
@@ -67,11 +83,11 @@ scripts that became commands. The pattern is proven: the script is a prototype, 
 
 ## Order
 
-1. **`ygg doctor --host`** and Odin setting its own engine environment. This answers the question the first-run
+1. **`ygg doctor --host` and `--gpu`**, the read-only default, and Odin setting its own engine environment. This answers the question the first-run
    guide asks, and it needs the least new behaviour.
 2. **Retire what `ygg` already does:** `ygg-cost.sh`, `ygg-repair-path.sh`, `ygg-clean.sh`, after a check that the
    commands cover their cases.
-3. **`ygg gpu` and `ygg models`.** Largest; the GPU part carries the `sudo` decision.
+3. **`ygg models` lifecycle and the `--models` section.** Largest port; `--gpu --fix` carries the `sudo` decision.
 4. **`ygg report --redact`**, then `ygg sync` and the rest of the "later" table.
 
 Each step is its own pull request with Go tests first. A script that a command replaces becomes a thin wrapper for
@@ -83,5 +99,5 @@ one release, then goes, so no documented command breaks without notice.
   calls the command from the first release.
 - **Pins in two places:** the devcontainer CLI version already lives in Odin and in `ygg-engine.sh`. A command
   that owns the check removes the second copy.
-- **Open questions for you:** is `ygg doctor --host` the right name, or a separate `ygg host check`? Should `ygg
-  gpu setup` ever run `sudo` itself, or only print the command?
+- **Open question for you:** may `ygg doctor --gpu --fix` run `sudo` itself, or only print the command? I lean
+  towards printing it.
