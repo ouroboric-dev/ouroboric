@@ -22,6 +22,7 @@ check() {
 }
 run() { "$@" >"$T/out" 2>&1; rc=$?; }
 has() { grep -q -F -- "$1" "$T/out"; }
+lacks() { ! grep -q -F -- "$1" "$T/out"; }
 hasnt() { ! grep -q -F -- "$1" "$T/out"; }
 export HOME="$T/home"; mkdir -p "$HOME"
 export YGG_ENGINE_CHECK=0 # the engine environment has its own test (ygg-engine.test.sh)
@@ -143,35 +144,30 @@ printf 'sandbox:\n  engine: unix:///run/ygg-test.sock\n' >"$D/factory.yaml"
 if shard cost; then
 # --- ygg-cost.sh.
 L="$T/ledger.jsonl"
-{
-  echo '{"seq":1,"event":"node_started"}'
-  echo '{"seq":2,"event":"node_finished","gen_ai.usage.input_tokens":1000,"gen_ai.usage.output_tokens":200,"gen_ai.usage.cache_read.input_tokens":5000,"ygg.usage.turns":3,"ygg.usage.cost_usd":0.25}'
-  echo '{"seq":3,"event":"node_failed","gen_ai.usage.input_tokens":500,"gen_ai.usage.output_tokens":100,"ygg.usage.turns":2,"ygg.usage.cost_usd":0.125,"ygg.usage.cost_estimated":true}'
-  echo '{"seq":4,"event":"run_finished","gen_ai.usage.input_tokens":1500,"gen_ai.usage.output_tokens":300,"ygg.usage.turns":5,"ygg.usage.cost_usd":0.375}'
-  echo 'not json'
-} >"$L"
+echo '{"seq":1,"event":"node_started"}' >"$L"
 printf 'budget:\n  per_run: { tokens: 400000, turns: 100, usd: 3 }\n' >"$T/cap.yaml"
-printf 'mode: unattended\n' >"$T/nocap.yaml"
-run "$S/ygg-cost.sh" "$L" "$T/cap.yaml"
-check "the cost counts the two sessions and not the run's own total" has "2 session line(s): 1500 tokens in, 300 out, 5000 cache read, 5 turns"
-check "the cost is the sum of the sessions" has 'cost $0.3750'
-check "an estimated cost is marked" has "an estimate"
-check "the per_run cap is printed beside it" has 'per_run cap is $3'
-run "$S/ygg-cost.sh" "$L" "$T/nocap.yaml"
-check "a factory.yaml with no per_run line does not abort the cost" test "$rc" -eq 0
-check "and says the cap is unknown" has "cap unknown"
-{
-  echo '[1,2]'
-  echo '5'
-  echo 'null'
-  echo '"text"'
-  echo '{"seq":1,"event":"node_finished","gen_ai.usage.input_tokens":null,"gen_ai.usage.output_tokens":7,"ygg.usage.turns":null,"ygg.usage.cost_usd":null}'
-} >"$T/odd.jsonl"
-run "$S/ygg-cost.sh" "$T/odd.jsonl"
-check "non-object lines and null usage fields are tolerated" test "$rc" -eq 0
-check "and the good fields still count" has "1 session line(s): 0 tokens in, 7 out"
+# What the cost is (the sessions added, an estimate marked, the cap beside it, odd lines tolerated) is tested in odin
+# (`ygg view metrics --ledger`, B-523); here the script only hands the ledger over and keeps the cost lines.
 run "$S/ygg-cost.sh" "$T/nope.jsonl"
 check "a missing ledger is refused" test "$rc" -eq 2
+# It is a thin wrapper of `ygg view metrics --ledger` (B-522): a fake ygg records its arguments and prints what the real one
+# prints (cost lines, then the repair-path lines and exit 1 when no finding took the path); only the cost lines are kept.
+cat >"$T/fake-ygg" <<'F'
+#!/usr/bin/env bash
+echo "$*" >"$FAKE_YGG_ARGS"
+echo "ygg-cost: 1 session line(s): 1 tokens in, 2 out, 0 cache read, 3 turns"
+echo "ygg-cost: cost \$0.5000"
+echo "ygg-cost: per_run cap unknown"
+echo "repair path: missing step raised: no finding_raised line"
+exit 1
+F
+chmod +x "$T/fake-ygg"
+export FAKE_YGG_ARGS="$T/fake-ygg.args"
+YGG_CMD="$T/fake-ygg" run "$S/ygg-cost.sh" "$L" "$T/cap.yaml"; rc=$?
+check "the cost is read by ygg view metrics with the ledger and the config" has "$(printf 'cost $0.5000')"
+check "the wrapper hands ygg the ledger and the config" test "$(cat "$FAKE_YGG_ARGS")" = "view metrics --ledger $L --config $T/cap.yaml"
+check "the repair-path lines and ygg's exit code 1 are not the cost's" test "$rc" -eq 0
+check "the repair-path lines are left out" lacks "repair path"
 
 fi
 
