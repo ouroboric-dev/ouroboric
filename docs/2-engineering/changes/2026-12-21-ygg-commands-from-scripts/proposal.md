@@ -33,7 +33,7 @@ shapes, and the ports below are sorted by them:
 
 | Shape | What its submodules are | Where the factory's realms and libraries are |
 | --- | --- | --- |
-| An operator's project (`umbrella.yaml` with `root: true`) | The operator's own leaves, and the sub-projects they chose | Not in the tree. A project does not carry the factory's source: realms come from the folder `realms.dir` names in `factory.yaml`, and a library is a commit pinned in `umbrella.yaml` (`ygg pin`) |
+| An operator's project (`umbrella.yaml` with `root: true`) | The operator's own leaves, and the sub-projects they chose | Not in the tree. A project does not carry the factory's source: realms come from the folder `realms.dir` names in `factory.yaml`, and a library is a commit pinned in `umbrella.yaml` (`ygg library pin`) |
 | Yggdrasil as a project (self-hosting) | The factory itself: `engine/*`, `libraries/*`, `realms/*` | They are the leaves |
 | A company umbrella (Ouroboric) | Products, each a project of its own | Inside the `yggdrasil` product |
 
@@ -82,13 +82,14 @@ Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|sto
 
 ## The command tree
 
-An operator remembers one rule per group. About 25 top-level commands become 9:
+An operator remembers one rule per group. About 25 top-level commands become 10:
 
 | Group | Intention | Subcommands (old name) |
 | --- | --- | --- |
 | `ygg init` | set up this machine, once | none |
 | `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project`, `--clean` |
-| `ygg project` | work on your project's tree, and nothing outside it | `init` (`starter`), `pin` (`pin`), `sync` (new), `deps bump` (`deps bump`) |
+| `ygg project` | work on your project's tree, and nothing outside it | `init` (`starter`), `sync` (new), `deps bump` (`deps bump`) |
+| `ygg library` | which version of the factory's libraries this project follows | `pin` (`pin`) |
 | `ygg run` | start a run, or act on one; anything that writes a file or changes state | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record` (writes `record.json`), `report` (writes `report.md`), `rm` (`runs rm`) |
 | `ygg view` | look; never changes anything | `status`, `metrics`, `board` |
 | `ygg graph` | the graph editor's page; it edits graphs, so it is not a view | `graph` |
@@ -101,12 +102,15 @@ An operator remembers one rule per group. About 25 top-level commands become 9:
 - `ygg project sync` brings the project's own leaves, depth first, to the latest `main` of their origins, with the
   rules of `make sync` (fast-forward only; a leaf with changes, another branch or unmerged commits is skipped with
   its reason). In an operator's project that is the operator's leaves. It never reaches the realms and libraries the
-  project uses: they are not in its tree, and `ygg pin` is how they move. Run in Yggdrasil as a project, it syncs the
+  project uses: they are not in its tree, and `ygg library pin` is how a library moves. Run in Yggdrasil as a project, it syncs the
   factory's leaves, because there they are the project's leaves. `make sync` stays for the company umbrella as a
   thin wrapper (OU-WI-11).
-- `ygg project pin` moves the pin of a factory library in this project. `ygg project deps bump` moves one package
-  of the project's own leaves (the help says "your project's packages", not "dependencies") to one version, with a
-  canary leaf first. Neither is `sync`: `sync` moves a leaf's checkout, `pin` moves a library, `deps bump` moves a package.
+- `ygg library pin <library> [<commit>]` moves this project's pin of a factory library (a Voluspa graph library, say)
+  in `umbrella.yaml`. It is a group of its own because it is about the factory's content, not the project's tree;
+  `ygg library` has room for `list`, to show each pin beside its folder's commit, when someone needs it.
+  `ygg project deps bump` moves one package of the project's own leaves (the help says "your project's packages") to
+  one version, with a canary leaf first. Three different things move: `sync` a leaf's checkout, `library pin` a
+  library's commit, `deps bump` a package.
 - The words: `project` is the operator's term for the umbrella they work in; `product` is what a project builds.
   Help texts and docs use `project` for the tree.
 - `ygg bridge` is started by the Harbor adapter, not by people: it leaves the help.
