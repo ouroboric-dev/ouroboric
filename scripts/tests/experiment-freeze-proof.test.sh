@@ -23,6 +23,11 @@ printf '{"title": "S"}\n' > "$T/src/spec.json"
 # FAKE_REDO (a resume runs the spec node again).
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 cmd="$1"; shift
 project=""; id=""
 while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json) shift ;; --*) shift 2 ;; *) id="$1"; shift ;; esac; done
@@ -60,7 +65,7 @@ check "an upstream node that runs again after the pause fails (exit 1)" bash -c 
 FAKE_FREE_RC=0 proof
 check "a free phase that does not pause fails and stops there (exit 1)" bash -c "[ $rc -eq 1 ] && grep -q '^FAIL  the free phase: ygg run paused' '$T/out' && ! grep -q 'the thaw' '$T/out'"
 FAKE_RESUME_RC=1 proof
-check "a resume that fails is a FAIL (exit 1)" bash -c "[ $rc -eq 1 ] && grep -q '^FAIL  the thaw (first-attempt): ygg resume' '$T/out'"
+check "a resume that fails is a FAIL (exit 1)" bash -c "[ $rc -eq 1 ] && grep -q '^FAIL  the thaw (first-attempt): ygg run resume' '$T/out'"
 proof_missing() { YGG_CMD="$T/ygg" "$S/experiment-freeze-proof.sh" --folder "$T/none" --yggdrasil "$U" --any-ygg > "$T/out" 2>&1; rc=$?; }
 proof_missing
 check "a missing folder is refused before any run (exit 2)" bash -c "[ $rc -eq 2 ]"

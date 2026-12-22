@@ -10,7 +10,7 @@
 #   - one row in README.md with the same date, status and post candidate, and no row for a file that is not there;
 #   - no raw ledger line (a private run's ledger is quoted by aggregate numbers only).
 # An entry tagged factory-change that is resolved or abandoned must cite its before and after in its Result: the
-# words `ygg metrics --compare` and two different run ids (criterion 6: a factory change cites `--compare`).
+# words `ygg view metrics --compare` and two different run ids (criterion 6: a factory change cites `--compare`).
 # It reads and prints; it changes nothing. Exit 0 when the journal passes, 1 when a rule fails, 2 on bad usage.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -123,10 +123,10 @@ for f in entries:
         bad(f, "resolved but its Result is pending")
     tags = items(fm, lists, "tags")
     if "factory-change" in [t.lower() for t in tags] and status in ("resolved", "abandoned"):
-        if "ygg metrics --compare" not in result:
-            bad(f, "tagged factory-change but its Result does not cite ygg metrics --compare")
+        if "ygg view metrics --compare" not in result:
+            bad(f, "tagged factory-change but its Result does not cite ygg view metrics --compare")
         elif len(set(RUN.findall(result))) < 2:
-            bad(f, "its ygg metrics --compare citation does not name two different run ids")
+            bad(f, "its ygg view metrics --compare citation does not name two different run ids")
     if LEDGER.search(body):
         bad(f, "holds a raw ledger line; quote aggregate numbers and link the run by id")
     facts[f] = (date, status, post)

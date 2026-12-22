@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the grader smoke (v0-H16): `ygg run` with scripted agents on a real engine, ending in the grade node, then
-# `ygg grade` again, on the reference solution and on an empty product of the task smoke-notes.
+# `ygg run grade` again, on the reference solution and on an empty product of the task smoke-notes.
 #   ygg-smoke-grade.sh [--build] [--folder DIR] [--tasks DIR] [--odin DIR] [--limits] [--clip]
 #                      [--task ID --suite-dir DIR --reference DIR]
 # The suite is the PUBLIC sample suite of the task (smoke-notes/sample-suite/tests): this script never reads or
@@ -15,7 +15,7 @@
 #   4. runs `ygg run` on each project (the brief is the task's instruction.md; the graph ends in the grade node),
 #      and watches the engine while it runs;
 #      (--build first builds the sandbox image of the realm, which a first run needs);
-#   5. runs `ygg grade` on each finished run, and prints one line per check: PASS or FAIL.
+#   5. runs `ygg run grade` on each finished run, and prints one line per check: PASS or FAIL.
 # The checks: reward 1 for the reference; reward below 1 for the empty product; no container with the label
 # ygg.grader is left; ygg doctor finds none; no container that is not a grader ever held the suite folder
 # (the engine is polled every second while the run goes); score.json is in the run folder and in no other place.
@@ -284,16 +284,16 @@ oneCase() { # oneCase CASE: build the project, run it to its end, grade it again
     set +e
     local grc
     if [ -n "$suitedir" ]; then
-      eval "$ygg grade '$id' --project '$project'" >"$v/grade.txt" 2>&1
+      eval "$ygg run grade '$id' --project '$project'" >"$v/grade.txt" 2>&1
       grc=$?
-      echo "smoke-grade: $c: ygg grade exited $grc; its output is in $v/grade.txt (do not paste it)"
+      echo "smoke-grade: $c: ygg run grade exited $grc; its output is in $v/grade.txt (do not paste it)"
     else
-      eval "$ygg grade '$id' --project '$project'" 2>&1 | tee "$v/grade.txt"
+      eval "$ygg run grade '$id' --project '$project'" 2>&1 | tee "$v/grade.txt"
       grc="${PIPESTATUS[0]}"
     fi
     eval "$ygg doctor --project '$project' --config '$v/factory.yaml'" >"$v/doctor.txt" 2>&1
     set -e
-    check "$c: ygg grade of the finished run exited 0" is_zero "$grc"
+    check "$c: ygg run grade of the finished run exited 0" is_zero "$grc"
   fi
   touch "$v/mounts.log.stop"
   wait "$watcher" || true

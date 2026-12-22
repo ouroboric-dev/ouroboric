@@ -2,7 +2,7 @@
 # Tests for ygg-ui-measure.sh (change ui-design-quality, UI-Q01).   scripts/tests/ygg-ui-measure.test.sh
 # The pages are hand-written, in scripts/testdata/ui-measure: two screens of a made-up Example Studio. `home` is clean.
 # `booking` and its state `full` hold one fault for each rule, named in a comment beside it. The test wraps them in
-# an export as `ygg review --export` writes one (each page whole, escaped, in the srcdoc of an iframe, its stylesheet
+# an export as `ygg run review --export` writes one (each page whole, escaped, in the srcdoc of an iframe, its stylesheet
 # and its pictures inline) and runs the script on it. No model, no engine, no network, no money.
 # The measured cases draw the pages, so they need the headless browser the script uses (its header says which). On a
 # machine without it they are SKIPPED, with a message, and the test still passes: only the refusals ran. The test's

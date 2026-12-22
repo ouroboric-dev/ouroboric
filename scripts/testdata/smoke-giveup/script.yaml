@@ -3,7 +3,7 @@
 # The first task, status-T001 in the API, gives its loop up: its implementer writes the named test and no code three
 # times, so the first rung of the ladder fails each time and no reviewer looks. The task changes no contract, so no
 # approval point stops for a person. The second task, status-T002 in the web app, depends on it, so it is blocked
-# with it. After `ygg retry` the loop of status-T001 has attempts 4 to 6: the fourth session writes the code, and
+# with it. After `ygg run retry` the loop of status-T001 has attempts 4 to 6: the fourth session writes the code, and
 # then status-T002 builds the screen status.
 # The documents are the sessions' answers, each a contract's JSON, in the flow style and at the length they have.
 # `images: true` is the scripted adapter's word that its sessions read images: the two reviewers of a task that lists

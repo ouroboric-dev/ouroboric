@@ -2,7 +2,7 @@
 # The freeze of the loop experiments (design §5.2, LX-T07): a finished run's outputs/ folder becomes a replay script
 # for the scripted adapter, so a new run repeats everything before the tasks at no cost, and pauses at the first
 # session of every task (kind quota, exit 4 of `ygg run`). A cell then swaps the scripted roles for the candidate's
-# and resumes (`ygg resume`): the recipe of the B-260 replay.
+# and resumes (`ygg run resume`): the recipe of the B-260 replay.
 #   experiment-freeze.py --outputs DIR --out replay.yaml [--images] [--realms DIR] [--describe-contracts]
 # DIR is <project>/.factory/runs/<run>/outputs. Each DIR/<step>.json becomes one answer of that step, the same JSON
 # with the white space between tokens removed; a document over 262,144 bytes is a submitted document (`submits: true`).

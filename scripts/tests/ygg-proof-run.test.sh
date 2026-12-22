@@ -66,6 +66,11 @@ FB="$T/fakebin"; mkdir -p "$FB"
 export FAKE_DIR="$T"
 cat >"$FB/ygg" <<'EOF3'
 #!/bin/sh
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 # Fake ygg (v0-T291): records its arguments and the credential NAMES in its environment, answers each subcommand.
 # FAKE_RUN_RC is the exit code of `run`; FAKE_PLANT is a value it prints from run, metrics, report, grade and status.
 # FAKE_CONT_RC is the exit code of `approve`, `resume`, `reject` and `retry`. `record` prints the path of record.json.
@@ -825,7 +830,7 @@ check "--continue: only approve has the credentials" bash -c 'grep -q -x "approv
 check "--continue: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "approve runs" "$1"' _ "$W/run.txt"
 check "--continue: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
 check "--continue: the recorded baseline is compared" grep -q -x -F "metrics --compare $OLD RUN-1 --project $W/compare" "$T/ygg.calls"
-check "--continue: the report is added to report.txt" bash -c '[ "$(grep -c "^# proof run go: run RUN-1" "$1")" = 2 ] && grep -q "^## ygg metrics" "$1"' _ "$W/report.txt"
+check "--continue: the report is added to report.txt" bash -c '[ "$(grep -c "^# proof run go: run RUN-1" "$1")" = 2 ] && grep -q "^## ygg view metrics" "$1"' _ "$W/report.txt"
 check "--continue: run.txt and report.txt stay private, the compare folder is private" bash -c '[ "$(stat -c %a "$1/run.txt")" = 600 ] && [ "$(stat -c %a "$1/report.txt")" = 600 ] && [ "$(stat -c %a "$1/compare")" = 700 ]' _ "$W"
 check "--continue: no new proof folder" test "$(find "$D" -maxdepth 1 -name 'proof-go-*' | wc -l)" = 1
 fresh; FAKE_RUN_RC=4 run proof --name go; W="$(RUND)"; clearlogs
@@ -861,7 +866,7 @@ fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"; W="$(RUN
 FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --reject ship-gate --reason 'the gallery has no empty state'
 check "--reject after 3: exit 0, the continuation's code" test "$rc" -eq 0
 check "--reject: doctor, reject, metrics, the compare, report" test "$(calls)" = "doctor,reject,metrics,metrics,report,record"
-check "--reject: ygg reject runs once, with the run, the gate, the reason and the project" bash -c '[ "$(grep -c "^reject " "$1")" = 1 ] && grep -q -x -F "reject RUN-1 ship-gate --reason the gallery has no empty state --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
+check "--reject: ygg run reject runs once, with the run, the gate, the reason and the project" bash -c '[ "$(grep -c "^reject " "$1")" = 1 ] && grep -q -x -F "reject RUN-1 ship-gate --reason the gallery has no empty state --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
 check "--reject: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 reject RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
 check "--reject: only reject has the credentials" bash -c 'grep -q -x "reject: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^reject: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--reject: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "reject runs" "$1"' _ "$W/run.txt"
@@ -872,7 +877,7 @@ clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --reject ship-gate --reason
 check "--reject ending 3: the exit code is 3, with no grade" bash -c '[ "$1" -eq 3 ] && [ "$2" = "doctor,reject,metrics,metrics,report" ]' _ "$rc" "$(calls)"
 check "--reject ending 3: step 9 prints the --reject form beside the --approve one" bash -c 'grep -F -- "--continue RUN-1 --reject ship-gate --reason \"...\"" "$1" | grep -q -F -- "--folder $2" && tail -n 1 "$1" | grep -q -F -- "--continue RUN-1 --approve ship-gate"' _ "$T/out" "$D"
 check "--reject ending 3: step 9 words the rejection as conditional" has "If ygg offered a rejection above"
-check "--reject ending 3: the raw fallback names ygg reject" bash -c 'grep -F "ygg-engine.sh run" "$1" | grep -q -F "reject RUN-1 ship-gate --reason"' _ "$T/out"
+check "--reject ending 3: the raw fallback names ygg run reject" bash -c 'grep -F "ygg-engine.sh run" "$1" | grep -q -F "reject RUN-1 ship-gate --reason"' _ "$T/out"
 clearlogs; runc cont --continue RUN-1 --reject ship-gate --reason 'no' --dry-run
 check "--reject --dry-run: exit 0, reject never called" bash -c '[ "$1" -eq 0 ] && ! grep -q "^reject" "$2"' _ "$rc" "$T/ygg.calls"
 check "--reject --dry-run: it shows the command under the timeout" bash -c 'grep "would run: timeout --signal=INT --kill-after=2m 8h" "$1" | grep -q -F "reject RUN-1 ship-gate --reason no --project"' _ "$T/out"
@@ -904,16 +909,16 @@ cp "$T/meta.keep" "$W/proof.meta"
 fi
 
 if shard decisions; then
-# --- typed-boundaries T29: decisions files, the retrospective role, `ygg score`
+# --- typed-boundaries T29: decisions files, the retrospective role, `ygg run score`
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"; W="$(RUND)"; clearlogs
 runc cont --continue RUN-1 --approve ship-gate --decisions "$T/dec.yaml"
 check "--approve --decisions: exit 0" test "$rc" -eq 0
-check "--approve --decisions: ygg approve gets the file, after the project" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
+check "--approve --decisions: ygg run approve gets the file, after the project" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
 check "--approve --decisions: the plan says so" has "approve ship-gate"
 clearlogs; (cd "$T" && runc cont --continue RUN-1 --approve ship-gate --decisions dec.yaml)
 check "--decisions with a relative path: ygg gets the absolute one" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
 clearlogs; runc cont --continue RUN-1 --reject ship-gate --decisions "$T/dec.yaml"
-check "--reject --decisions with no --reason: valid, ygg reject gets the file" grep -q -x -F "reject RUN-1 ship-gate --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
+check "--reject --decisions with no --reason: valid, ygg run reject gets the file" grep -q -x -F "reject RUN-1 ship-gate --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
 clearlogs; runc cont --continue RUN-1 --approve ship-gate --decisions "$T/dec.yaml" --note hi
 check "--decisions with --note: refused before ygg is called" bash -c '[ "$1" -eq 2 ] && ! test -s "$2" && grep -q -F -- "replaces --note and --reason" "$3"' _ "$rc" "$T/ygg.calls" "$T/out"
 clearlogs; runc cont --continue RUN-1 --reject ship-gate --decisions "$T/dec.yaml" --reason why
@@ -927,10 +932,10 @@ clearlogs; runc cont --continue RUN-1 --approve ship-gate --decisions "$T/dec.ya
 check "--decisions --dry-run: the command shows the file" bash -c 'grep "would run: timeout" "$1" | grep -q -F -- "--decisions $2"' _ "$T/out" "$T/dec.yaml"
 clearlogs; mkdir -p "$T/odd dir"; printf 'decisions: []\n' >"$T/odd dir/it's here.yaml"
 runc cont --continue RUN-1 --approve ship-gate --decisions "$T/odd dir/it's here.yaml"
-check "--decisions with a space and a single quote: ygg approve gets it as one argument" bash -c '[ "$(grep -c "^approve " "$1")" = 1 ] && grep -q -x -F "approve RUN-1 ship-gate --project $2/project --decisions $3" "$1" && grep -q -x -F "approve: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$4"' _ "$T/ygg.calls" "$W" "$T/odd dir/it's here.yaml" "$T/ygg.env"
+check "--decisions with a space and a single quote: ygg run approve gets it as one argument" bash -c '[ "$(grep -c "^approve " "$1")" = 1 ] && grep -q -x -F "approve RUN-1 ship-gate --project $2/project --decisions $3" "$1" && grep -q -x -F "approve: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$4"' _ "$T/ygg.calls" "$W" "$T/odd dir/it's here.yaml" "$T/ygg.env"
 check "--decisions with a space and a single quote: the argument is one, by its count" bash -c 'n=$(grep -F "approve RUN-1" "$1" | wc -l); [ "$n" = 1 ]' _ "$T/ygg.calls"
 clearlogs; runc cont --continue RUN-1 --reject ship-gate --decisions "$T/odd dir/it's here.yaml"
-check "--decisions with a space and a single quote: ygg reject gets it as one argument" grep -q -x -F "reject RUN-1 ship-gate --project $W/project --decisions $T/odd dir/it's here.yaml" "$T/ygg.calls"
+check "--decisions with a space and a single quote: ygg run reject gets it as one argument" grep -q -x -F "reject RUN-1 ship-gate --project $W/project --decisions $T/odd dir/it's here.yaml" "$T/ygg.calls"
 clearlogs; runc cont --continue RUN-1 --approve ship-gate --decisions "$T/odd dir/it's here.yaml" --dry-run
 check "--decisions with a space and a single quote: the dry run prints it quoted" has "it\\'s\\ here.yaml"
 printf 'x\n' >"$T/ctl"$'\n'"name.yaml"
@@ -962,25 +967,25 @@ fi
 
 if shard score; then
 fresh; run proof --name go; W="$(RUND)"
-check "exit 0: the script never calls ygg grade: the run graded itself" bash -c '! grep -q "^grade" "$1"' _ "$T/ygg.calls"
-check "exit 0: ygg record runs after the report" test "$(calls)" = "doctor,run,metrics,report,record"
-check "exit 0: the ready ygg score line has the real run id" has 'ygg score RUN-1 --score N --well "…" --wrong "…"'
+check "exit 0: the script never calls ygg run grade: the run graded itself" bash -c '! grep -q "^grade" "$1"' _ "$T/ygg.calls"
+check "exit 0: ygg run record runs after the report" test "$(calls)" = "doctor,run,metrics,report,record"
+check "exit 0: the ready ygg run score line has the real run id" has 'ygg run score RUN-1 --score N --well "…" --wrong "…"'
 check "exit 0: the path of record.json is printed" has "$W/project/.factory/runs/RUN-1/record.json"
 check "exit 0: the score line is in the output, with the project" has "--project $W/project"
 for c in 1 3 4 124; do
   fresh; FAKE_RUN_RC=$c run proof --name go
-  check "exit $c: no score line and no record" bash -c '! grep -q "ygg score" "$1" && ! grep -q "^record" "$2"' _ "$T/out" "$T/ygg.calls"
+  check "exit $c: no score line and no record" bash -c '! grep -q "ygg run score" "$1" && ! grep -q "^record" "$2"' _ "$T/out" "$T/ygg.calls"
 done
 fresh; FAKE_RUN_RC=5 run proof --name go; W="$(RUND)"
-check "exit 5: the ready ygg score line has the real run id" has 'score RUN-1 --score N --well "…" --wrong "…"'
+check "exit 5: the ready ygg run score line has the real run id" has 'score RUN-1 --score N --well "…" --wrong "…"'
 check "exit 5: the path of record.json is printed" has "$W/project/.factory/runs/RUN-1/record.json"
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go; W="$(RUND)"; clearlogs
 runc cont --continue RUN-1 --approve ship-gate
-check "--continue ending 0: the score line and the record path are printed" bash -c 'grep -q -F "ygg score RUN-1 --score N" "$1" && grep -q -F "$2/project/.factory/runs/RUN-1/record.json" "$1"' _ "$T/out" "$W"
+check "--continue ending 0: the score line and the record path are printed" bash -c 'grep -q -F "ygg run score RUN-1 --score N" "$1" && grep -q -F "$2/project/.factory/runs/RUN-1/record.json" "$1"' _ "$T/out" "$W"
 clearlogs; FAKE_CONT_RC=5 runc cont --continue RUN-1 --approve ship-gate
 check "--continue ending 5: record, the score line and the record path" bash -c 'grep -q "^record RUN-1" "$1" && grep -q -F "score RUN-1 --score N" "$2" && grep -q -F "RUN-1/record.json" "$2"' _ "$T/ygg.calls" "$T/out"
 clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --approve ship-gate
-check "--continue ending 3: no score line" bash -c '! grep -q "ygg score" "$1"' _ "$T/out"
+check "--continue ending 3: no score line" bash -c '! grep -q "ygg run score" "$1"' _ "$T/out"
 
 fi
 
@@ -1011,8 +1016,8 @@ fresh; plant_base; FAKE_RUN_RC=5 run proof --name go --baseline "$OLD"; W="$(RUN
 FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --retry gallery-T003 --reason 'the list endpoint is in the contract now'
 check "--retry after 5: exit 0, the continuation's code" test "$rc" -eq 0
 check "--retry: doctor, retry, metrics, the compare, report, record" test "$(calls)" = "doctor,retry,metrics,metrics,report,record"
-check "--retry: ygg retry runs once, with the run, the task, the reason and the project" bash -c '[ "$(grep -c "^retry " "$1")" = 1 ] && grep -q -x -F "retry RUN-1 gallery-T003 --reason the list endpoint is in the contract now --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
-check "--retry: ygg resume does not run" bash -c '! grep -q "^resume" "$1"' _ "$T/ygg.calls"
+check "--retry: ygg run retry runs once, with the run, the task, the reason and the project" bash -c '[ "$(grep -c "^retry " "$1")" = 1 ] && grep -q -x -F "retry RUN-1 gallery-T003 --reason the list endpoint is in the contract now --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
+check "--retry: ygg run resume does not run" bash -c '! grep -q "^resume" "$1"' _ "$T/ygg.calls"
 check "--retry: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 retry RUN-1 gallery-T003"' _ "$T/timeout.args" "$FB/ygg"
 check "--retry: only retry has the credentials" bash -c 'grep -q -x "retry: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^retry: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--retry: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "retry runs" "$1"' _ "$W/run.txt"
@@ -1020,7 +1025,7 @@ check "--retry: a planted value is filtered from run.txt and the output" bash -c
 check "--retry: the report says what was continued" grep -q "(continued: retry gallery-T003)" "$W/report.txt"
 check "--retry: no new proof folder" test "$(find "$D" -maxdepth 1 -name 'proof-go-*' | wc -l)" = 1
 clearlogs; runc cont --continue RUN-1 --retry gallery-T003
-check "--retry with no --reason: ygg retry gets the run, the task and the project, and no reason" grep -q -x -F "retry RUN-1 gallery-T003 --project $W/project" "$T/ygg.calls"
+check "--retry with no --reason: ygg run retry gets the run, the task and the project, and no reason" grep -q -x -F "retry RUN-1 gallery-T003 --project $W/project" "$T/ygg.calls"
 check "--retry with no --reason: the plan says that the task's implementer gets none" has "proof-run: the continuation: retry gallery-T003, with no reason"
 clearlogs; FAKE_CONT_RC=5 runc cont --continue RUN-1 --retry gallery-T003 --reason 'again'
 check "--retry ending 5: the exit code is 5, with the record" bash -c '[ "$1" -eq 5 ] && [ "$2" = "doctor,retry,metrics,metrics,report,record" ]' _ "$rc" "$(calls)"

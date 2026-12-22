@@ -30,7 +30,7 @@ cat >"$W/brief.md" <<'E2'
 
 - **Problem:** the accepted change [the commands](changes/c1/proposal.md) says no `ygg gpu`. See also [a gone one](changes/gone.md).
 E2
-printf '## What happened\n\n- proposal (agent): it asks q1.\n\n## Decide\n\n    ygg approve\n' >"$W/project/.factory/runs/$R/gates/proposal-gate-1.md"
+printf '## What happened\n\n- proposal (agent): it asks q1.\n\n## Decide\n\n    ygg run approve\n' >"$W/project/.factory/runs/$R/gates/proposal-gate-1.md"
 printf '## What happened\n\n- an older gate\n' >"$W/project/.factory/runs/$R/gates/proposal-gate-0.md"
 cat >"$W/project/.factory/runs/$R/scratch/proposal/out/proposal.json" <<'E2'
 {"title":"t","open_questions":[{"id":"q1","question":"May `ygg gpu` stay? And `ygg doctor --gpu`?","who_can_answer":"owner"},{"id":"q2","question":"Where does zebra go?"}]}

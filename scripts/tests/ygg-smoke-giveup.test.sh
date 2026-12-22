@@ -54,6 +54,11 @@ printf '{"$comment": "Example Studio design tokens."}\n' >"$U/midgard-react/test
 # FAKE_STILL_BLOCKED: the dependent task stays blocked after the retry.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 cmd="$1"
@@ -155,7 +160,7 @@ check "the spec's author was given both realms' rules" passes "spec .*helheim-go
 check "the plan's author was given both realms' rules" passes "plan .*helheim-go and midgard-react"
 check "the task whose loop gave up is blocked" passes "status-T001 is blocked"
 check "the task that depends on it is blocked because of it" passes "status-T002 is blocked, because it depends on status-T001"
-check "the retry ended done" passes "ygg retry ended done \(exit 0"
+check "the retry ended done" passes "ygg run retry ended done \(exit 0"
 check "the ledger records the retry with its reason and both tasks" passes "task_retried"
 check "the implementer was told the reason" passes "fourth session .* told the reason"
 check "both tasks are done after the retry" passes "status-T001 and status-T002 are done"
@@ -198,7 +203,7 @@ check "a dependent task that is not blocked: exit 1" [ "$rc" -eq 1 ]
 check "a dependent task that is not blocked fails" fails "status-T002 is blocked, because it depends on status-T001"
 new_case; FAKE_RETRY_RC=5 smoke
 check "a retry that gives the task up again: exit 1" [ "$rc" -eq 1 ]
-check "a retry that gives the task up again is named with its exit code" fails "ygg retry ended done \(exit 5"
+check "a retry that gives the task up again is named with its exit code" fails "ygg run retry ended done \(exit 5"
 new_case; FAKE_NOT_TOLD=1 smoke
 check "an implementer not told the reason fails" fails "fourth session .* told the reason"
 new_case; FAKE_NO_EVENT=1 smoke

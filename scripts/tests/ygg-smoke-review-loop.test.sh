@@ -96,6 +96,11 @@ export PATH="$T/stubs:$PATH"
 # service that does not answer, once.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 cmd="$1"
@@ -326,8 +331,8 @@ check "the service: the run stopped for a person" passes "the service: ygg run s
 check "the service: the check ran twice and judged nothing" passes "the service: the check integration of studio-T003 ran twice in attempt 1, and a service did not answer it"
 check "the service: check-unavailable, no attempt and no finding" passes "the service: the loop stopped with check-unavailable in attempt 1, with no finding"
 check "the service: the gate file says nothing judged the work" passes "the service: the gate file says that nothing judged the work"
-check "the service: the approval is refused" passes "the service: ygg approve is refused \(exit 2"
-check "the service: the rejection ends the run done" passes "the service: ygg reject ended the run done \(exit 0"
+check "the service: the approval is refused" passes "the service: ygg run approve is refused \(exit 2"
+check "the service: the rejection ends the run done" passes "the service: ygg run reject ended the run done \(exit 0"
 check "the service: after the rejection the checks and the reviewers ran, and no implementer" passes "the service: after the rejection the checks ran again and passed, the three reviewers looked, and no implementer's session started"
 check "the service: the reason reached no session" passes "the service: no session of studio-T003 was told the reason"
 check "the four tasks are done" passes "the run: studio-T001, studio-T002, studio-T003 and studio-T004 are done"
@@ -396,14 +401,14 @@ new_case; FAKE_BLOCKED=1 smoke
 check "a task given up for it fails: the run does not stop" fails "ygg run stopped for a person \(exit 5"
 new_case; FAKE_APPROVE_OK=1 smoke
 check "an approval that is taken: exit 1" [ "$rc" -eq 1 ]
-check "an approval that is taken fails" fails "ygg approve is refused \(exit 0"
+check "an approval that is taken fails" fails "ygg run approve is refused \(exit 0"
 check "and nothing is rejected after it" calls reject 0
 new_case; FAKE_IMPLEMENTER_AGAIN=1 smoke
 check "a rejection that runs the implementer fails" fails "no implementer's session started"
 new_case; FAKE_REASON_READ=1 smoke
 check "a reason that a reviewer was told fails" fails "was told the reason"
 new_case; FAKE_REJECT_RC=1 smoke
-check "a rejection that fails is named with its exit code" fails "ygg reject ended the run done \(exit 1"
+check "a rejection that fails is named with its exit code" fails "ygg run reject ended the run done \(exit 1"
 new_case; FAKE_DNS_FAULT=1 smoke
 check "a service that did not answer another check once: the proof still passes" [ "$rc" -eq 0 ]
 check "and the script counts it" has "NOTE  1 other check(s) met a service that did not answer"

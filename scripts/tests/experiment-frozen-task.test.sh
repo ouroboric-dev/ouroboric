@@ -20,6 +20,11 @@ printf '{"tasks": [{"id": "slots-T001"}, {"id": "slots-T002"}]}\n' > "$T/src/pla
 printf '{"title": "S"}\n' > "$T/src/spec.json"
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 cmd="$1"; shift
 project=""
 while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json) shift ;; --*) shift 2 ;; *) shift ;; esac; done

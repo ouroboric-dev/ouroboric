@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The thaw of a frozen project (loop experiments design §5.2): a copy of it that `ygg resume` takes for its own.
+"""The thaw of a frozen project (loop experiments design §5.2): a copy of it that `ygg run resume` takes for its own.
 
     thaw(frozen, cell)      copy FROZEN/project to CELL/project and point it at CELL
     python experiment_thaw.py --frozen DIR --cell DIR
 
-A frozen folder holds project/ (the project the free phase paused in) and factory.yaml (its config). `ygg resume` refuses
+A frozen folder holds project/ (the project the free phase paused in) and factory.yaml (its config). `ygg run resume` refuses
 a project that is not the one the run's run.json names (`root`), and reads the config at its `config_path`; the project's
 own .git/config names the leaves' folders by absolute path. So the copy has those three texts rewritten, and nothing
 else, but the run's sandbox folders are deleted (their files name the frozen folder; the sandboxes are made again). The caller writes CELL/factory.yaml

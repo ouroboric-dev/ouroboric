@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The give-up smoke (change given-up-tasks, GU-T08): one run of the `software` graph with SCRIPTED agents on a real
 # container engine, on a project of a made-up Example Studio with a Go leaf, a web leaf and the runtime realm's
-# services, and then `ygg retry` on that run. No model, no credentials, no money.
+# services, and then `ygg run retry` on that run. No model, no credentials, no money.
 #   ygg-smoke-giveup.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]
 # The run is unattended. The implementer of its first task, status-T001 in the Go leaf, writes a test and no code
 # three times, so the task's loop gives up; the second task, status-T002 in the web leaf, depends on it. The retry
@@ -10,7 +10,7 @@
 #   - the prompts of the spec's and the plan's sessions hold, in the section realm_rules, the rules file of the Go
 #     realm and of the web realm (the same words anywhere else in the prompt do not count);
 #   - status-T001 is blocked, and status-T002 is blocked because it depends on it;
-#   - `ygg retry RUN status-T001 --reason ...` ended done (exit code 0);
+#   - `ygg run retry RUN status-T001 --reason ...` ended done (exit code 0);
 #   - the ledger records the retry (task_retried) with the reason and both tasks;
 #   - the implementer's fourth session of status-T001 was told the reason;
 #   - both tasks are done.
@@ -181,12 +181,12 @@ if [ "$run_rc" -ne 5 ] || [ -z "$R" ]; then
   note "the retry: not started, since the run did not end with tasks given up"
 else
   set +e
-  eval "$ygg retry '${R##*/}' '$given_up' --reason '$reason' --project '$project'" 2>&1 | tee "$work/retry.txt"
+  eval "$ygg run retry '${R##*/}' '$given_up' --reason '$reason' --project '$project'" 2>&1 | tee "$work/retry.txt"
   retry_rc="${PIPESTATUS[0]}"
   set -e
   rc=0
   [ "$retry_rc" -eq 0 ] || rc=1
-  verdict "$rc" "the retry: ygg retry ended done (exit $retry_rc, want 0; its output is $work/retry.txt)"
+  verdict "$rc" "the retry: ygg run retry ended done (exit $retry_rc, want 0; its output is $work/retry.txt)"
   check "the retry: the ledger records task_retried for $given_up, with the reason and both tasks" retried
   check "the retry: the fourth session of $given_up's implementer was told the reason ($R/transcripts/${given_up,,}-implement-4.json)" \
     told "$R/transcripts/${given_up,,}-implement-4.json" "$reason"

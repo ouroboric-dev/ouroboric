@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up a proof run (v0-T290): the `software` graph on the real client-gallery-lite, with the realms, the roles the
 # operator names (planner, designer, implementer, reviewer, retrospective) and caps the operator sets. Every proof run is set up
-# the same way, so that `ygg metrics --compare` compares two factories and not two setups. IT WILL COST MONEY (without
+# the same way, so that `ygg view metrics --compare` compares two factories and not two setups. IT WILL COST MONEY (without
 # --dry-run): the script makes the project and the config, runs the factory (the run grades itself, and its retro
 # follows) and prints the evidence.
 #   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL] [--designer AGENT:MODEL]
@@ -63,15 +63,15 @@
 #      script still prints goes to DIR/proof-NAME-TIME/hangup.txt;
 #   8. prints the exit code (0 done, 1 a node failed, 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall
 #      clock); after an abnormal end (any code but 0, 3, 4 and 5) runs `ygg doctor`, which stops the sandboxes a run
-#      left; `ygg grade` is not run here, because the run grades itself; after any ending runs `ygg metrics RUN`, with
-#      --baseline RUN_ID also `ygg metrics --compare RUN_ID RUN` (printed as the CLI gives it: this script judges
+#      left; `ygg run grade` is not run here, because the run grades itself; after any ending runs `ygg view metrics RUN`, with
+#      --baseline RUN_ID also `ygg view metrics --compare RUN_ID RUN` (printed as the CLI gives it: this script judges
 #      nothing; each proof run has its own project, so the two run folders are linked into DIR/proof-NAME-TIME/compare
-#      for it), `ygg report RUN`, after a run that ended 0 or 5 also `ygg record RUN` (it writes record.json and prints
+#      for it), `ygg run report RUN`, after a run that ended 0 or 5 also `ygg run record RUN` (it writes record.json and prints
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
 #      credentials' exact values, and is added to DIR/proof-NAME-TIME/report.txt (--clip copies this report to the
 #      clipboard);
 #      After a run that ended 0 or 5 the script prints the path of record.json and a line for the operator to fill,
-#      `ygg score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
+#      `ygg run score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
 #   9. for a run that stopped (3) or paused (4), ends with this script's command that continues it. A stopped or
 #      paused run is not finished, so it has no grade yet. After a run that gave tasks up (5) it ends with this
@@ -79,18 +79,18 @@
 # --baseline RUN_ID names a run of an earlier proof run: exactly one DIR/proof-*/project/.factory/runs/RUN_ID must
 # hold it, or the script refuses before it makes anything.
 # --continue RUN_ID continues a run that stopped or paused, in the proof folder under DIR that holds it (the setup
-# flags are refused: the run keeps its config). It checks the credentials and runs `ygg doctor`, then `ygg approve
-# RUN_ID GATE --project P [--note TEXT]`, `ygg reject RUN_ID GATE --reason TEXT --project P` or `ygg resume RUN_ID
+# flags are refused: the run keeps its config). It checks the credentials and runs `ygg doctor`, then `ygg run approve
+# RUN_ID GATE --project P [--note TEXT]`, `ygg run reject RUN_ID GATE --reason TEXT --project P` or `ygg run resume RUN_ID
 # --project P` as step 7 runs `ygg run` (the same timeout, the credentials in that subshell only, the filter, the
 # output added to run.txt; --decisions FILE gives the gate's decisions as a file, in place of --note or --reason: the
 # script refuses the pair, and a file that is missing, and passes the file as an absolute path, made from the caller's
 # folder; a rejection may take a file and no reason; a rejection advances the run at once, so it starts sessions as an
 # approval does; --retry TASK [--reason TEXT] takes up again a task the run gave up, in place of a resume: it runs
-# `ygg retry RUN_ID TASK [--reason TEXT] --project P`, for a run that ended with exit code 5 too; TASK is the id on a
-# `blocked:` line of `ygg status`; the reason is one line for the task's implementer and reviewers, and without it
-# `ygg retry` gets none, which it allows; a blank reason is refused), then
-# steps 8 and 9, with the baseline the proof run recorded unless --baseline names another. The raw `ygg approve`,
-# `ygg reject` and `ygg resume` commands are printed too, as a fallback: they run without the wall clock, the filter
+# `ygg run retry RUN_ID TASK [--reason TEXT] --project P`, for a run that ended with exit code 5 too; TASK is the id on a
+# `blocked:` line of `ygg view status`; the reason is one line for the task's implementer and reviewers, and without it
+# `ygg run retry` gets none, which it allows; a blank reason is refused), then
+# steps 8 and 9, with the baseline the proof run recorded unless --baseline names another. The raw `ygg run approve`,
+# `ygg run reject` and `ygg run resume` commands are printed too, as a fallback: they run without the wall clock, the filter
 # or the report.
 # The stale-binary guard: the ygg on PATH, or YGG_CMD when it is one executable file (a second ygg built beside the
 # one on PATH: `ygg-build.sh --out FILE --beside-path`), must have build facts (BINARY.build.txt, written by
@@ -198,7 +198,7 @@ if [ -n "$cont" ]; then
   if [ -n "$gate_in" ] && ! [[ $gate_in =~ $run_id_re ]]; then fail "--approve '$gate_in' is not a gate name"; fi
   if [ -n "$reject_in" ] && ! [[ $reject_in =~ $run_id_re ]]; then fail "--reject '$reject_in' is not a gate name"; fi
   # A task id is the plan's slug, then -T and three digits; ygg says whether the run has it and gave it up.
-  if [ "$retry_set" -eq 1 ] && ! [[ $retry_in =~ $run_id_re ]]; then fail "--retry '$retry_in' is not a task id (an id on a blocked: line of ygg status, such as gallery-T003)"; fi
+  if [ "$retry_set" -eq 1 ] && ! [[ $retry_in =~ $run_id_re ]]; then fail "--retry '$retry_in' is not a task id (an id on a blocked: line of ygg view status, such as gallery-T003)"; fi
   if [ "$note_set" -eq 1 ] && [ -z "$gate_in" ]; then fail "--note goes with --approve"; fi
   if [ "$reason_set" -eq 1 ] && [ -z "$reject_in" ] && [ "$retry_set" -eq 0 ]; then fail "--reason goes with --reject or --retry"; fi
   if [ -n "$reject_in" ] && [ "$reason_set" -eq 0 ] && [ "$decisions_set" -eq 0 ]; then fail "--reject needs --reason TEXT or --decisions FILE: the reason goes to the agents"; fi
@@ -474,22 +474,22 @@ cont_what="" # for --continue: what the continuation does
 if [ -z "$cont" ]; then
   run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode")
 elif [ -n "$gate_in" ]; then
-  run_argv=("${ygg_arr[@]}" approve "$cont" "$gate_in" --project "$project")
+  run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" --project "$project")
   [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")
   [ "$decisions_set" -eq 0 ] || run_argv+=(--decisions "$decisions")
   cont_what="approve $gate_in"
 elif [ -n "$reject_in" ]; then
-  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
-  else run_argv=("${ygg_arr[@]}" reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
+  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
+  else run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
   cont_what="reject $reject_in"
 elif [ "$retry_set" -eq 1 ]; then
-  # In place of a resume: ygg retry marks the task, and the tasks blocked only because of it, and goes on with the run.
-  run_argv=("${ygg_arr[@]}" retry "$cont" "$retry_in")
+  # In place of a resume: ygg run retry marks the task, and the tasks blocked only because of it, and goes on with the run.
+  run_argv=("${ygg_arr[@]}" run retry "$cont" "$retry_in")
   cont_what="retry $retry_in"
   if [ "$reason_set" -eq 1 ]; then run_argv+=(--reason "$reason"); else cont_what+=", with no reason for its implementer"; fi
   run_argv+=(--project "$project")
 else
-  run_argv=("${ygg_arr[@]}" resume "$cont" --project "$project")
+  run_argv=("${ygg_arr[@]}" run resume "$cont" --project "$project")
   cont_what="resume"
 fi
 build_argv=("${ygg_arr[@]}" sandbox build --all --config "$work/factory.yaml")
@@ -625,7 +625,7 @@ rc="$(cat "$work/run.rc" 2>/dev/null || echo 2)"
 echo "proof-run: the run ended with exit code $rc (0 done, 1 a node failed, 2 refused, 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall clock, 129, 130 or 143 ended by HUP, INT or TERM, 137 killed after the grace period, 141 SIGPIPE)"
 
 # 8. The evidence. The graph ends with a grade node and then a retro node, and the factory.yaml has a grader section,
-# so the run grades itself and its retro follows: this script never runs `ygg grade`. The run's id is the one continued, or the newest folder in the project's runs. None
+# so the run grades itself and its retro follows: this script never runs `ygg run grade`. The run's id is the one continued, or the newest folder in the project's runs. None
 # of these needs a credential; the filter removes the exact values anyway, from anything a tool prints.
 if [ -n "$cont" ]; then id="$cont"
 else id="$(find "$project/.factory/runs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -n 1 || true)"; fi
@@ -648,19 +648,19 @@ evidence_part() {
     0 | 3 | 4 | 5) ;;
     *) step "ygg doctor (an abnormal end: it finds and stops what the run left)" "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml" ;;
   esac
-  step "ygg metrics" "${ygg_arr[@]}" metrics "$id" --project "$project"
+  step "ygg view metrics" "${ygg_arr[@]}" view metrics "$id" --project "$project"
   if [ -n "$baseline" ] && [ "$baseline" = "$id" ]; then
-    printf '## ygg metrics --compare\n(not run: the baseline is this run)\n\n'
+    printf '## ygg view metrics --compare\n(not run: the baseline is this run)\n\n'
   elif [ -n "$baseline" ]; then
     # ygg compares two runs of one project, and each proof run has its own: both run folders are linked into one.
     (umask 077 && mkdir -p "$work/compare/.factory/runs")
     ln -sfn "$base_dir" "$work/compare/.factory/runs/$baseline"
     ln -sfn "$project/.factory/runs/$id" "$work/compare/.factory/runs/$id"
-    step "ygg metrics --compare $baseline $id" "${ygg_arr[@]}" metrics --compare "$baseline" "$id" --project "$work/compare"
+    step "ygg view metrics --compare $baseline $id" "${ygg_arr[@]}" view metrics --compare "$baseline" "$id" --project "$work/compare"
   fi
-  step "ygg report" "${ygg_arr[@]}" report "$id" --project "$project"
-  # The record is for a run that is done; it is written again, with the judgement, by `ygg score`.
-  case "$rc" in 0 | 5) step "ygg record" "${ygg_arr[@]}" record "$id" --project "$project" ;; esac
+  step "ygg run report" "${ygg_arr[@]}" run report "$id" --project "$project"
+  # The record is for a run that is done; it is written again, with the judgement, by `ygg run score`.
+  case "$rc" in 0 | 5) step "ygg run record" "${ygg_arr[@]}" run record "$id" --project "$project" ;; esac
   if [ -f "$project/.factory/runs/$id/ledger.jsonl" ]; then
     step "cost" "$HERE/ygg-cost.sh" "$project/.factory/runs/$id/ledger.jsonl" "$work/factory.yaml"
     step "evidence" env YGG_CMD="$ygg" "$HERE/ygg-evidence.sh" --output "$out" "$project" "$id"
@@ -702,8 +702,8 @@ PY
 )"
     [[ $gate =~ ^[A-Za-z0-9._-]+$ ]] || gate="<gate>"
     echo "$by_hand"
-    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" approve "$id" "$gate" --project "$project")"
-    echo "  $(qt "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" reject "$id" "$gate") --reason \"...\" $(q --project "$project")"
+    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run approve "$id" "$gate" --project "$project")"
+    echo "  $(qt "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run reject "$id" "$gate") --reason \"...\" $(q --project "$project")"
     echo "proof-run: the run stopped at $gate; read its gates folder. If ygg offered a rejection above, reject it with a reason, or --decisions FILE in its place:"
     echo "  $(qt "${self[@]}" --reject "$gate") --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
     echo "proof-run: or approve it (add --note TEXT or --decisions FILE if you like; some stops take no rejection or no approval):"
@@ -711,12 +711,12 @@ PY
     ;;
   4)
     echo "$by_hand"
-    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" resume "$id" --project "$project")"
+    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run resume "$id" --project "$project")"
     echo "proof-run: the run paused (the provider's quota); once it is back, continue it:"
     echo "  $(q "${self[@]}" --resume --folder "$dir_abs" --env "$envfile")"
     ;;
   5)
-    echo "proof-run: the run gave tasks up; ygg names them above, and \`ygg status\` on its blocked: lines. To take one up again, with the tasks blocked only because of it (TASK is its id; the reason is one line for its implementer and reviewers, and may be left out):"
+    echo "proof-run: the run gave tasks up; ygg names them above, and \`ygg view status\` on its blocked: lines. To take one up again, with the tasks blocked only because of it (TASK is its id; the reason is one line for its implementer and reviewers, and may be left out):"
     echo "  $(qt "${self[@]}" --retry) TASK --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
     ;;
 esac

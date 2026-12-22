@@ -1,4 +1,4 @@
-"""Draw the prototype pages of a `ygg review --export` file and print what the rules of ygg-ui-measure.js find.
+"""Draw the prototype pages of a `ygg run review --export` file and print what the rules of ygg-ui-measure.js find.
 
 Run by ygg-ui-measure.sh, which says how to call it and what it needs. The arguments are read and the export is
 opened before the browser is asked for, so a wrong argument is said first (exit 2), then a missing browser (exit 3).
@@ -174,7 +174,7 @@ def main():
     pages = export.pages
     if not pages:
         stop(2, "%s holds no prototype page (an iframe titled \"Prototype of ...\" with its page in srcdoc): "
-                "give the file that `ygg review --export` wrote" % args.export)
+                "give the file that `ygg run review --export` wrote" % args.export)
     if os.environ.get("YGG_UI_MEASURE_MISSING"):
         stop(3, "cannot measure: " + os.environ["YGG_UI_MEASURE_MISSING"])
     try:

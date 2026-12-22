@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# The starter smoke (change product-starter-files, SF-T09): `ygg starter` renders a product's root files from the
+# The starter smoke (change product-starter-files, SF-T09): `ygg project init` renders a product's root files from the
 # realms, and the product starts from them with `make up`, on Docker and on Podman (OU-WI-02, OU-WI-08).
 #   ygg-smoke-starter.sh [--engine docker|podman|both] [--build] [--folder DIR] [--yggdrasil DIR] [--any-ygg]
 # It makes a new umbrella of a made-up Example Studio in the client gallery's shape (testdata/starter/umbrella.yaml):
 # a Go API leaf repos/api from helheim-go's templates/api, and a web leaf repos/web from midgard-react's templates/web
 # that consumes it, on the runtime realm niflheim-local, each pinned at the version of its pack.yaml. The umbrella and
 # each leaf are git repos with a commit. Then it prints PASS or FAIL for:
-#   starter          `ygg starter` exits 0 and writes the root files (compose.yaml, Makefile, .env.example,
+#   starter          `ygg project init` exits 0 and writes the root files (compose.yaml, Makefile, .env.example,
 #                    .gitignore, .devcontainer/devcontainer.json);
-#   idempotent       a second `ygg starter` says `nothing to write`;
+#   idempotent       a second `ygg project init` says `nothing to write`;
 #   env-ignored      git ignores .env in the umbrella, and not .env.example (OU-WI-08);
 # and for each engine of --engine (default both), as `PASS  <engine> <check>: ...`:
 #   compose-config   after `make .env`, `<engine> compose config` reads compose.yaml;
@@ -102,7 +102,7 @@ bad=0
 verdict() { # verdict RC LINE: PASS when RC is 0
   if [ "$1" -eq 0 ]; then echo "PASS  $2"; else echo "FAIL  $2"; bad=1; fi
 }
-starter() { eval "$ygg starter --config '$work/factory.yaml' '$U'"; }
+starter() { eval "$ygg project init --config '$work/factory.yaml' '$U'"; }
 
 out="$(starter 2>&1)"
 rc=$?
@@ -110,16 +110,16 @@ printf '%s\n' "$out" | sed 's/^/  | /'
 missing=""
 for f in compose.yaml Makefile .env.example .gitignore .devcontainer/devcontainer.json; do [ -f "$U/$f" ] || missing="$missing $f"; done
 [ -z "$missing" ] || [ "$rc" -ne 0 ] || rc=1
-verdict "$rc" "starter: ygg starter exited $rc${missing:+ and did not write$missing}"
+verdict "$rc" "starter: ygg project init exited $rc${missing:+ and did not write$missing}"
 if [ "$rc" -ne 0 ]; then
   echo
-  echo "smoke-starter: no engine was tried, since ygg starter failed"
+  echo "smoke-starter: no engine was tried, since ygg project init failed"
   exit 1
 fi
 out="$(starter 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -qx 'nothing to write' || rc=1
-verdict "$rc" "idempotent: a second ygg starter says nothing to write ($(printf '%s\n' "$out" | grep -vcE '^(kept .*|nothing to write)$') lines of another kind)"
+verdict "$rc" "idempotent: a second ygg project init says nothing to write ($(printf '%s\n' "$out" | grep -vcE '^(kept .*|nothing to write)$') lines of another kind)"
 ignored() { g "$U" check-ignore -q .env && ! g "$U" check-ignore -q .env.example; }
 ignored
 verdict $? "env-ignored: git ignores .env in the umbrella, and not .env.example"

@@ -2,7 +2,7 @@
 # Collect the evidence of one ygg run into one report you can paste, with secrets removed.
 #   ygg-evidence.sh [--config FILE] [--output FILE] [--ygg COMMAND] [--clip] PROJECT [RUN_ID]
 # PROJECT is the project folder. RUN_ID defaults to the newest run in PROJECT/.factory/runs.
-# A thin wrapper of `ygg run report RUN --redact [--config FILE]` (B-522): the report holds ygg status, ygg doctor (with
+# A thin wrapper of `ygg run report RUN --redact [--config FILE]` (B-522): the report holds ygg view status, ygg doctor (with
 # --config) and the ledger lines that matter (node results, loop attempts, findings, retries, pauses, failures,
 # sandboxes, realms and leaves, published documents, tasks); this script adds, with --output, the end of a captured run output.
 # A failed session shows up as a retry, run_paused, node_failed or run_failed line: paste those lines when a failure is not the agent's, so gleipnir/failure/failure.go can learn its words.
