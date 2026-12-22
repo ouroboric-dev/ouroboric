@@ -59,7 +59,7 @@ scripts that became commands. The pattern is proven: the script is a prototype, 
 | `ygg-engine.sh env\|run` | inside `ygg run`, `ygg models`, `ygg sandbox` | A run must never depend on the shell's `CONTAINER_HOST`, registry helper or `PATH`. Odin sets that environment itself, so no wrapper is needed. The word `run` of the script wraps arbitrary commands (`podman run`); that stays a script until `ygg doctor --gpu` and `ygg models` no longer need it. |
 | `ygg-gpu.sh` | `ygg doctor --gpu` (the check) and `ygg models setup` (the repair) | The GPU exists in this factory for the model server only: the sandboxes of agent runs use none. So the section reads the toolkit, the CDI spec and its `hostPath` entries and runs the CUDA image, and the repair, one `sudo nvidia-ctk cdi generate`, is a step of `ygg models setup`, which is safe to run again. No `ygg gpu` command and no `--fix`. |
 | `ygg-models.sh` | `ygg models setup\|start\|stop\|status\|load\|template\|clean` | The script is the orchestration around the `ygg models` commands that exist. Folding it in removes the second place where the model list is read. The largest port (684 lines). |
-| `ygg-clean.sh` | `ygg runs rm` and `ygg doctor` | It loops `ygg doctor` over many projects. `ygg runs rm` already cleans by workspace. Check what is left, then retire the script. |
+| `ygg-clean.sh` | `ygg run clean` and `ygg run rm` | It loops `ygg doctor` over many projects to remove the leftovers of ended runs. `ygg run clean` (new) does that for one project or, with `--workspace`, for many; `ygg run rm` already removes runs by workspace. Check what is left, then retire the script. |
 | `ygg-cost.sh` | `ygg metrics` | `ygg metrics` already sums sessions and splits billed from estimated cost. Retire the script. |
 | `ygg-repair-path.sh` | `ygg metrics` (a KPI of the harness section) | It answers one question from the ledger: was a finding raised, fixed and closed? The harness section of `ygg metrics` already counts repairs. |
 | `ygg-evidence.sh` | `ygg report --redact`, or `ygg evidence` | A report that is safe to paste: status, doctor, the ledger lines that matter, secrets removed. The redaction list is the part to port with care and tests. |
@@ -72,10 +72,11 @@ config checks. With no flag it runs the sections that fit where it is run: the p
 host sections outside one. A person learns one command, and `ygg doctor` is the first thing to run when something is
 wrong. Two rules keep it safe:
 
-- **Read-only by default.** Today `ygg doctor --project` also removes empty pods and leftover containers of ended
-  runs. That surprises someone who runs a check. The cleaning moves behind `--clean` (it is `ygg runs rm`'s job
-  anyway), with a release in which the old behaviour prints a notice. This is a behaviour change: decide it in the
-  pull request that adds `--host`.
+- **Read-only, always.** Today `ygg doctor --project` also removes empty pods and leftover containers of ended
+  runs. That surprises someone who runs a check, and a flag that cleans would not fix it: a check has no flags that
+  change things. The cleaning becomes `ygg run clean`, and `doctor` only reports "3 leftover containers; run
+  `ygg run clean`". For one release the old behaviour stays and prints a notice. This is a behaviour change: decide
+  it in the pull request that adds `--host`.
 - **`doctor` never repairs.** It prints the command that does: for the GPU, `ygg models setup`; for a missing devcontainer CLI, `ygg init`.
 
 Lifecycle actions are not checks and stay out of `doctor`: `ygg models start|stop|load` and `ygg models setup`.
@@ -87,10 +88,10 @@ An operator remembers one rule per group. About 25 top-level commands become 10:
 | Group | Intention | Subcommands (old name) |
 | --- | --- | --- |
 | `ygg init` | set up this machine, once | none |
-| `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project`, `--clean` |
+| `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project` |
 | `ygg project` | work on your project's tree, and nothing outside it | `init` (`starter`), `sync` (new), `deps bump` (`deps bump`) |
 | `ygg library` | which version of the factory's libraries this project follows | `pin` (`pin`) |
-| `ygg run` | start a run, or act on one; anything that writes a file or changes state | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record` (writes `record.json`), `report` (writes `report.md`), `rm` (`runs rm`) |
+| `ygg run` | start a run, or act on one; anything that writes a file or changes state | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record` (writes `record.json`), `report` (writes `report.md`), `rm` (`runs rm`), `clean` (new) |
 | `ygg view` | look; never changes anything | `status`, `metrics`, `board` |
 | `ygg graph` | the graph editor's page; it edits graphs, so it is not a view | `graph` |
 | `ygg dashboard` | the page of every workspace | `serve`, `url`, `rotate-key`, `workspace add\|list\|remove\|reindex` (`workspace`) |
@@ -134,9 +135,14 @@ An operator remembers one rule per group. About 25 top-level commands become 10:
 
 The same question, "is this right for an operator's project, or only for the company's tree?", asked of every row:
 
-- **`ygg-clean.sh`:** it scans every folder under the work folder that holds runs, and keeps named ones. A command
-  cleans one project, so `ygg doctor --clean` takes `--project`; the loop over the work folder is `ygg runs rm`'s
-  index, which already spans projects. Check this before retiring the script.
+- **`ygg-clean.sh`:** it scans every folder under the work folder that holds runs, and keeps named ones. `ygg run
+  clean` takes `--project`, and `--workspace` for many, as `ygg run rm` does through the run index. The two differ
+  in what they remove: `rm` removes runs (their folders and their containers); `clean` removes the engine's
+  leftovers of runs that ended and keeps the runs. Like `rm`, `clean` prints its plan and changes nothing without
+  `--yes`. Check the script's `--keep` and its live-run test are covered before retiring it.
+- **`ygg dashboard workspace`:** a workspace is the operator's own slice of projects (one per project, per
+  repository, or one for everything), so it is not tied one to one to a project. The help says so, and that a
+  workspace is not the work folder.
 - **`ygg-engine.sh check`:** it needs the work folder (the devcontainer CLI lives in `<work folder>/dc`) and no
   project, so `ygg doctor --host` must run outside any project. Already stated; it also keeps `--host` apart from
   `--project`.
