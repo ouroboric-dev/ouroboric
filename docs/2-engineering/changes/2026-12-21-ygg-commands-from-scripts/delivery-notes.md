@@ -70,3 +70,5 @@ factory, with what would have been needed to do it inside.
 - 05:00 T016 gave up (3 attempts): a test in `internal/cli` broke the testguard rule on `t.Parallel()`, and a reviewer found a vacuous test. Rejected with a reason for 3 more attempts. Friction F21: the implementer cannot see the testguard rule before the unit check; the task brief should name it.
 
 - 05:30 B-520 done (18 tasks, about $21.7, no guardrail-change stop). Leaf PR: odin #257, body extended. Friction F22: both runs carry the same lint fixes, so two PRs overlap.
+
+- 06:xx #257 failed `lint` (markdownlint MD033 on `<placeholder>` words in the README) and conflicted with #256 (same lint fixes). Fixed outside the factory by merging main into the run's branch (three conflicts taken from main), putting the command forms in code spans and updating the docs test. Friction F23: the task's checks do not run the repo's markdownlint, and a second run's branch is not rebased when an earlier PR merges. To avoid it: run `pre-commit` as a task check, and let `ygg-run-prs.sh` rebase or merge main before it pushes.
