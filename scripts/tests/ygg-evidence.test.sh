@@ -30,6 +30,14 @@ case "$1" in
   doctor) echo "OK    config: fake" ;;
   sandbox) echo "built" ;;
   run)
+    if [ "$2" = report ]; then # `ygg run report RUN --redact [--config FILE] --project DIR`: what odin prints (B-522)
+      echo "$*" >"$FAKE_REPORT_ARGS"; run_id="$3"
+      echo "# ygg evidence: run $3"; echo; echo "status:   done"
+      echo "leaked: $SOME_API_KEY"
+      while [ $# -gt 0 ]; do [ "$1" = --project ] && proj="$2"; shift; done
+      grep '"event":"retry"' "$proj/.factory/runs/$run_id/ledger.jsonl" 2>/dev/null || true
+      exit 0
+    fi
     echo "$*" >> "${FAKE_ARGS_LOG:-/dev/null}"
     while [ $# -gt 0 ]; do [ "$1" = --project ] && proj="$2"; shift; done
     id=20261017-000000-000001
@@ -62,7 +70,7 @@ cat > "$P/.factory/runs/r2/ledger.jsonl" <<EOF
 EOF
 echo '{"seq":1,"event":"node_finished"}' > "$P/.factory/runs/r1/ledger.jsonl"
 : > "$T/cfg.yaml"
-export SOME_API_KEY="$SECRET"
+export SOME_API_KEY="$SECRET" FAKE_REPORT_ARGS="$T/report-args"
 run "$S/ygg-evidence.sh" --config "$T/cfg.yaml" "$P"
 check "the newest run is the default" has "# ygg evidence: run r2"
 mkdir -p "$T/clip"; printf '#!/bin/sh\ncat >"%s"\n' "$T/clipped" >"$T/clip/wl-copy"; chmod +x "$T/clip/wl-copy"
@@ -70,13 +78,9 @@ WAYLAND_DISPLAY=wayland-0 PATH="$T/clip:$PATH" run "$S/ygg-evidence.sh" --config
 check "--clip copies the report with wl-copy" bash -c "grep -q -F '# ygg evidence: run r2' '$T/clipped' && grep -q 'copied to the clipboard' '$T/out'"
 run env -u WAYLAND_DISPLAY -u DISPLAY "$S/ygg-evidence.sh" --config "$T/cfg.yaml" "$P" --clip
 check "--clip with no desktop session says what it needs, and the report is still printed" bash -c "grep -q 'needs wl-copy or xclip' '$T/out' && grep -q '# ygg evidence: run r2' '$T/out'"
-check "status is in the report" has "status:   done"
-check "doctor is in the report" has "OK    config: fake"
-check "node results and pauses are in the ledger part" has '"event":"run_paused"'
-check "retries are in the ledger part" has '"event":"retry"'
-check "blocked tasks are in the ledger part" has '"event":"task_blocked"'
-check "realms, published documents and returned refusals are in the ledger part" has '"event":"node_returned"'
-check "lines of other events are left out" hasnt '"event":"node_started"'
+check "the report is ygg's: ygg run report --redact, with the run, the config and the project" test "$(cat "$FAKE_REPORT_ARGS")" = "run report r2 --redact --project $P --config $T/cfg.yaml"
+check "what ygg prints is in the report" has "status:   done"
+# What the report holds (status, doctor, the ledger lines that matter) is tested in odin (`ygg run report --redact`).
 check "an environment secret is removed" hasnt "$SECRET"
 check "a bearer token is removed" hasnt "abcdefghijklmnopqrstuvwxyz0123"
 check "a marker shows what was removed" has "[REDACTED]"
