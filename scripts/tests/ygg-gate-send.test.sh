@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tests for ygg-gate-send.sh: an answer to a gate is checked, logged and sent detached, in the engine's environment.
+#   scripts/tests/ygg-gate-send.test.sh
+# A fake ygg-engine.sh (YGG_ENGINE_SH) logs its arguments and runs the command it is given; a fake ygg (YGG_CMD) logs
+# its own, says whether the credential variable is set and what the decisions file holds, and sleeps a second.
+# shellcheck disable=SC2016,SC2329 # backticks in the text are literal; check calls has and hasnt by name
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+S="$HERE/../ygg-gate-send.sh"
+T="$(mktemp -d)"
+trap 'rm -rf -- "$T"' EXIT
+fail=0
+check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out" "$T/err"; fi; }
+run() { "$S" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+has() { grep -q -F -- "$1" "$T/out"; }
+hasnt() { ! grep -q -F -- "$1" "$T/out" "$T/err"; }
+
+export HOME="$T/home" YGG_HOME="$T/yhome"; mkdir -p "$YGG_HOME" "$T/bin" "$T/work/backlog-B-9-abc/project/.factory/runs/run-1" "$T/root/docs"
+SECRET='tok-0123456789-not-real'
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
+printf '# Proposal\nNo `ygg gpu` command and no `--fix`. Said once.\n' >"$T/root/docs/p.md"
+P="$T/work/backlog-B-9-abc/project"
+CALLS="$T/calls"; : >"$CALLS"
+cat >"$T/engine.sh" <<'E2'
+#!/bin/bash
+echo "engine $*" >>"$FAKE_CALLS"
+[ "$1" = run ] || exit 64
+shift; [ "$1" = --folder ] && shift 2; [ "$1" = -- ] && shift
+exec "$@"
+E2
+cat >"$T/bin/ygg" <<'E2'
+#!/bin/sh
+case "$1 $2" in
+  "view status") echo "status:   stopped"; echo "waiting:  next-gate (spec)"; exit 0 ;;
+esac
+echo "ygg $*" >>"$FAKE_CALLS"
+for a in "$@"; do case "$prev" in --decisions) cp "$a" "$FAKE_DEC" ;; esac; prev="$a"; done
+[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && echo "no credential" >>"$FAKE_CALLS" || echo "credential set" >>"$FAKE_CALLS"
+sleep 1; echo done >"$FAKE_DONE"
+E2
+chmod +x "$T/engine.sh" "$T/bin/ygg"
+export YGG_ENGINE_SH="$T/engine.sh" YGG_CMD="$T/bin/ygg" FAKE_CALLS="$CALLS" FAKE_DEC="$T/sent.json" FAKE_DONE="$T/done"
+LOG="$T/work/gate-decisions.jsonl"
+printf '%s' '{"decisions":[{"id":"q1","text":"No ygg gpu.","source":{"file":"docs/p.md","quote":"No `ygg gpu` command and no `--fix`"}}]}' >"$T/ok.json"
+a=(--project "$P" --root "$T/root")
+
+run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
+check "an approval with a grounded answer is sent, exit 0" test "$rc" -eq 0
+check "it returns before ygg ends (detached)" test ! -e "$T/done"
+sleep 2
+check "ygg ran in the engine's environment, as ygg run approve with the run and the gate" grep -q -F "ygg run approve --project $P run-1 proposal-gate --decisions" "$CALLS"
+check "ygg got the stripped file: only id and text" bash -c 'python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d == {\"decisions\": [{\"id\": \"q1\", \"text\": \"No ygg gpu.\"}]} else 1)" "$1"' _ "$T/sent.json"
+check "the credential was in ygg's environment" grep -q "credential set" "$CALLS"
+check "and is printed nowhere" hasnt "$SECRET"
+check "the log has a line with the run, the gate, the answers and their sources" bash -c 'grep -q "\"run\": \"run-1\"" "$1" && grep -q "proposal-gate" "$1" && grep -q "docs/p.md" "$1" && grep -q "approve" "$1"' _ "$LOG"
+check "the log says an agent answered" grep -q '"answered_by": "agent"' "$LOG"
+
+: >"$CALLS"; rm -f "$T/done"
+printf '%s' '{"decisions":[{"id":"q1","text":"x","source":{"file":"docs/p.md","quote":"A line that is not there at all"}}]}' >"$T/bad.json"
+run "${a[@]}" approve run-1 proposal-gate "$T/bad.json"
+check "an answer whose quote is not in the file is refused, exit 1" test "$rc" -eq 1
+check "and nothing is sent" test ! -s "$CALLS"
+printf '%s' '{"decisions":[{"id":"q1","text":"x","needs-human":true}]}' >"$T/nh.json"
+run "${a[@]}" approve run-1 proposal-gate "$T/nh.json"
+check "a needs-human answer is refused, exit 1, and nothing is sent" bash -c '[ "$1" -eq 1 ] && [ ! -s "$2" ]' _ "$rc" "$CALLS"
+run "${a[@]}" --ids q1,q2 approve run-1 proposal-gate "$T/ok.json"
+check "--ids: a question with no answer is refused and nothing is sent" bash -c '[ "$1" -eq 1 ] && [ ! -s "$2" ]' _ "$rc" "$CALLS"
+
+run "${a[@]}" --overrule f1,f2 --cite docs/p.md --quote 'No `ygg gpu` command and no `--fix`' reject run-1 loop-gate --reason "Keep it out."
+sleep 2
+check "a reject with a reason, a citation and --overrule is sent" grep -q -F -e "ygg run reject --project $P run-1 loop-gate --reason Keep it out. --overrule f1,f2" "$CALLS"
+run "${a[@]}" reject run-1 loop-gate --reason "Keep it out."
+check "a reason with no citation is refused, exit 1" test "$rc" -eq 1
+run "${a[@]}" --cite docs/p.md --quote 'Said once, but not here' reject run-1 loop-gate --reason "x"
+check "a reason whose quote is not in the file is refused, exit 1" test "$rc" -eq 1
+run "${a[@]}" --cite docs/p.md --quote 'No `ygg gpu` command and no `--fix`' approve run-1 loop-gate --note "Go on as it is."
+sleep 2
+check "an approval with a note and a citation is sent" grep -q -F -e "ygg run approve --project $P run-1 loop-gate --note Go on as it is." "$CALLS"
+
+rm -f "$T/done"; : >"$CALLS"
+run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
+check "--wait returns when ygg ends (the run stopped again), and prints where it stopped" bash -c '[ "$1" -eq 0 ] && [ -e "$3" ] && grep -q "waiting:  next-gate" "$2"' _ "$rc" "$T/out" "$T/done"
+run "${a[@]}" nonsense run-1 proposal-gate "$T/ok.json"
+check "an unknown action is a usage error, exit 2" test "$rc" -eq 2
+run "${a[@]}" approve run-1
+check "a missing gate is a usage error, exit 2" test "$rc" -eq 2
+run --project "$T/nowhere" --root "$T/root" approve run-1 proposal-gate "$T/ok.json"
+check "a project that does not exist is refused, exit 2" test "$rc" -eq 2
+rm -f "$YGG_HOME/factory.env"
+run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
+check "with no credentials file it still sends (a run that needs none), and says so" bash -c '[ "$1" -eq 0 ] && grep -q -i "no credentials file" "$2"' _ "$rc" "$T/err"
+
+exit "$fail"
