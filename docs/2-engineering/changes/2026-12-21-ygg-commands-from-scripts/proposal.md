@@ -68,9 +68,11 @@ scripts that became commands. The pattern is proven: the script is a prototype, 
 
 Every readiness check is a section of `ygg doctor`, and a flag picks the sections: `--host` (engine, devcontainer CLI,
 `subuid`, cgroups), `--gpu`, `--models` (the model server answers and has a model loaded), and today's project and
-config checks. With no flag it runs the sections that fit where it is run: the project sections inside a project, the
-host sections outside one. A person learns one command, and `ygg doctor` is the first thing to run when something is
-wrong. Two rules keep it safe:
+config checks. **With no flag it runs every check.** A flag names the checks to run, and flags combine:
+`ygg doctor --host --models` runs those two. A check that cannot run where you are (the project checks outside a
+project, the GPU and model checks when no models are configured) shows as `skipped: <why>` when you ran them all,
+and is an error (exit 2) when you named it. A person learns one command, and `ygg doctor` is the first thing to
+run when something is wrong. Two rules keep it safe:
 
 - **Read-only, always.** Today `ygg doctor --project` also removes empty pods and leftover containers of ended
   runs. That surprises someone who runs a check, and a flag that cleans would not fix it: a check has no flags that
@@ -100,15 +102,18 @@ An operator remembers one rule per group. About 25 top-level commands become 10:
 
 - `ygg init` is the machine; `ygg project init` is one product's root files (`compose.yaml`, `Makefile`, `.env`
   template). Both help texts say which, and `ygg init` no longer calls its `factory.yaml` a starter.
-- `ygg project sync` brings the project's own leaves, depth first, to the latest `main` of their origins, with the
+- `ygg project sync` brings the project's own leaves, depth first and all the way down, to the latest `main` of their origins (`--depth N`
+  stops at N levels; 1 is the project's direct leaves), with the
   rules of `make sync` (fast-forward only; a leaf with changes, another branch or unmerged commits is skipped with
   its reason). In an operator's project that is the operator's leaves. It never reaches the realms and libraries the
   project uses: they are not in its tree, and `ygg library pin` is how a library moves. Run in Yggdrasil as a project, it syncs the
-  factory's leaves, because there they are the project's leaves. `make sync` stays for the company umbrella as a
+  factory's leaves, because there they are the project's leaves. Run at the top of the company umbrella it goes down
+  through Yggdrasil to its leaves: the tree you name, to the bottom. `make sync` stays for the company umbrella as a
   thin wrapper (OU-WI-11).
 - `ygg library pin <library> [<commit>]` moves this project's pin of a factory library (a Voluspa graph library, say)
   in `umbrella.yaml`. It is a group of its own because it is about the factory's content, not the project's tree;
-  `ygg library` has room for `list`, to show each pin beside its folder's commit, when someone needs it.
+  `ygg library` is meant to grow with the operator's own libraries and extensions (`list`, to show each pin beside its
+  folder's commit; a way to add a library of their own), so one command today is not a reason to fold it.
   `ygg project deps bump` moves one package of the project's own leaves (the help says "your project's packages") to
   one version, with a canary leaf first. Three different things move: `sync` a leaf's checkout, `library pin` a
   library's commit, `deps bump` a package.
@@ -138,16 +143,18 @@ The same question, "is this right for an operator's project, or only for the com
 - **`ygg-clean.sh`:** it scans every folder under the work folder that holds runs, and keeps named ones. `ygg run
   clean` takes `--project`, and `--workspace` for many, as `ygg run rm` does through the run index. The two differ
   in what they remove: `rm` removes runs (their folders and their containers); `clean` removes the engine's
-  leftovers of runs that ended and keeps the runs. Like `rm`, `clean` prints its plan and changes nothing without
-  `--yes`. Check the script's `--keep` and its live-run test are covered before retiring it.
+  leftovers of runs that ended and keeps the runs. Both print their plan and change nothing without
+  `--apply` (today's `rm` asks for `--yes`; that name stays for prompts, as in `ygg init --yes`, and is an alias of
+  `--apply` for one release that prints the new name). Check the script's `--keep` and its live-run test are covered before retiring it.
 - **`ygg dashboard workspace`:** a workspace is the operator's own slice of projects (one per project, per
   repository, or one for everything), so it is not tied one to one to a project. The help says so, and that a
   workspace is not the work folder.
 - **`ygg-engine.sh check`:** it needs the work folder (the devcontainer CLI lives in `<work folder>/dc`) and no
   project, so `ygg doctor --host` must run outside any project. Already stated; it also keeps `--host` apart from
   `--project`.
-- **`ygg doctor` with no flag:** "inside a project" means a folder with an `umbrella.yaml` above it. In Yggdrasil as a
-  project that is true, so both groups of sections run.
+- **`ygg doctor` with no flag:** it runs every check, so in Yggdrasil as a project, which is a project, all of them
+  run. "In a project" means a folder with an `umbrella.yaml` above it; outside one, the project checks show as
+  skipped.
 - **`ygg run report --commit`:** it keeps a copy in the project's `docs/runs/`, the project's and not the company's.
 - **`ygg-smoke-*`:** they are Yggdrasil as a project proving itself, so they move to the yggdrasil repository, as
   listed below.
