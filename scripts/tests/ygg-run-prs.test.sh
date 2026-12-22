@@ -175,6 +175,36 @@ rm -f "$W/umbrella-pr.txt"; git -C "$PROJ" checkout -q main; git -C "$PROJ" bran
 run env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$S" --after-merge "$W"
 check "after-merge with no git identity: exit 0, the commit is by ygg" bash -c '[ "$1" -eq 0 ] && [ "$(git -C "$2" log -1 --format=%an "$3")" = ygg ]' _ "$rc" "$UREMOTE" "$UB"
 
+# --- main moved while the run ran: phase 2 applies the run's own changes, and takes nothing back
+BL=docs/2-engineering/backlog.md
+other() { rm -rf "$T/other"; git clone -q "$UREMOTE" "$T/other"; }
+line() { sed -i "s/^$2\$/$3/" "$1/$BL"; }
+# reset_run LINE TEXT: main holds a backlog; the run starts from a ref that main does not hold, then changes LINE.
+reset_run() {
+  rm -f "$W/umbrella-pr.txt"; : >"$T/calls"
+  git -C "$PROJ" checkout -q -f main; git -C "$PROJ" branch -q -D "backlog/B-001-$RID" 2>/dev/null; git -C "$UREMOTE" update-ref -d "$UB"
+  git -C "$UREMOTE" update-ref refs/heads/main "$PINC"; git -C "$PROJ" fetch -q origin main; git -C "$PROJ" reset -q --hard "$PINC"
+  mkdir -p "$PROJ/docs/2-engineering"; seq -f 'line %g' 1 9 >"$PROJ/$BL"
+  g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "the backlog"; git -C "$PROJ" push -q origin main
+  echo pilot >"$PROJ/docs/pilot.md"; g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "a commit of the ref the run started from"
+  g -C "$PROJ" commit -q --allow-empty -m "ygg-backlog-run: run this project as the root of its own tree"
+  line "$PROJ" "line $1" "$2"; g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "Publish proposal's documents (run x, node proposal-docs)"
+}
+# main_adds LINE TEXT: another pull request merges into main while the run runs.
+main_adds() { other; line "$T/other" "line $1" "$2"; g -C "$T/other" commit -q -am "merged meanwhile"; git -C "$T/other" push -q origin main; }
+
+reset_run 2 "line 2 by the run"; main_adds 8 "line 8 merged meanwhile"
+prs --after-merge "$W"
+check "main moved: exit 0" [ "$rc" -eq 0 ]
+check "main moved: what was merged meanwhile is kept, and the run's change is there" bash -c 'f="$(git -C "$1" show "$2:$3")"; grep -q "^line 2 by the run$" <<<"$f" && grep -q "^line 8 merged meanwhile$" <<<"$f"' _ "$UREMOTE" "$UB" "$BL"
+check "main moved: a document of the ref the run started from does not come along" bash -c '! git -C "$1" cat-file -e "$2:docs/pilot.md" 2>/dev/null' _ "$UREMOTE" "$UB"
+
+reset_run 5 "line 5 by the run"; main_adds 5 "line 5 merged meanwhile"
+prs --after-merge "$W"
+check "a clash with main: exit 2, it names the document" bash -c '[ "$1" -eq 2 ] && grep -q "backlog.md" "$2"' _ "$rc" "$T/err"
+check "a clash with main: nothing pushed, no pull request" bash -c '! grep -q "^pr-open" "$1" && ! git -C "$2" rev-parse -q --verify "$3" >/dev/null' _ "$T/calls" "$UREMOTE" "$UB"
+check "a clash with main: the clone is left clean, on main, without the branch" bash -c '[ "$(git -C "$1" symbolic-ref --short HEAD)" = main ] && [ -z "$(git -C "$1" status --porcelain --untracked-files=no --ignore-submodules)" ] && ! git -C "$1" rev-parse -q --verify "refs/heads/$2" >/dev/null' _ "$PROJ" "backlog/B-001-$RID"
+
 # --- --base stacks on another branch
 rm -f "$W/prs.txt" "$T/calls"; git -C "$REMOTE" update-ref -d "refs/heads/backlog/B-001-$RID"
 prs --base backlog/B-000-earlier "$W"
