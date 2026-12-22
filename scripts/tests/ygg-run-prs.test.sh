@@ -25,7 +25,7 @@ g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 W="$T/work"; PROJ="$W/project"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"; UREMOTE="$T/remote/yggdrasil.git"
 mkdir -p "$LEAF" "$T/remote"; git init -q --bare -b main "$REMOTE"; git init -q --bare -b main "$UREMOTE"
 git -C "$LEAF" init -q -b main; git -C "$LEAF" remote add origin "$REMOTE"
-echo a >"$LEAF/a.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
+echo a >"$LEAF/a.go"; printf "repos: []\n" >"$LEAF/.pre-commit-config.yaml"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
 BASE="$(git -C "$LEAF" rev-parse HEAD)"
 git -C "$PROJ" init -q -b main; git -C "$PROJ" remote add origin "$UREMOTE"
 echo u >"$PROJ/README.md"; printf '.factory/\n' >"$PROJ/.gitignore"
@@ -70,6 +70,9 @@ export PATH="$T/ghbin:$PATH"
 printf '#!/usr/bin/env bash\necho "pr-open $*" >>"%s/calls"\nwhile [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "%s/body-copy"; shift; done\necho https://github.example/ouroboric-dev/odin/pull/7\n' "$T" "$T" >"$T/pr-open"
 chmod +x "$T/as-bot" "$T/pr-open"
 export AS_BOT="$T/as-bot" PR_OPEN="$T/pr-open"
+# a fake pre-commit: logs its arguments and the folder it ran in; fails while $T/pc-fail exists
+printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" >"$T/pre-commit"
+chmod +x "$T/pre-commit"; export PRE_COMMIT="$T/pre-commit"
 prs() { run "$S" "$@"; }
 
 # --- refusals
@@ -95,6 +98,21 @@ check "dry run: exit 0" [ "$rc" -eq 0 ]
 check "dry run: it names the repo and the branch" bash -c 'grep -q "odin" "$1" && grep -q "backlog/B-001-$2" "$1"' _ "$T/out" "$RID"
 check "dry run: the body is written in the work folder" bash -c '[ -s "$1/pr-odin.md" ]' _ "$W"
 check "dry run: no call, no branch on the remote" bash -c '[ ! -e "$1" ] && ! git -C "$2" rev-parse -q --verify "refs/heads/backlog/B-001-$3" >/dev/null' _ "$T/calls" "$REMOTE" "$RID"
+
+# --- pre-commit runs on the changed files before anything is pushed
+: >"$T/pc-calls"; : >"$T/pc-fail"
+prs "$W"
+check "lint failing: exit 2, it names pre-commit and says nothing was pushed" bash -c '[ "$1" -eq 2 ] && grep -q "pre-commit" "$2" && grep -q "nothing was pushed" "$2"' _ "$rc" "$T/err"
+check "lint failing: no push, no pull request" bash -c '[ ! -e "$1" ] && ! git -C "$2" rev-parse -q --verify "refs/heads/backlog/B-001-$3" >/dev/null' _ "$T/calls" "$REMOTE" "$RID"
+check "lint: it ran on the files the change touched" bash -c 'grep -q "b_test.go" "$1" && grep -q "b.go" "$1"' _ "$T/pc-calls"
+rm -f "$T/pc-fail"; : >"$T/pc-calls"
+prs --no-lint --dry-run "$W"
+check "--no-lint: pre-commit does not run" bash -c '[ "$1" -eq 0 ] && [ ! -s "$2" ]' _ "$rc" "$T/pc-calls"
+prs --dry-run "$W"
+check "lint passing: a dry run exits 0" [ "$rc" -eq 0 ]
+PRE_COMMIT=/nonexistent/pre-commit prs "$W"
+check "no pre-commit installed: exit 2, it says how to go on" bash -c '[ "$1" -eq 2 ] && grep -q "pre-commit is not installed" "$2" && grep -q -- "--no-lint" "$2"' _ "$rc" "$T/err"
+: >"$T/pc-calls"
 
 # --- the real thing
 prs "$W"
