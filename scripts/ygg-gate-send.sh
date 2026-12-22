@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Send an agent's answer to the gate a run stopped at: checked, logged, then sent detached in the engine's environment.
+#   ygg-gate-send.sh [--project DIR] [--root DIR] [--ids q1,q2] [--folder DIR] [--log FILE] [--wait SECONDS]
+#                    approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule F1,F2]
+#                                             --cite FILE --quote TEXT)
+# DECISIONS.json is a cited decisions file (ygg-gate-check.py): each answer quotes an accepted artifact. A note or a
+# reason is the single answer "ruling", which needs --cite and --quote of its own. Nothing is sent when the check
+# fails (exit 1, the findings on standard error): an answer with no quote, a quote that is not in its file, a
+# `needs-human` answer, or, with --ids, a question of the gate that no answer names. --root is where the cited files
+# are read from (default: the current folder).
+# Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
+# the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"` and the answers
+# with their sources, so a person reviews every delegated answer in one place. Then `ygg run approve|reject` is
+# started detached (setsid) through ygg-engine.sh, with the credentials file (ygg_home/factory.env) loaded in the
+# subshell of that command only and never printed: the node after a gate runs inside that command, so it must not
+# depend on the caller's time limit. Its output is in the work folder (the project folder's parent):
+# gate-send-GATE-TIME.txt, beside the file given to ygg. --wait SECONDS waits for that command to end (the run is then
+# at its next stop, or done), at most SECONDS, then prints the `ygg view status` lines of the run.
+# YGG_CMD names ygg (default `ygg`), YGG_ENGINE_SH the engine script (default ygg-engine.sh beside this one); --folder
+# is passed to ygg-engine.sh. Exit 0 sent, 1 an answer is not grounded, 2 a refusal (usage, no project, no run).
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
+usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
+die() { echo "ygg-gate-send: $*" >&2; exit "${2:-2}"; }
+project=. root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote=''
+pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project) [ $# -ge 2 ] || usage; project="$2"; shift 2 ;;
+    --root) [ $# -ge 2 ] || usage; root="$2"; shift 2 ;;
+    --ids) [ $# -ge 2 ] || usage; ids="$2"; shift 2 ;;
+    --folder) [ $# -ge 2 ] || usage; folder="$2"; shift 2 ;;
+    --log) [ $# -ge 2 ] || usage; log="$2"; shift 2 ;;
+    --wait) [ $# -ge 2 ] || usage; wait="$2"; shift 2 ;;
+    --note) [ $# -ge 2 ] || usage; note="$2"; shift 2 ;;
+    --reason) [ $# -ge 2 ] || usage; reason="$2"; shift 2 ;;
+    --overrule) [ $# -ge 2 ] || usage; overrule="$2"; shift 2 ;;
+    --cite) [ $# -ge 2 ] || usage; cite="$2"; shift 2 ;;
+    --quote) [ $# -ge 2 ] || usage; quote="$2"; shift 2 ;;
+    -*) usage ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+[ "${#pos[@]}" -ge 3 ] && [ "${#pos[@]}" -le 4 ] || usage
+action="${pos[0]}" run="${pos[1]}" gate="${pos[2]}" decisions="${pos[3]:-}"
+case "$action" in approve | reject) ;; *) usage ;; esac
+case "$wait" in '' | *[!0-9]*) usage ;; esac
+[ -d "$project" ] || die "no project folder $project"
+project="$(cd "$project" && pwd)"
+[ -d "$project/.factory/runs/$run" ] || die "no run $run in $project"
+[ -z "$overrule" ] || [ "$action" = reject ] || usage
+text="$note$reason"
+if [ -n "$decisions" ]; then
+  [ -z "$text" ] || usage
+elif [ -z "$text" ]; then
+  usage
+fi
+work="$(dirname "$project")"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+out="$work/gate-send-$gate-$stamp.txt"
+stripped="$work/gate-send-$gate-$stamp.decisions.json"
+cited="$decisions"
+if [ -z "$decisions" ]; then
+  [ -n "$cite" ] && [ -n "$quote" ] || die "a $([ -n "$note" ] && echo note || echo reason) needs --cite FILE and --quote TEXT: an answer quotes an accepted artifact, or a person answers" 1
+  cited="$work/gate-send-$gate-$stamp.cited.json"
+  python3 -I -c 'import json,sys; json.dump({"decisions":[{"id":"ruling","text":sys.argv[1],"source":{"file":sys.argv[2],"quote":sys.argv[3]}}]}, open(sys.argv[4],"w"))' "$text" "$cite" "$quote" "$cited"
+fi
+chk=(python3 -I "$HERE/ygg-gate-check.py" --root "$root" --strip "$stripped")
+[ -z "$ids" ] || chk+=(--ids "$ids")
+"${chk[@]}" "$cited" || { rm -f -- "$stripped"; [ "$cited" = "$decisions" ] || rm -f -- "$cited"; exit 1; }
+
+# the log: one line a delegated answer
+[ -n "$log" ] || log="$(dirname "$work")/gate-decisions.jsonl"
+python3 -I -c '
+import json, sys, datetime
+d = json.load(open(sys.argv[1]))["decisions"]
+line = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "run": sys.argv[2],
+        "gate": sys.argv[3], "action": sys.argv[4], "answered_by": "agent",
+        "answers": [{"id": e["id"], "text": e["text"], "source": e["source"]} for e in d]}
+open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log"
+
+args=(run "$action" --project "$project" "$run" "$gate")
+if [ -n "$decisions" ]; then args+=(--decisions "$stripped")
+elif [ "$action" = approve ]; then args+=(--note "$text")
+else args+=(--reason "$text"); [ -z "$overrule" ] || args+=(--overrule "$overrule")
+fi
+fenv="$(ygg_home)/factory.env"
+[ -f "$fenv" ] || echo "ygg-gate-send: no credentials file at $fenv: sent without it (a run that starts a session needs it)" >&2
+eng=("$engine_sh" run)
+[ -z "$folder" ] || eng+=(--folder "$folder")
+# shellcheck disable=SC2086 # YGG_CMD may be several words
+pid="$( (
+  # shellcheck disable=SC1090 # the operator's credentials file
+  if [ -f "$fenv" ]; then set -a; . "$fenv"; set +a; fi
+  setsid nohup "${eng[@]}" -- ${YGG_CMD:-ygg} "${args[@]}" >"$out" 2>&1 &
+  echo $!
+) )"
+echo "ygg-gate-send: sent ygg run $action of $run at $gate (pid $pid); output in $out; logged in $log"
+if [ "$wait" -gt 0 ]; then
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$wait" ]; do sleep 1; i=$((i + 1)); done
+  # shellcheck disable=SC2086
+  ${YGG_CMD:-ygg} view status --project "$project" "$run" 2>&1 | grep -E '^(status|waiting|now|usage):' || true
+fi
