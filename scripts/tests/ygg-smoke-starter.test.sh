@@ -66,20 +66,25 @@ done
 # The stand-ins, in a folder of the test that comes first on PATH.
 B="$T/fakes"
 mkdir -p "$B"
-# ygg starter: checks the umbrella it is given, then writes the root files once; a second run writes nothing.
+# ygg project init: checks the umbrella it is given, then writes the root files once; a second run writes nothing.
 cat >"$B/ygg" <<'EOF'
 #!/usr/bin/env bash
 echo "ygg $*" >>"$FAKE_CALLS"
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 [ "$1" = starter ] || exit 0
 cfg='' u=''
 shift
 while [ $# -gt 0 ]; do case "$1" in --config) cfg="$2"; shift 2 ;; *) u="$1"; shift ;; esac; done
 cp "$cfg" "$FAKE_STATE/factory.yaml"; cp "$u/umbrella.yaml" "$FAKE_STATE/umbrella.yaml"
 for l in api web; do
-  [ -f "$u/repos/$l/Containerfile" ] && git -C "$u/repos/$l" rev-parse -q --verify HEAD >/dev/null || { echo "ygg starter: repos/$l is no committed leaf" >&2; exit 1; }
+  [ -f "$u/repos/$l/Containerfile" ] && git -C "$u/repos/$l" rev-parse -q --verify HEAD >/dev/null || { echo "ygg project init: repos/$l is no committed leaf" >&2; exit 1; }
 done
-[ -d "$u/repos/web/node_modules" ] && { echo "ygg starter: node_modules was copied" >&2; exit 1; }
-[ "${FAKE_STARTER_FAIL:-}" != 1 ] || { echo "ygg starter: no runtime realm" >&2; exit 1; }
+[ -d "$u/repos/web/node_modules" ] && { echo "ygg project init: node_modules was copied" >&2; exit 1; }
+[ "${FAKE_STARTER_FAIL:-}" != 1 ] || { echo "ygg project init: no runtime realm" >&2; exit 1; }
 files="compose.yaml Makefile .env.example .gitignore .devcontainer/devcontainer.json"
 if [ -f "$u/compose.yaml" ] && [ "${FAKE_NOT_IDEMPOTENT:-}" != 1 ]; then
   for f in $files; do echo "kept $f"; done; echo "nothing to write"; exit 0
@@ -220,8 +225,8 @@ check "no FAIL line and no SKIP line" bash -c '! grep -qE "^(FAIL|SKIP)" "$1"' _
 check "the last line says every check passed" bash -c 'tail -n 1 "$1" | grep -q "every check passed"' _ "$T/out"
 check "the compose version found is printed for each engine" bash -c 'grep -q "docker compose 2.40.3" "$1" && grep -q "podman compose 2.40.3" "$1"' _ "$T/out"
 check "the version make up needs is printed, from the runtime pack" has "2.40.3 or later"
-check "ygg starter is given the smoke's factory.yaml and the umbrella" bash -c 'grep -Eq "^ygg starter --config [^ ]+/factory.yaml [^ ]+/example-studio$" "$1"' _ "$C/calls"
-check "ygg starter ran twice (the second run for idempotence)" test "$(grep -c '^ygg starter' "$C/calls")" = 2
+check "ygg project init is given the smoke's factory.yaml and the umbrella" bash -c 'grep -Eq "^ygg project init --config [^ ]+/factory.yaml [^ ]+/example-studio$" "$1"' _ "$C/calls"
+check "ygg project init ran twice (the second run for idempotence)" test "$(grep -c '^ygg project init' "$C/calls")" = 2
 check "the factory.yaml's realms.dir is the umbrella's folder of the realms" grep -qx "  dir: $U" "$C/state/factory.yaml"
 check "the umbrella is Example Studio's" grep -q '^owner: example-studio$' "$C/state/umbrella.yaml"
 check "the umbrella pins each realm at its pack's version" bash -c 'grep -A1 "realm: helheim-go" "$1" | grep -q "realm_version: 0.3.0" && grep -A1 "realm: midgard-react" "$1" | grep -q "realm_version: 0.2.0" && grep -q "^runtime_version: 0.1.0" "$1"' _ "$C/state/umbrella.yaml"
@@ -252,7 +257,7 @@ check "--engine docker: no podman line" hasnt "podman"
 new_case; smoke --engine podman
 check "--engine podman: exit 0, docker never called" bash -c '[ "$1" = 0 ] && ! grep -q "^docker " "$2"' _ "$rc" "$C/calls"
 new_case; smoke --engine docker --build
-check "--build builds ygg with ygg-build.sh from the umbrella, before ygg starter" bash -c 'grep -n "" "$1" | grep -E "ygg-build --yggdrasil $2\$|^[0-9]+:ygg starter" | head -n 1 | grep -q ygg-build' _ "$C/calls" "$U"
+check "--build builds ygg with ygg-build.sh from the umbrella, before ygg project init" bash -c 'grep -n "" "$1" | grep -E "ygg-build --yggdrasil $2\$|^[0-9]+:ygg project init" | head -n 1 | grep -q ygg-build' _ "$C/calls" "$U"
 
 fi
 
@@ -293,11 +298,11 @@ check "a healthz that answers 503 fails healthz, naming the code" bash -c '[ "$1
 new_case; FAKE_DOWN_DROPS=1 smoke --engine docker
 check "a make down that drops the volumes fails down-keeps-data" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  docker down-keeps-data:" "$2"' _ "$rc" "$T/out"
 new_case; FAKE_NOT_IDEMPOTENT=1 smoke --engine docker
-check "a second ygg starter that writes again fails idempotent" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  idempotent:" "$2"' _ "$rc" "$T/out"
+check "a second ygg project init that writes again fails idempotent" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  idempotent:" "$2"' _ "$rc" "$T/out"
 new_case; FAKE_NO_IGNORE=1 smoke --engine docker
 check "a .gitignore without .env fails env-ignored" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  env-ignored:" "$2"' _ "$rc" "$T/out"
 new_case; FAKE_STARTER_FAIL=1 smoke
-check "a ygg starter that fails: FAIL starter, with its message, exit 1" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  starter:" "$2" && grep -q "no runtime realm" "$2"' _ "$rc" "$T/out"
+check "a ygg project init that fails: FAIL starter, with its message, exit 1" bash -c '[ "$1" = 1 ] && grep -q "^FAIL  starter:" "$2" && grep -q "no runtime realm" "$2"' _ "$rc" "$T/out"
 check "... and no engine is tried" bash -c '! grep -qE "^(make|docker|podman) " "$1"' _ "$C/calls"
 check "... and the work folder is gone" bash -c '[ -z "$(ls -A "$1")" ]' _ "$C/it"
 

@@ -1,4 +1,4 @@
-"""The KPIs and the class of one cell (loop experiments design §5.3, §5.4), read from `ygg metrics --json`.
+"""The KPIs and the class of one cell (loop experiments design §5.3, §5.4), read from `ygg view metrics --json`.
 
     cell_kpis(metrics, task_id, compactions, upstream_ms=0)   the rows of §5.4 for the cell's task
     classify(metrics, task_id, run_failure)                   ("pass" | "fail" | "invalid", reason)

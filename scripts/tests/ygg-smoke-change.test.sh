@@ -94,11 +94,16 @@ realm "$U/nidavellir-go"
 # leaf's main does not move; FAKE_NO_MOVE the umbrella's pointer does not move; FAKE_GRADED the grade ran.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 [ "$1" = run ] || [ "$1" = approve ] || { echo "built"; exit "${FAKE_BUILD_RC:-0}"; }
 cmd="$1" arg_run="${2:-}" arg_node="${3:-}"
-# the real ygg approve takes no --config: its flag set refuses it
+# the real ygg run approve takes no --config: its flag set refuses it
 [ "$cmd" != approve ] || case " $* " in *" --config "*) echo "flag provided but not defined: -config"; exit 2 ;; esac
 proj='' graph=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --graph) graph="$2" ;; esac; shift; done
@@ -117,7 +122,7 @@ stop() { # stop NODE: a hard stop at guardrail-change, as Odin writes it
   printf '# Hard stop at node %s (guardrail-change)\n\n## Why\n\nthe change touches guarded paths:\n  main.go (the program the task changes)\n' "$1" >"$R/gates/$1-1.md"
   ev gate_pending "$1" guardrail-change >>"$R/ledger.jsonl"
   echo "Run $id stopped at the hard approval point guardrail-change. Read $R/gates, then run:"
-  echo "  ygg approve $id $1 [--note \"...\" | --decisions <file>]"
+  echo "  ygg run approve $id $1 [--note \"...\" | --decisions <file>]"
   echo "A hard stop takes no rejection: to drop the work, start a new run."
   exit 3
 }

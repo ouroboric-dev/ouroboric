@@ -91,7 +91,7 @@ def advance(frozen, out, ygg_config, entry, until, models=None, ygg="ygg", time_
     n = 1
     while (out / f"setup-{n}.txt").exists():
         n += 1
-    rc, text, timed_out = eng._ygg("resume", run_id, "--project", str(proj), timeout=time_cap_s,
+    rc, text, timed_out = eng._ygg("run", "resume", run_id, "--project", str(proj), timeout=time_cap_s,
                                    stop_when=lambda: eng._task_done(ledger, last))
     (out / f"setup-{n}.txt").write_text(text)
     metrics = eng._metrics(run_id, proj)

@@ -1,4 +1,4 @@
-# The factory config of ygg-smoke-starter.sh: `ygg starter` reads only realms.dir, which the script sets to the
+# The factory config of ygg-smoke-starter.sh: `ygg project init` reads only realms.dir, which the script sets to the
 # folder of the realms (@REALMS_DIR@). The role and the budget are there because a factory.yaml must have them; no
 # run starts.
 roles:

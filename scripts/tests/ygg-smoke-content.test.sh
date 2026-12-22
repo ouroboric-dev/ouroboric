@@ -110,6 +110,11 @@ EOF
 # FAKE_ACCEPT: the API task's move ran the acceptance check of helheim-go, with this result ("accept: exit 0" passes).
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 ev() { jq -cn --arg e "$1" --arg n "$2" '{event: $e, "ygg.node.id": $n, "ygg.attempt": 1, "ygg.result": "x"}'; }
@@ -204,7 +209,7 @@ mkdir -p "$R"
 } >"$R/ledger.jsonl"
 if [ -n "${FAKE_STOP_GATE:-}" ]; then # FAKE_STOP_GATE: both runs stop at this approval point
   echo "Run $id stopped at approval point $FAKE_STOP_GATE. Read $R/gates, then run one of:"
-  echo "  ygg approve $id $FAKE_STOP_GATE [--note \"...\" | --decisions <file>]"
+  echo "  ygg run approve $id $FAKE_STOP_GATE [--note \"...\" | --decisions <file>]"
   exit 3
 fi
 echo "Run $id ended."

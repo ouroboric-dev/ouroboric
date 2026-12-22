@@ -9,7 +9,7 @@
 #   2. experiment-freeze.py turns those outputs into replay.yaml, which pauses at the implement node of each task;
 #   3. the free phase: a new project, every role replaying that script, runs to the pause (exit code 4);
 #   4. the frozen project is copied twice, and each copy is thawed: the implementer's script is swapped for another and
-#      `ygg resume` goes on. Cell one writes the code at the first attempt, cell two at the second. Both resumes land
+#      `ygg run resume` goes on. Cell one writes the code at the first attempt, cell two at the second. Both resumes land
 #      status-T001, and pause again at status-T002 (exit code 4: the freeze ends at the tasks).
 # It prints PASS or FAIL for each check, then NOTE lines (the numbers the KPIs make of each cell), and exit 0 when
 # every check passed, 1 when a check failed, 2 when refused before any run. The checks are in the order of the steps.
@@ -120,7 +120,7 @@ graphs:
 EOF
 }
 run_dir() { find "$1/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1; }
-metrics() { eval "$ygg metrics '$1' --json --project '$2'"; } # metrics RUN PROJECT
+metrics() { eval "$ygg view metrics '$1' --json --project '$2'"; } # metrics RUN PROJECT
 # shellcheck disable=SC2329 # run through bash -c with declare -f
 task_is() { jq -e --arg id "$2" --arg s "$3" 'any(.tasks[]; .id == $id and .status == $s)' "$1"; }
 
@@ -192,7 +192,7 @@ cell() { # cell NAME: thaw the frozen project into a folder of its own, give the
   local name="$1" cdir="$work/$1" rc=0
   python3 -I "$HERE/experiment_thaw.py" --frozen "$work/frozen" --cell "$cdir" >/dev/null
   config "$cdir/factory.yaml" "$work/thaw-$name.yaml"
-  eval "$ygg resume '$run_id' --project '$cdir/project'" >"$cdir/resume.txt" 2>&1 || rc=$?
+  eval "$ygg run resume '$run_id' --project '$cdir/project'" >"$cdir/resume.txt" 2>&1 || rc=$?
   echo "$rc" >"$cdir/rc"
   metrics "$run_id" "$cdir/project" >"$cdir/metrics.json" 2>"$cdir/metrics.err" || true
 }
@@ -203,7 +203,7 @@ upstream_sessions() { # upstream_sessions NAME: sessions that started after the 
 for name in first-attempt second-attempt; do
   cell "$name"
   c="$work/$name"
-  check "the thaw ($name): ygg resume ended paused at $next_task (exit $(cat "$c/rc"), want 4; $c/resume.txt)" bash -c "[ \"\$(cat '$c/rc')\" -eq 4 ]"
+  check "the thaw ($name): ygg run resume ended paused at $next_task (exit $(cat "$c/rc"), want 4; $c/resume.txt)" bash -c "[ \"\$(cat '$c/rc')\" -eq 4 ]"
   check "the thaw ($name): $task is done and $next_task is not" bash -c "$(declare -f task_is); task_is '$c/metrics.json' $task done && ! task_is '$c/metrics.json' $next_task done"
   check "the thaw ($name): the ledger starts with the frozen ledger, unchanged" \
     bash -c "head -n $prefix_lines '$c/project/.factory/runs/$run_id/ledger.jsonl' | cmp -s - '$work/frozen/ledger.at-pause.jsonl'"

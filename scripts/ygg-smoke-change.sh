@@ -29,7 +29,7 @@
 #   - the gate file names the guarded path main.go with its reason;
 #   - the leaf's main had not moved at the stop;
 #   - the run stopped at guardrail-change once: the pins that Odin makes are not a stop, and nothing else is.
-# The smoke then approves the stop with `ygg approve`, as the operator would (a NOTE line says so), and the checks
+# The smoke then approves the stop with `ygg run approve`, as the operator would (a NOTE line says so), and the checks
 # above run on the run that went on: it ends done, the task lands, the pointer moves. Without --guard a stop at any
 # approval point fails the smoke, as before.
 # With --backlog (backlog-run-flow BR-T05) the same run goes through the scripts of the backlog flow, on local bare
@@ -248,8 +248,8 @@ if [ "$guard" -eq 1 ]; then
   # The run is expected to stop at guardrail-change when the task would land; the smoke approves it as the operator
   # would, and the checks below judge the run that went on.
   # Odin's output: "Run ID stopped at the hard approval point guardrail-change. Read DIR, then run:" and, under it,
-  # "  ygg approve ID NODE [--note ...]": the node is the one the approval names.
-  stop_node="$(sed -n 's/^ *ygg approve [^ ]* \([a-z0-9-]*\) .*/\1/p' "$work/run.txt" | tail -n 1)"
+  # "  ygg run approve ID NODE [--note ...]": the node is the one the approval names.
+  stop_node="$(sed -n 's/^ *ygg run approve [^ ]* \([a-z0-9-]*\) .*/\1/p' "$work/run.txt" | tail -n 1)"
   gate_file="$R/gates/$stop_node-1.md"
   if [ "$run_rc" -eq 3 ] && [ -n "$R" ] && [ -n "$stop_node" ] && grep -q -s -F "(guardrail-change)" "$gate_file"; then
     verdict 0 "the run stopped at guardrail-change before the task landed (exit 3, node $stop_node)"
@@ -266,7 +266,7 @@ if [ "$guard" -eq 1 ]; then
     fi
     echo "NOTE  approved $stop_node, as its operator would (the task changes the guarded main.go)"
     set +e
-    eval "$ygg approve '${R##*/}' '$stop_node' --project '$p' --note 'The change smoke approves the guarded path.'" 2>&1 | tee -a "$work/run.txt"
+    eval "$ygg run approve '${R##*/}' '$stop_node' --project '$p' --note 'The change smoke approves the guarded path.'" 2>&1 | tee -a "$work/run.txt"
     run_rc="${PIPESTATUS[0]}"
     set -e
     stops="$(grep -l -s -F "(guardrail-change)" "$R"/gates/*.md 2>/dev/null | wc -l | tr -d ' ')"

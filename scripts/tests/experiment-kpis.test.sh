@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for experiment_kpis.py.   scripts/tests/experiment-kpis.test.sh
-# The fixtures in testdata/experiment/metrics are the shape of `ygg metrics --json` (internal/metrics/types.go), cut down.
+# The fixtures in testdata/experiment/metrics are the shape of `ygg view metrics --json` (internal/metrics/types.go), cut down.
 # shellcheck disable=SC2329,SC2016  # the case functions are called by check; the python texts hold literal quotes
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

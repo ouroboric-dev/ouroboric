@@ -33,6 +33,11 @@ YAML
 # metrics: the frozen project's run has FAKE_FROZEN_ACTIVE ms of active time; a cell's is the file FAKE_METRICS.
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
+  "project init") shift 2; set -- starter "$@" ;;
+  "library pin") shift 2; set -- pin "$@" ;;
+esac
 case "$1" in
   resume)
     project=""; while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; shift; done

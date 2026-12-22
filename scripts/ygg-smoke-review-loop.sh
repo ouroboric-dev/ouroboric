@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The review-loop smoke (change review-loop, RL-T12): one run of the `software` graph with SCRIPTED agents on a real
 # container engine, on a project of a made-up Example Studio with a Go leaf, a web leaf and the runtime realm's
-# services, then `ygg approve` and `ygg reject` at the stop the run reaches. No model, no credentials, no money.
+# services, then `ygg run approve` and `ygg run reject` at the stop the run reaches. No model, no credentials, no money.
 #   ygg-smoke-review-loop.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]
 # The run is unattended, with `gates: { escalation: stop }`, so a loop that escalates stops it for a person. Three
 # tasks in the Go leaf prove one thing each, and a fourth builds the web leaf's page. It prints PASS or FAIL for:
@@ -14,7 +14,7 @@
 #     sandbox (the container of the service postgres in the compose project of the container that the run's ledger
 #     names, and only when that project is of this run). The check `integration` then runs twice and judges
 #     nothing; the run stops (exit code 3) at the escalation check-unavailable, with no finding and no attempt used;
-#     `ygg approve` is refused (exit code 2); `ygg reject`, which starts the leaf's sandbox and its database again,
+#     `ygg run approve` is refused (exit code 2); `ygg run reject`, which starts the leaf's sandbox and its database again,
 #     runs the checks and the reviewers and no implementer, tells no session the reason, and ends the run done.
 # Then NOTE lines: what was stopped, how many other checks met a service that did not answer (the lookup fault of
 # backlog B-292 does that, and the same rule takes it), and how many containers of the run are still up. The
@@ -278,24 +278,24 @@ else
     note "the approval and the rejection: not started, since the run did not stop at check-unavailable in the loop of $t3"
   else
     set +e
-    eval "$ygg approve '${R##*/}' '$n3' --project '$project'" 2>&1 | tee "$work/approve.txt"
+    eval "$ygg run approve '${R##*/}' '$n3' --project '$project'" 2>&1 | tee "$work/approve.txt"
     approve_rc="${PIPESTATUS[0]}"
     set -e
     rc=0
     { [ "$approve_rc" -eq 2 ] && grep -q -F 'a check that did not run has passed nothing' "$work/approve.txt"; } || rc=1
-    verdict "$rc" "the service: ygg approve is refused (exit $approve_rc, want 2), and says that a check that did not run has passed nothing ($work/approve.txt)"
+    verdict "$rc" "the service: ygg run approve is refused (exit $approve_rc, want 2), and says that a check that did not run has passed nothing ($work/approve.txt)"
     if [ "$approve_rc" -eq 0 ]; then
       note "the rejection: not started, since the approval was taken"
     else
       set +e
       began=$SECONDS
-      eval "$ygg reject '${R##*/}' '$n3' --reason '$reason' --project '$project'" 2>&1 | tee "$work/reject.txt"
+      eval "$ygg run reject '${R##*/}' '$n3' --reason '$reason' --project '$project'" 2>&1 | tee "$work/reject.txt"
       reject_rc="${PIPESTATUS[0]}"
       took=$((SECONDS - began))
       set -e
       rc=0
       [ "$reject_rc" -eq 0 ] || rc=1
-      verdict "$rc" "the service: ygg reject ended the run done (exit $reject_rc, want 0; $took s; its output is $work/reject.txt)"
+      verdict "$rc" "the service: ygg run reject ended the run done (exit $reject_rc, want 0; $took s; its output is $work/reject.txt)"
       check "the service: after the rejection the checks ran again and passed, the three reviewers looked, and no implementer's session started" after_rejection
       check "the service: no session of $t3 was told the reason of the rejection" not_told
     fi

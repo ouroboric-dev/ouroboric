@@ -15,7 +15,7 @@
 #   - the two ledgers are the same (FAIL names the first line that differs).
 # A run that stops or fails at the same node in both graphs is "same", and the smoke still fails: it passes only when
 # both runs are done. A run that stops at a task's contract gate (a hard approval point: the task changed its API
-# contract) is approved with `ygg approve`, as the operator would, with a NOTE line; any other stop fails. It ends
+# contract) is approved with `ygg run approve`, as the operator would, with a NOTE line; any other stop fails. It ends
 # with `smoke-content: PASS` or `smoke-content: FAIL (<first reason>)` and the folder.
 # --graph GRAPH runs that one graph alone, in one project, and compares nothing: the smoke passes when the run ends
 # done (change binding-contract-and-scenarios, CS-T07: a draft graph proved on its own). --library DIR is the Voluspa
@@ -292,7 +292,7 @@ ygg_run() { # ygg_run NAME GRAPH LABEL: runs it in project-NAME; sets R to the n
     case "$gate" in *-contract-gate) ;; *) break ;; esac
     note "approved $gate in the $3 run, as its operator would (the task changed its API contract)"
     set +e
-    eval "$ygg approve '${R##*/}' '$gate' --project '$p' --note 'The content smoke approves the contract.'" 2>&1 | tee -a "$work/$1-run.txt"
+    eval "$ygg run approve '${R##*/}' '$gate' --project '$p' --note 'The content smoke approves the contract.'" 2>&1 | tee -a "$work/$1-run.txt"
     run_rc="${PIPESTATUS[0]}"
     set -e
     n=$((n + 1))

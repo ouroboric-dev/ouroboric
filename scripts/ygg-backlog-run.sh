@@ -10,11 +10,11 @@
 # Odin runs a tree from its root); puts the project and every leaf on a local branch main at the commit each is pinned at (a submodule
 # update leaves them detached, and Odin lands on main); and starts
 #   ygg run --project PROJECT --config FILE --graph voluspa/change --brief BRIEF --disposable-clone
-# (--disposable-clone marks the clone this script made as safe for `ygg runs rm --level clone` to delete whole)
+# (--disposable-clone marks the clone this script made as safe for `ygg run rm --level clone` to delete whole)
 # with its output on the screen and in run.txt. Everything is in DIR/backlog-B-nnn-XXXXXX/ (project/, brief.md,
 # run.txt); DIR defaults to ~/ygg-it, FILE to DIR/factory.yaml (the operator's config, outside the project). The script
-# approves nothing: a stop at an approval point (exit 3) is read and answered by a person with `ygg approve` or
-# `ygg review`, as ygg's own lines say. It exits with ygg's exit code: 0 done, 3 stopped, anything else a failure;
+# approves nothing: a stop at an approval point (exit 3) is read and answered by a person with `ygg run approve` or
+# `ygg run review`, as ygg's own lines say. It exits with ygg's exit code: 0 done, 3 stopped, anything else a failure;
 # 2 when it refused before ygg started (the item is not one a run can take, the config is missing, the ygg is not the
 # one built from the project's odin: ygg-build.sh builds it; --any-ygg skips that check). A refusal leaves no folder.
 # --ygg-ref REF puts the project at that ref of yggdrasil (a branch, a tag or a commit) instead of the pin: for a pilot

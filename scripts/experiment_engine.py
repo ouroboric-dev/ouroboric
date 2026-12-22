@@ -3,8 +3,8 @@
     ExperimentEngine(models, frozen, ygg_config, ...)    what experiment_run.run_experiment takes as its engine
       env()          the Ygg build, the lab and the reference reviewer, for the comparability key
       load(entry)    `ygg-models.sh load ENTRY`, timed; returns (ok, reason, seconds)
-      run_cell(...)  thaw the frozen project into a folder of its own, write the cell's factory.yaml, `ygg resume`,
-                     read `ygg metrics --json`, and return an experiment_run.Outcome
+      run_cell(...)  thaw the frozen project into a folder of its own, write the cell's factory.yaml, `ygg run resume`,
+                     read `ygg view metrics --json`, and return an experiment_run.Outcome
 
 FROZEN is a folder with `project/` (the project the free phase paused in, at the first session of every task: see
 experiment-freeze.py) and `factory.yaml` (the config that run used). YGG_CONFIG is the cell's base config (sandbox, realms,
@@ -12,9 +12,9 @@ graphs, budget, the roles that do not change, such as the reference reviewer and
 the implementer role from the arm (`layers.harness.roles.implementer` if the arm names one, else an opencode role on the
 local model of the arm's entry (the effort is the model list's), any other role the arm's
 `layers.harness.roles` names, `gates: {escalation: stop}` so a loop that gave up stops the run, and no other change.
-Each cell is a project folder of its own, `<project>/<arm>-<repeat>/project`, because `ygg resume` takes only the project
+Each cell is a project folder of its own, `<project>/<arm>-<repeat>/project`, because `ygg run resume` takes only the project
 a run names as its root (experiment_thaw.py rewrites that). The active time of a cell excludes the free phase: `upstream_ms`
-is the active time of the frozen run, read once with `ygg metrics`.
+is the active time of the frozen run, read once with `ygg view metrics`.
 
 Failures (Outcome.failure, experiment_kpis.INFRASTRUCTURE and TIME_CAP): the wall time cap (`timeout`) is "time cap"; a
 run that stops (exit 3) at an escalation whose reason starts with `check-unavailable` is "check-unavailable"; an
@@ -73,7 +73,7 @@ def cell_config(base: dict, arm, models: str | None) -> dict:
 
 
 class ResumeRefused(Exception):
-    """`ygg resume` refused the cell's config or arguments (exit 2): a fault of the setup, not a result, so no cell is written."""
+    """`ygg run resume` refused the cell's config or arguments (exit 2): a fault of the setup, not a result, so no cell is written."""
 
 
 class ExperimentEngine:
@@ -135,7 +135,7 @@ class ExperimentEngine:
             proc.wait()
 
     def _metrics(self, run_id: str, project) -> dict:
-        rc, out, _ = self._ygg("metrics", run_id, "--json", "--project", str(project), timeout=300)
+        rc, out, _ = self._ygg("view", "metrics", run_id, "--json", "--project", str(project), timeout=300)
         try:
             return json.loads(out)
         except ValueError:
@@ -225,7 +225,7 @@ class ExperimentEngine:
         ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
         task_id = self.task_id()
         frozen_seq = self._last_seq(ledger)  # the lines up to here are the frozen run's: not the cell's causes
-        rc, out, timed_out = self._ygg("resume", run_id, "--project", str(proj), timeout=self.time_cap_s,
+        rc, out, timed_out = self._ygg("run", "resume", run_id, "--project", str(proj), timeout=self.time_cap_s,
                                        stop_when=lambda: self._task_done(ledger, task_id))
         (cell_dir / "resume.txt").write_text(out)
         metrics = self._metrics(run_id, proj)
@@ -238,7 +238,7 @@ class ExperimentEngine:
             failure = "out of memory" if OOM.search(out) else ("server unreachable" if UNREACHABLE.search(out) else None)
         if rc == 2 and not timed_out:
             lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
-            raise ResumeRefused(f"ygg resume refused the cell {arm.name}-{cell.repeat}: {lines[-1] if lines else 'no message'}")
+            raise ResumeRefused(f"ygg run resume refused the cell {arm.name}-{cell.repeat}: {lines[-1] if lines else 'no message'}")
         active = (metrics.get("time") or {}).get("active_ms")
         upstream = self.upstream_ms()
         return Outcome(run_id=run_id, failure=failure, metrics=metrics,

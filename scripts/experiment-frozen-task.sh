@@ -198,7 +198,7 @@ for line in sys.stdin.buffer:
         # shellcheck source=/dev/null
         . "$envfile" 2>/dev/null || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
         set +a
-        timeout --signal=INT --kill-after=2m "$wall" "$ygg" approve "${R##*/}" spec-gate --note "$spec_note" --project "$work/source/project"
+        timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate --note "$spec_note" --project "$work/source/project"
       )
     }
     set +e
@@ -240,7 +240,7 @@ if [ "$free_rc" -ne 4 ] || [ -z "$FR" ]; then
 fi
 run_id="${FR##*/}"
 metrics="$work/free-metrics.json"
-eval "$ygg metrics '$run_id' --json --project '$out/project'" >"$metrics" 2>"$work/free-metrics.err" || true
+eval "$ygg view metrics '$run_id' --json --project '$out/project'" >"$metrics" 2>"$work/free-metrics.err" || true
 upstream_ms="$(jq -r '.time.active_ms // 0' "$metrics" 2>/dev/null || echo 0)"
 cost="$(jq -r '.usage.cost_usd // "unknown"' "$metrics" 2>/dev/null || echo unknown)"
 {

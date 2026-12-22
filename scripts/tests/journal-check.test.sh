@@ -52,7 +52,7 @@ fresh() { J="$T/journal-$1"; mkdir -p "$J"; }
 fresh good
 entry 2026-10-23-first.md resolved yes "harness, cost" '"run 20261023-090000-a1b2c3"' "Measured: it took 3 attempts, then 2."
 entry 2026-10-24-open.md open no "loop" "" "pending"
-entry 2026-10-25-change.md resolved yes "harness, factory-change" '"run 20261023-090000-a1b2c3", "run 20261024-090000-d4e5f6"' "ygg metrics --compare $RUN_A $RUN_B: first pass 50% to 75%, reward held."
+entry 2026-10-25-change.md resolved yes "harness, factory-change" '"run 20261023-090000-a1b2c3", "run 20261024-090000-d4e5f6"' "ygg view metrics --compare $RUN_A $RUN_B: first pass 50% to 75%, reward held."
 index "| 2026-10-23 | [first](2026-10-23-first.md) | harness, cost | resolved | yes |" \
       "| 2026-10-24 | [open](2026-10-24-open.md) | loop | open | no |" \
       "| 2026-10-25 | [change](2026-10-25-change.md) | harness, factory-change | resolved | yes |"
@@ -90,8 +90,8 @@ bad "an index row that disagrees with the entry fails" "README.md says resolved/
 fresh ghost;  entry 2026-10-23-a.md open no "x" "" "pending"; index "| 2026-10-23 | [a](2026-10-23-a.md) | x | open | no |" "| 2026-10-24 | [gone](2026-10-24-gone.md) | x | open | no |"
 bad "an index row for a file that is not there fails" "README.md: lists 2026-10-24-gone.md"
 fresh nocomp; entry 2026-10-23-a.md resolved yes "harness, factory-change" '"run 20261023-090000-a1b2c3"' "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | harness, factory-change | resolved | yes |"
-bad "a factory change with no ygg metrics --compare fails" "factory-change but its Result does not cite ygg metrics --compare"
-fresh onerun; entry 2026-10-23-a.md resolved yes "factory-change" '"run 20261023-090000-a1b2c3"' "ygg metrics --compare $RUN_A: better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
+bad "a factory change with no ygg view metrics --compare fails" "factory-change but its Result does not cite ygg view metrics --compare"
+fresh onerun; entry 2026-10-23-a.md resolved yes "factory-change" '"run 20261023-090000-a1b2c3"' "ygg view metrics --compare $RUN_A: better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
 bad "a comparison that names one run fails" "two different run ids"
 fresh ledger; entry 2026-10-23-a.md open no "x" "" '{"schema":"ygg.ledger/v1","seq":1,"event":"run_started"}'; index "| 2026-10-23 | [a](2026-10-23-a.md) | x | open | no |"
 bad "a raw ledger line in an entry fails" "a raw ledger line"
@@ -109,11 +109,11 @@ bad "an index row with a different date fails" "README.md row says date 2026-10-
 fresh dup; entry 2026-10-23-a.md open no "x" "" "pending"; index "| 2026-10-23 | [a](2026-10-23-a.md) | x | open | no |" "| 2026-10-23 | [a](2026-10-23-a.md) | x | open | no |"
 bad "a duplicate index row fails" "2026-10-23-a.md: has 2 rows in README.md"
 fresh qtag;  entry 2026-10-23-a.md resolved yes '"factory-change"' '"run 20261023-090000-a1b2c3"' "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
-bad "a double-quoted factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a double-quoted factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh qtag1; entry 2026-10-23-a.md resolved yes "'factory-change'" '"run 20261023-090000-a1b2c3"' "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
-bad "a single-quoted factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a single-quoted factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh btag;  write_entry 2026-10-23-a.md "$FRONT_BLOCK_TAG" "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
-bad "a block-style factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a block-style factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh bev;   write_entry 2026-10-23-a.md "$FRONT_BLOCK_EVID" "Measured: fine."; index "| 2026-10-23 | [a](2026-10-23-a.md) | x | resolved | no |"
 run "$S/journal-check.sh" "$J"
 check "a block-style evidence list counts as evidence" test "$rc" -eq 0
@@ -155,11 +155,11 @@ FRONT_BARE_TAGS=$'date: 2026-10-23\ntags: a, factory-change\nstatus: resolved\np
 FRONT_BARE_EVID=$'date: 2026-10-23\ntags: [x]\nstatus: resolved\npost-candidate: no\nevidence: run-x'
 
 fresh btagbare; write_entry 2026-10-23-a.md "$FRONT_BARE_TAG" "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
-bad "a bare-scalar factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a bare-scalar factory-change tag still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh btagtwo; write_entry 2026-10-23-a.md "$FRONT_BARE_TAGS" "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | a, factory-change | resolved | yes |"
-bad "a comma-separated scalar tag list with factory-change still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a comma-separated scalar tag list with factory-change still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh tagcase; entry 2026-10-23-a.md resolved yes "Factory-Change" '"run 20261023-090000-a1b2c3"' "It got better."; index "| 2026-10-23 | [a](2026-10-23-a.md) | factory-change | resolved | yes |"
-bad "a Factory-Change tag in another case still needs the comparison" "factory-change but its Result does not cite ygg metrics --compare"
+bad "a Factory-Change tag in another case still needs the comparison" "factory-change but its Result does not cite ygg view metrics --compare"
 fresh evscalar; write_entry 2026-10-23-a.md "$FRONT_BARE_EVID" "Measured: fine."; index "| 2026-10-23 | [a](2026-10-23-a.md) | x | resolved | no |"
 run "$S/journal-check.sh" "$J"
 check "a scalar evidence value counts as evidence" test "$rc" -eq 0

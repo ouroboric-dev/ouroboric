@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Measure the prototype pages of a UI design against the rules of "the measured check" (change ui-design-quality,
-# UI-Q01). It reads the file that `ygg review --export` wrote, draws each prototype page in a headless browser and
+# UI-Q01). It reads the file that `ygg run review --export` wrote, draws each prototype page in a headless browser and
 # prints, for each page, what the rules find. Its numbers are the measurements that settle the delta's guesses.
 #   ygg-ui-measure.sh EXPORT.html [--json] [--shots DIR] [--light-logo FILE]... [--dark-logo FILE]... [--env DIR]
 #                     [--paragraph-words N] [--page-words N] [--side PX] [--pressables PX] [--link-height PX]
