@@ -1,0 +1,87 @@
+---
+name: ygg-gates
+description: Use when a ygg run has stopped at a gate (a design, spec or plan approval point, an escalation, a guardrail change) and the operator has delegated the answer to you. Grounds each answer in the accepted artifacts, refuses to leave them, and sends it detached with a log the operator reviews.
+---
+
+# Answer the gates of a run
+
+This skill calls the scripts of this repo (`ygg-gate-pack.py`, `ygg-gate-check.py`, `ygg-gate-send.sh`). It never
+answers from memory, never sends a file by hand, and never reads `~/.ygg/factory.env`: only `ygg-gate-send.sh`
+loads it, in a subshell, and prints nothing of it.
+
+## The rule
+
+**A delegated answer never leaves an accepted proposal, spec or plan** (`AGENTS.md`, invariant 1). "Go with your
+recommendation" covers the choices a document leaves open. It does not cover a choice a document has made. An answer
+that quotes an accepted artifact is grounded. An answer that cannot is a question for a person: say so, and wait.
+
+It was broken once: a gate asked whether `ygg models setup` or a new `ygg gpu setup` was the place of the GPU
+repair, the accepted proposal said "No `ygg gpu` command and no `--fix`", and the answer was given from memory. A
+command nobody approved was built, merged and had to be undone.
+
+## 1. Read the gate
+
+```sh
+python3 -I scripts/ygg-gate-pack.py --project PROJECT RUN
+```
+
+`PROJECT` is `WORKFOLDER/backlog-B-nnn-XXXXXX/project`. The pack says what the run waits at, what happened, the open
+questions with their ids, the backlog item, the accepted artifacts the item links to, the lines of those that hold the
+terms of each question, and the earlier decisions of the work folder. Read the linked artifacts themselves, not only
+the lines: a line is a hint, not the context.
+
+## 2. Sort each question
+
+| The question | You |
+| --- | --- |
+| An accepted artifact answers it | Answer, and quote it. |
+| An artifact leaves it open, and the answer cannot widen what it decided | Answer with your recommendation, quote the line that leaves it open, and say in the text that it is your call. |
+| Any answer would add, remove or change something an artifact fixed: a command, a flag, an exit code, a file, a rule | Stop. `needs-human`, and tell the operator, in the reply, which line it would leave. |
+| A hard stop (`real-secrets-or-user-data`), a `guardrail-change`, a money cap, a spec the conformance reviewer says deviates from the accepted design | Never yours. Say what it is and what you would do; a person decides. |
+| It asks you to touch something outside the leaf of the run (the umbrella, a document of another change) | Not in the run. Answer no, and do the change by hand in its own pull request. |
+
+An escalation (a loop that gave up) is answered with a reason that says what the loop lacked. If the lack is a
+conflict between two documents, quote both and say which wins and why.
+
+## 3. Write the cited decisions file
+
+One entry per question, with the id the gate gives it:
+
+```json
+{"decisions": [{"id": "q1", "text": "No: do not edit the folder.",
+                "source": {"file": "docs/2-engineering/changes/…/proposal.md", "quote": "words the file holds"}}]}
+```
+
+`file` is read from `--root` (the folder of the yggdrasil checkout, `products/yggdrasil` of this tree). A question
+you cannot ground is `"needs-human": true` and the file is not sent. The text is what the run reads: it must stand
+alone, say what to do and what not to do, and name the file or the commit when it asks the run to read one (the run
+sees only its own copy of one leaf, not the umbrella).
+
+```sh
+python3 -I scripts/ygg-gate-check.py --root ROOT --ids q1,q2,q3 decisions-cited.json
+```
+
+## 4. Send it
+
+```sh
+scripts/ygg-gate-send.sh --project PROJECT --root ROOT --ids q1,q2,q3 [--wait 600] approve RUN GATE decisions-cited.json
+scripts/ygg-gate-send.sh --project PROJECT --root ROOT reject RUN GATE --reason "…" [--overrule F1,F2] --cite FILE --quote "…"
+```
+
+Never `ygg run approve` or `reject` by hand in a command with a time limit: the node after a gate runs inside that
+command, and a timeout cancels the run (it did, once). The script logs the answer to `gate-decisions.jsonl` beside
+the work folder and starts the command detached. Watch the run with `ygg view status`, or `--wait`.
+
+## 5. Tell the operator
+
+In the reply, list every delegated answer in a line: the gate, the question, the answer, the quote. Say which ones are
+your recommendation and not the artifact's. Put the same list in the body of the pull request the run opens, under
+"For the reviewer". The log file is the full record.
+
+## Do not
+
+- answer a gate before reading the pack and the linked artifacts;
+- send an answer whose quote you wrote from memory: the check refuses it, and it should;
+- number or write a backlog item from memory: read the accepted proposal's row first, and
+  `python3 -I scripts/backlog-brief.py --next-id` for the id;
+- merge, approve a pull request or use an admin bypass (`AGENTS.md`, invariant 3).
