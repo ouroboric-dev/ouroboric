@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scan the full git history of repos for secrets, with the pinned gitleaks image. Agent-run.
 # Each repo goes in as a git bundle: that carries a submodule's history too, and works with a
-# Podman machine that can't mount WSL paths. The container gets no network, and the host's registry
+# engine that sees only some paths of the host. The container gets no network, and the host's registry
 # credentials are never used (spec §16 item 7). Findings are redacted.
 #   scan-history.sh <repo dir>...      prints "clean", "LEAKS" or "ERROR" per repo; exits 1 if any isn't clean
 set -uo pipefail

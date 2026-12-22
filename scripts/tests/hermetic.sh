@@ -5,7 +5,7 @@
 # whole under env -i, and every script they start inherits that environment and nothing else.
 #   hermetic_enter "$@"   The first time: makes the test's folder T (mktemp -d) with T/home, T/gopath and T/bin, links
 #                         the tools named in HERMETIC_TOOLS from the caller's PATH into T/bin (never ygg, go or an
-#                         engine), puts fakes of podman and docker there that log to T/engine.calls and fail, records
+#                         engine), puts fakes of podman, docker and go there that log to T/engine.calls and fail, records
 #                         the stat of every ygg on the caller's PATH, of ~/go/bin/ygg and ~/.local/bin/ygg (and their
 #                         .build.txt), then runs the test again under
 #                         env -i HOME=T/home PATH=T/bin:/usr/bin:/bin GOPATH=T/gopath HERMETIC_T=T, with VERBOSE,
@@ -29,7 +29,11 @@ hermetic_enter() {
     T="$HERMETIC_T"
     BASEPATH="$T/bin:/usr/bin:/bin"
     # The guard of the guard: with a ygg or go of the machine in sight, or HOME or GOPATH outside T, nothing runs.
-    if [ "$PATH" != "$BASEPATH" ] || command -v ygg >/dev/null || command -v go >/dev/null ||
+    # A go of the distribution lives in /usr/bin, in sight of every PATH here: enter puts a fake go first, and the
+    # go that resolves must be one inside T (a fake of the test's own, or enter's, which fails).
+    local g
+    g="$(command -v go || true)"
+    if [ "$PATH" != "$BASEPATH" ] || command -v ygg >/dev/null || { [ -n "$g" ] && [ "${g#"$T"/}" = "$g" ]; } ||
       [ "${HOME#"$T"/}" = "$HOME" ] || [ "${GOPATH#"$T"/}" = "$GOPATH" ]; then
       echo "FAIL the test is not hermetic (PATH $PATH, HOME $HOME, GOPATH $GOPATH); nothing was run"
       exit 3
@@ -47,7 +51,7 @@ hermetic_enter() {
     f="$(command -v "$tool")" || { echo "hermetic: $tool is not installed" >&2; rm -rf -- "$t"; exit 1; }
     ln -s "$f" "$t/bin/$tool"
   done
-  for e in podman docker; do
+  for e in podman docker go; do
     printf '#!/bin/sh\necho "%s $*" >>"%s/engine.calls"\nexit 97\n' "$e" "$t" >"$t/bin/$e"
     chmod +x "$t/bin/$e"
   done

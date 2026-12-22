@@ -5,7 +5,7 @@
 #                     [--from-leaf LEAF] [--implementer AGENT:MODEL] [--models FILE] [--brief-note FILE] [--any-ygg]
 # The suite is the PUBLIC sample suite of the task (no hidden suite of smoke-notes exists); the agents never mount
 # it. Needs DIR/factory.yaml (it names the engine; this script never writes it), the credentials file, the
-# devcontainer CLI 0.89.0, jq and python3, the engine up, the bind mount present, and a checkout of `mimir`. It
+# devcontainer CLI 0.89.0, jq and python3, the engine up, and a checkout of `mimir`. It
 #   1. checks the engine, the tools and the task, and that the ygg is not stale: when a build from --odin does not
 #      give the ygg, the one from PATH, or YGG_CMD when it is one executable file (a YGG_CMD of several words is
 #      used unchecked, and the script says so), must have build facts (BINARY.build.txt, written by
@@ -50,21 +50,27 @@
 #   7. prints the evidence report (credentials removed) and keeps it in DIR/smoke-real-<time>/report.txt, with
 #      the ygg line; then the score; with --from-leaf, whether a finding took the repair path (ygg-repair-path.sh:
 #      raised, fixed, closed, or the missing step; also added to report.txt); and the COST read from the ledger.
-#      --clip copies the whole report.txt to the Windows clipboard (clip.exe, in WSL).
+#      --clip copies the whole report.txt to the clipboard (wl-copy or xclip).
 # The credentials are loaded by `. FILE` in the subshell that runs ygg, as the other smoke scripts do, and nothing
 # in this script echoes, greps for a value, or copies them. The exit code is the run's (0 done, 1 a node failed,
 # 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall clock ended it) or 2 for a refusal before it.
 # Defaults: DIR=$HOME/ygg-it, FILE=$HOME/.config/ouroboric/factory.env. For tests and other machines: YGG_CMD (how
-# ygg runs), YGG_ODIN (the odin folder), YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind), YGG_CLI_VERSION
+# ygg runs), YGG_ODIN (the odin folder), YGG_CLI_VERSION
 # (default 0.89.0). The engine environment comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-config.sh
+. "$HERE/lib/ygg-config.sh"
 any_ygg=0
-dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir" wall=90m dry=0 build=0 clip=0
+dir="" envfile="" tasks="$HERE/../../mimir" wall=90m dry=0 build=0 clip=0
 leaf="" implementer="" note="" models=""
 odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
 usage() { echo "usage: ygg-smoke-real.sh [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--odin DIR] [--wall TIME] [--clip] [--from-leaf LEAF] [--implementer AGENT:MODEL] [--models FILE] [--brief-note FILE] [--any-ygg]" >&2; exit 2; }
@@ -86,9 +92,10 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$envfile" ] || envfile="$(ygg_home)/factory.env" || exit 2
 fail() { echo "smoke-real: $*" >&2; exit 2; }
 task=smoke-notes
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 [[ $wall =~ ^[1-9][0-9]*[smh]$ ]] || fail "--wall is a number and s, m or h, such as 90m"
 # The implementer goes into a YAML line as it is, so its model has only the characters a model id needs.
 if [ -n "$implementer" ]; then
@@ -250,7 +257,6 @@ fi
 text="$(<"$example")"
 text="${text//@ENGINE@/$engine}"
 text="${text//@FOLDER@/$dir}"
-text="${text//@BIND@/$bind}"
 text="${text//@TASKS@/$grader_tasks}"
 text="${text//@SUITES@/$work/suites}"
 if [ "$need_router" -eq 0 ]; then
@@ -259,6 +265,7 @@ if [ "$need_router" -eq 0 ]; then
 fi
 if [ "$need_local" -eq 1 ]; then text+=$'\nmodels:\n'"  file: $models"; fi
 printf '%s\n' "$text" >"$work/factory.yaml"
+ygg_strip_mounts "$work/factory.yaml" # the engine sees the host's own paths: an example config may still carry mounts
 if grep -q '@[A-Z]*@' "$work/factory.yaml"; then fail "$work/factory.yaml still has a place to fill: $(grep -o '@[A-Z]*@' "$work/factory.yaml" | sort -u | tr '\n' ' ')"; fi
 if [ -n "$implementer" ]; then
   n="$(grep -c '^  implementer:' "$work/factory.yaml" || true)"
@@ -311,8 +318,8 @@ if ! eval "$ygg doctor --project '$project' --config '$work/factory.yaml'"; then
 after_run_notes() {
   if [ -n "$leaf" ]; then echo "smoke-real: after the run: ygg-repair-path.sh checks the repair path in the run's ledger (--from-leaf)"; fi
   if [ "$clip" -eq 1 ]; then
-    if command -v clip.exe >/dev/null 2>&1; then echo "smoke-real: after the run: report.txt is copied to the clipboard with clip.exe"
-    else echo "smoke-real: --clip needs clip.exe (WSL); the report will be in report.txt only"; fi
+    if tool="$(ygg_clip_name)"; then echo "smoke-real: after the run: report.txt is copied to the clipboard with $tool"
+    else echo "smoke-real: --clip needs wl-copy or xclip; the report will be in report.txt only"; fi
   fi
 }
 
@@ -366,8 +373,8 @@ if [ -n "$id" ] && [ -f "$project/.factory/runs/$id/ledger.jsonl" ]; then
 fi
 # The whole report.txt (the ygg line, the redacted evidence, the repair path) is what the founder pastes.
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1 && [ -f "$report" ]; then clip.exe <"$report"; echo "(report.txt copied to the clipboard)" >&2
-  else echo "smoke-real: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if [ -f "$report" ] && ygg_clip <"$report"; then echo "(report.txt copied to the clipboard)" >&2
+  else echo "smoke-real: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 echo "smoke-real: the folder is $work" >&2
 exit "$rc"

@@ -107,8 +107,7 @@ check "the stand-in's submit file is a ygg.retro/v1 document" jq -e 'keys == ["s
 new_case() {
   C="$(mktemp -d "$T/case.XXXXXX")"; mkdir -p "$C/it" "$C/fake"
   printf 'sandbox:\n  engine: unix://%s/engine.sock\n' "$C" >"$C/it/factory.yaml"
-  ln -s "$C/it" "$C/bind"
-  export YGG_BIND="$C/bind" FAKE_DIR="$C/fake" FAKE_ARGS_LOG="$C/args"; : >"$C/args"
+  export FAKE_DIR="$C/fake" FAKE_ARGS_LOG="$C/args"; : >"$C/args"
   unset FAKE_AFTER_TOOL FAKE_BAD_MODEL FAKE_STREAM FAKE_RETRY FAKE_NO_OUTPUT FAKE_OTHER_OUTPUT FAKE_DIRTY FAKE_NO_SETTLED FAKE_ADAPTER FAKE_NO_TOOL FAKE_RUN_RC FAKE_PULL_FAIL FAKE_RUN_FAIL FAKE_NO_ANSWER FAKE_SECOND_SESSION
 }
 run() {
@@ -275,7 +274,7 @@ check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/fac
 check "the operator's factory.yaml is as it was" [ "$(wc -l <"$C/it/factory.yaml")" -eq 2 ]
 check "the folder holds nothing of a host model server (no host port but its own, on 127.0.0.1)" bash -c '! grep -q -E "8088|ygg-models" "$1" "$2"' _ "$W/models.yaml" "$W/factory.yaml"
 check "the internal network was created, with the stand-in on it, publishing on 127.0.0.1 only" bash -c 'grep -q "^network create --internal smoke-pi-net-" "$1/podman.calls" && grep -q -E "^run -d --name smoke-pi-models-[0-9]+-[0-9]+ --network smoke-pi-net-[0-9]+-[0-9]+ -p 127\.0\.0\.1:[0-9]+:8080 " "$1/podman.calls"' _ "$C/fake"
-check "the stand-in's container is hardened and mounts only its own folder, read-only" bash -c 'l="$(grep "^run -d" "$1/podman.calls")"; case "$l" in *"--cap-drop=ALL"*"--read-only"*"-v $2/bind/"*"/standin:/standin:ro"*) exit 0 ;; *) exit 1 ;; esac' _ "$C/fake" "$C"
+check "the stand-in's container is hardened and mounts only its own folder, read-only" bash -c 'l="$(grep "^run -d" "$1/podman.calls")"; case "$l" in *"--cap-drop=ALL"*"--read-only"*"-v $2/it/"*"/standin:/standin:ro"*) exit 0 ;; *) exit 1 ;; esac' _ "$C/fake" "$C"
 check "the container and the network were removed" bash -c 'grep -q "^rm -f -t 0 smoke-pi-models-" "$1/podman.calls" && grep -q "^network rm smoke-pi-net-" "$1/podman.calls"' _ "$C/fake"
 check "the stand-in process ended" stopped
 check "nothing was pulled: the image was there" [ "$(podcalls '^pull')" -eq 0 ]

@@ -245,7 +245,7 @@ check "each project has its first commit" bash -c 'for p in "$1"/project-*; do g
 check "the spend journal is kept in the work folder" grep -q "XDG_STATE_HOME" "$S/ygg-smoke-content.sh"
 check "the config has no OPERATOR left" bash -c '! grep -q OPERATOR "$1/factory.yaml"' _ "$W"
 check "the config has the engine of DIR/factory.yaml" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
-check "the config has the bind mount of DIR" grep -q -F "{ host: $C/it, engine: /mnt/wsl/ygg-bind }" "$W/factory.yaml"
+check "the config has no mounts (the engine sees the host's own paths), whatever the kit's example had" bash -c '! grep -q -e mounts: -e /mnt/wsl "$1"' _ "$W/factory.yaml"
 check "the config has the kit's script path under --yggdrasil" grep -q -F "script: $U/odin/testdata/smoke-content/script.yaml" "$W/factory.yaml"
 check "the config has the libraries under --yggdrasil" grep -q -F "jormungandr: { dir: $U/jormungandr }" "$W/factory.yaml"
 check "both runs use that config" [ "$(grep -c -F -- "--config $W/factory.yaml" "$C/args")" -ge 2 ]

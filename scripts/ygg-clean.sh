@@ -3,7 +3,7 @@
 # leftover containers of that project's runs.
 #   ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]
 # The projects are the PROJECTs named, or every folder that holds .factory/runs at DIR, DIR/NAME or DIR/NAME/SUB
-# (default DIR $HOME/ygg-it), so DIR/smoke-real-TIME/project and DIR/proof-NAME-TIME/project. DIR/hidden-suites and
+# (default: the work folder, as lib/ygg-home.sh resolves it), so DIR/smoke-real-TIME/project and DIR/proof-NAME-TIME/project. DIR/hidden-suites and
 # DIR/dc are never entered. A PROJECT (and a --keep) is a name under DIR, else a folder. --keep P also keeps every
 # project inside the folder P, so `--keep DIR/proof-r1-X` keeps that proof run's project. A PROJECT or --keep under
 # DIR/hidden-suites is refused by its path, before the folder is entered.
@@ -23,7 +23,9 @@
 # (default /proc).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-dir="$HOME/ygg-it" dry=0
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+dir="" dry=0
 keeps=() named=()
 usage() { echo "usage: ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]" >&2; exit 2; }
 fail() { echo "ygg-clean: $*" >&2; exit 2; }
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
     *) named+=("$1"); shift ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 [ -d "$dir" ] || fail "no folder at $dir (--folder)"
 dir="$(cd -P "$dir" && pwd -P)"
 ygg="${YGG_CMD:-ygg}"

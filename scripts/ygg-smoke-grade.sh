@@ -2,11 +2,11 @@
 # Run the grader smoke (v0-H16): `ygg run` with scripted agents on a real engine, ending in the grade node, then
 # `ygg grade` again, on the reference solution and on an empty product of the task smoke-notes.
 #   ygg-smoke-grade.sh [--build] [--folder DIR] [--tasks DIR] [--odin DIR] [--limits] [--clip]
-#                      [--task ID --suite-dir DIR --reference DIR [--suite-engine DIR]]
+#                      [--task ID --suite-dir DIR --reference DIR]
 # The suite is the PUBLIC sample suite of the task (smoke-notes/sample-suite/tests): this script never reads or
 # writes a hidden suite. It copies the public suite into DIR/smoke-grade-<time>/suites/smoke-notes/v1/tests, and
 # that folder is the grader's suite_dir. Needs DIR/factory.yaml (it names the engine; this script never writes
-# it), the devcontainer CLI 0.89.0, jq and python3, the engine up, the bind mount present, and a checkout of
+# it), the devcontainer CLI 0.89.0, jq and python3, the engine up, and a checkout of
 # `mimir` (--tasks, default: the mimir folder next to this repo in the umbrella). It
 #   1. checks the engine (ygg-engine.sh), the tools and the task;
 #   2. makes DIR/smoke-grade-<time> with one project per case (reference, empty), each with a committed
@@ -27,22 +27,25 @@
 # the committed export of the project, and its own start.sh is what runs), `npm ci --omit=dev --no-bin-links` runs there and
 # node_modules is committed too, because the grader has no network. The scripted agents only write a README into
 # the leaf, so the run still ends in the grade node. The empty case is the same project without the files. The
-# engine must see DIR: when it is not under --folder, --suite-engine DIR2 is where the engine sees it (one more
-# sandbox.mounts entry). The engine's own output goes to files in the work folder, not to the screen, and the
+# engine sees the host's own paths. The engine's own output goes to files in the work folder, not to the screen, and the
 # summary has numbers only (reward, totals, categories as numbers without names): no scenario id or name is printed.
 # Without --suite-dir nothing of this applies and --reference is refused.
 # Exit 0 only when every check passes. The grader runs without a memory or CPU limit (grader.memory: none,
-# cpus: 0), because rootless Podman without cgroup delegation cannot apply them; --limits asks for 4g and 4 CPUs.
+# cpus: 0), so a host without cgroup delegation of memory and cpu still runs it; --limits asks for 4g and 4 CPUs.
 # Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_ODIN (the odin folder),
-# YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0). The engine environment
+# YGG_CLI_VERSION (default 0.89.0). The engine environment
 # comes from ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference="" suiteengine=""
+dir="" tasks="$HERE/../../mimir" limits=0 clip=0 build=0 task=smoke-notes suitedir="" reference=""
 odin="${YGG_ODIN:-$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)}"
-usage() { echo "usage: ygg-smoke-grade.sh [--folder DIR] [--tasks DIR] [--odin DIR] [--build] [--limits] [--clip] [--task ID --suite-dir DIR --reference DIR [--suite-engine DIR]]" >&2; exit 2; }
+usage() { echo "usage: ygg-smoke-grade.sh [--folder DIR] [--tasks DIR] [--odin DIR] [--build] [--limits] [--clip] [--task ID --suite-dir DIR --reference DIR]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --folder) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -51,15 +54,14 @@ while [ $# -gt 0 ]; do
     --task) [ $# -ge 2 ] || usage; task="$2"; shift 2 ;;
     --suite-dir) [ $# -ge 2 ] || usage; suitedir="$2"; shift 2 ;;
     --reference) [ $# -ge 2 ] || usage; reference="$2"; shift 2 ;;
-    --suite-engine) [ $# -ge 2 ] || usage; suiteengine="$2"; shift 2 ;;
     --build) build=1; shift ;;
     --limits) limits=1; shift ;;
     --clip) clip=1; shift ;;
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 fail() { echo "smoke-grade: $*" >&2; exit 2; }
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -72,7 +74,6 @@ case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '
 for tool in jq python3 podman git; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 [ -z "$suitedir" ] || [ -n "$reference" ] || fail "--suite-dir needs --reference (the reference solution of the task)"
 [ -n "$suitedir" ] || [ -z "$reference" ] || fail "--reference needs --suite-dir; without it the reference is the public sample suite's"
-[ -n "$suitedir" ] || [ -z "$suiteengine" ] || fail "--suite-engine needs --suite-dir"
 if [ -n "$suitedir" ]; then
   for tool in node npm; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed; the reference needs 'npm ci' on the host (the grader has no network)"; done
 fi
@@ -100,12 +101,7 @@ if [ -n "$suitedir" ]; then
   done
   [ -d "$reference/public" ] || fail "$reference/public is missing (--reference)"
   suite_cfg="$suitedir"
-  case "$suitedir" in
-    "$dir"/*) suite_needle="$bind${suitedir#"$dir"}" ;;
-    *)
-      [ -n "$suiteengine" ] || fail "the engine sees only $dir (as $bind); say where it sees $suitedir with --suite-engine DIR (a bind mount of it, like $bind)"
-      suite_needle="$suiteengine" ;;
-  esac
+  suite_needle="$suitedir" # the engine sees the host's own paths
 fi
 
 work="$dir/smoke-grade-$(date +%Y%m%d-%H%M%S)"
@@ -151,10 +147,7 @@ PY
 
 # config CASE: the factory.yaml of a case, on stdout.
 config() {
-  local memory=none cpus=0 more=""
-  # A suite folder the engine does not see through the first mount has a mount of its own.
-  case "$suite_cfg" in "$dir"/*) ;; *) more="
-    - { host: $suite_cfg, engine: $suiteengine }" ;; esac
+  local memory=none cpus=0
   [ "$limits" -eq 0 ] || { memory=4g cpus=4; }
   cat <<EOF
 mode: unattended
@@ -167,8 +160,6 @@ budget:
   per_day: { tokens: 1000000, turns: 1000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }$more
 grader:
   tasks_dir: $tasks
   suite_dir: $suite_cfg
@@ -347,8 +338,8 @@ echo "smoke-grade: the folder is $work"
 report="$work/report.txt"
 printf '%s\n' "${results[@]}" >"$report"
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1; then clip.exe <"$report"; echo "(copied to the clipboard)" >&2
-  else echo "smoke-grade: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if ygg_clip <"$report"; then echo "(copied to the clipboard)" >&2
+  else echo "smoke-grade: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 if [ "$bad" -ne 0 ]; then echo "smoke-grade: a check failed"; exit 1; fi
 echo "smoke-grade: every check passed"

@@ -69,7 +69,7 @@
 #      for it), `ygg report RUN`, after a run that ended 0 or 5 also `ygg record RUN` (it writes record.json and prints
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
 #      credentials' exact values, and is added to DIR/proof-NAME-TIME/report.txt (--clip copies this report to the
-#      Windows clipboard);
+#      clipboard);
 #      After a run that ended 0 or 5 the script prints the path of record.json and a line for the operator to fill,
 #      `ygg score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
@@ -98,10 +98,14 @@
 # A ygg with no facts, or other ones, is refused before anything is made ("run scripts/ygg-build.sh"); --any-ygg
 # skips the check and says so; a dry run prints the result and is not refused. A YGG_CMD of several words (or one
 # that is no executable file) is used unchecked, and the script says so in one line.
-# For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default /mnt/wsl/ygg-bind).
+# For tests and other machines: YGG_CMD (how ygg runs).
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
+. "$HERE/lib/clipboard.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
@@ -125,8 +129,8 @@ decisions="" decisions_set=0
 designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
-dir="$HOME/ygg-it" envfile="$HOME/.config/ouroboric/factory.env" tasks="$HERE/../../mimir"
-suites="$HOME/ygg-it/hidden-suites" ygg_dir="$(ygg_default_umbrella "$HERE")"
+dir="" envfile="" tasks="$HERE/../../mimir"
+suites="" ygg_dir="$(ygg_default_umbrella "$HERE")"
 while [ $# -gt 0 ]; do
   case "$1" in
     --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
@@ -173,6 +177,9 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$suites" ] || suites="$dir/hidden-suites"
+[ -n "$envfile" ] || envfile="$(ygg_home)/factory.env" || exit 2
 
 # 1. The flags.
 run_id_re='^[A-Za-z0-9][A-Za-z0-9._-]*$' # a run id is a folder name: never . or ..
@@ -232,7 +239,6 @@ safe_path() { # FLAG VALUE
   [[ $2 =~ ^[A-Za-z0-9._/@+-]+$ ]] || fail "$1 '$2' has a character outside A-Za-z0-9._/@+- (no spaces); it goes into factory.yaml"
 }
 safe_path --folder "$dir"; safe_path --tasks "$tasks"; safe_path --suites "$suites"; safe_path --yggdrasil "$ygg_dir"
-safe_path YGG_BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
 # A role goes into a YAML line as it is, so its model has only the characters a model id needs.
 role_ok() { # FLAG VALUE: sets agent_of and model_of
   local flag="$1" v="$2" agent model
@@ -435,7 +441,7 @@ if [ -z "$cont" ]; then
   fill RETRO_AGENT "$retro_agent"; fill RETRO_MODEL "$retro_model"
   fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
   fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
-  fill ENGINE "$engine"; fill FOLDER "$dir_abs"; fill BIND "${YGG_BIND:-/mnt/wsl/ygg-bind}"
+  fill ENGINE "$engine"
   fill REALMS "$(dirname "$(ygg_leaf "$ygg_dir" midgard-react)")"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
   fill TASKS "$tasks"; fill SUITES "$suites"
   # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.
@@ -572,7 +578,10 @@ run_part() {
   [ -z "$cont_what" ] || echo "proof-run: continuing run $cont: $cont_what"
   (
     load_env || { put "$work/run.rc" 2; exit 0; }
-    "${timeout_argv[@]}" "${run_argv[@]}" &
+    # The subshell this runs in ignores INT and HUP, and a signal that is ignored when a program starts stays ignored
+    # across timeout (coreutils 9.12 does not reset it): the run would never see the signal the trap forwards. env
+    # puts both back to their defaults first.
+    env --default-signal=INT,HUP "${timeout_argv[@]}" "${run_argv[@]}" &
     tp=$!
     put "$work/run.pid" "$tp"
     if stopped; then kill -s "$(cat "$work/run.stop")" "$tp" 2>/dev/null; fi
@@ -663,8 +672,8 @@ rep_start=0 # a continuation adds its report to report.txt; --clip copies the ne
 private "$report"
 evidence_part 2>&1 | redact | tee -a "$report" || true
 if [ "$clip" -eq 1 ]; then
-  if command -v clip.exe >/dev/null 2>&1 && [ -f "$report" ]; then tail -c +"$((rep_start + 1))" "$report" | clip.exe; echo "proof-run: the report copied to the clipboard"
-  else echo "proof-run: --clip needs clip.exe (WSL); the report is in $report" >&2; fi
+  if [ -f "$report" ] && tail -c +"$((rep_start + 1))" "$report" | ygg_clip; then echo "proof-run: the report copied to the clipboard"
+  else echo "proof-run: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
 fi
 echo "proof-run: the folder is $work"
 

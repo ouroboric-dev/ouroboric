@@ -7,7 +7,10 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORG="ouroboric-dev"
-DIR="${PR_BOT_DIR:-$HOME/.config/ouroboric/pr-bot}"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
+DIR="${PR_BOT_DIR:-}"
+[ -n "$DIR" ] || DIR="$(ouroboric_home)/pr-bot" || exit 2
 API="${PR_BOT_API:-https://api.github.com}"
 WEB="${PR_BOT_WEB:-https://github.com}"
 PORT="${PR_BOT_PORT:-8719}"

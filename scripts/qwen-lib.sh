@@ -8,7 +8,7 @@
 #   QWEN_ALIAS      the model's name in the list (qwen4-35b-a3b); the name OpenCode and Claude Code ask for
 #   QWEN_MODELS_SH  the script that reports the server (ygg-models.sh next to this file)
 #   QWEN_MODELS     the model list, passed as --models (ygg-models.sh's default list when unset)
-#   QWEN_FOLDER     the factory folder (factory.yaml), passed as --folder (ygg-models.sh's default, ~/ygg-it, when unset)
+#   QWEN_FOLDER     the factory folder (factory.yaml), passed as --folder (ygg-models.sh resolves it when unset: YGG_FOLDER, else config.yaml)
 # The server's URL comes from `ygg-models.sh status`, which prints `running on <URL>, loaded: <name|none>`.
 
 QWEN_HOME="${QWEN_HOME:-$HOME/.local/share/qwen-local}"

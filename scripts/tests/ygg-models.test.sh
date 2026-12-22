@@ -178,6 +178,7 @@ FAKE
 chmod +x "$T/fakes/"* "$T/engine.sh" "$T/bin/curl" "$T/dl-impl" "$T/hfbin/hf" "$T/uvxbin/uvx"
 export YGG_CMD="$T/fakes/ygg" YGG_ENGINE_SH="$T/engine.sh" YGG_GPU_SH="$T/fakes/gpu.sh" FAKE_ST="$ST"
 export YGG_MODELS_POLL=0.1 YGG_MODELS_TIMEOUT=2
+export YGG_FOLDER="$HOME/work" # the work folder of the tests: no default is guessed
 LIST="$T/models.yaml"; : >"$LIST"
 
 reset() { # a clean engine, and a list that names $W
@@ -229,10 +230,10 @@ check "start: the gate learns its port from the environment" eval 'runline | gre
 check "start: the preset from ygg is in the state folder" \
   eval '[ "$(cat "$ST/preset.ini")" = "$(printf "version = 1\n[qwen3.8-27b]\nmodel = /models/model.gguf")" ]'
 check "start: it reads the list with ygg models server and models preset, from the file given" \
-  eval 'grep -q -F "ygg models server --config $HOME/ygg-it/factory.yaml $LIST" "$T/ygg.log" && grep -q -F "ygg models preset $LIST" "$T/ygg.log"'
+  eval 'grep -q -F "ygg models server --config $YGG_FOLDER/factory.yaml $LIST" "$T/ygg.log" && grep -q -F "ygg models preset $LIST" "$T/ygg.log"'
 check "start: every podman call goes through ygg-engine.sh run" \
   eval '[ "$(grep -c -- "-- podman" "$T/engine.log")" = "$(wc -l <"$T/podman.log")" ]'
-check "start: it checks the GPU first" eval '[ "$(head -n 1 "$T/gpu.log")" = "gpu check --folder $HOME/ygg-it" ]'
+check "start: it checks the GPU first" eval '[ "$(head -n 1 "$T/gpu.log")" = "gpu check --folder $YGG_FOLDER" ]'
 check "start: the image existed, so it was not built" eval '! grep -q "models build" "$T/ygg.log"'
 check "start: the image is looked up by the tag ygg models image prints" eval 'logged "image exists ygg-models:abc123"'
 check "start: it creates the network, internal, when it is absent" eval 'logged "network create --internal ygg-models"'
@@ -284,11 +285,11 @@ check "start: a list that ygg refuses stops with ygg's message, and no engine ca
 # the GPU
 reset; touch "$SD/image"; echo "missing: stale spec" >"$T/gpu.state"
 run bash "$M" --models "$LIST" start
-check "start: a stale CDI spec is set up again, then the server starts" \
-  eval '[ $rc = 0 ] && grep -q "^gpu setup" "$T/gpu.log" && logged "run -d"'
+check "start: a stale CDI spec stops and names ygg-gpu.sh setup (it needs sudo: never run in the middle of a start)" \
+  eval '[ $rc != 0 ] && has "ygg-gpu.sh setup" && ! grep -q "^gpu setup" "$T/gpu.log" && [ ! -e "$T/podman.log" ]'
 reset; touch "$SD/image"; echo "missing: toolkit" >"$T/gpu.state"
 run bash "$M" --models "$LIST" start
-check "start: any other missing GPU state stops and names ygg-gpu.sh setup" \
+check "start: a missing toolkit stops and names ygg-gpu.sh setup" \
   eval '[ $rc != 0 ] && has "ygg-gpu.sh setup" && ! grep -q "^gpu setup" "$T/gpu.log" && [ ! -e "$T/podman.log" ]'
 
 # a container that exits while starting
@@ -309,14 +310,18 @@ check "start: a stopped container of that name is removed, then the server start
   eval '[ $rc = 0 ] && logged "rm -f ygg-models" && logged "run -d"'
 
 # the default list
-reset; touch "$SD/image"; mkdir -p "$HOME/.config/ygg"; : >"$HOME/.config/ygg/models.yaml"
+reset; touch "$SD/image"; mkdir -p "$HOME/.ygg"; : >"$HOME/.ygg/models.yaml"
 run bash "$M" start
-check "the list defaults to ~/.config/ygg/models.yaml" \
-  eval '[ $rc = 0 ] && grep -q -F "ygg models server --config $HOME/ygg-it/factory.yaml $HOME/.config/ygg/models.yaml" "$T/ygg.log"'
+check "the list defaults to ~/.ygg/models.yaml" \
+  eval '[ $rc = 0 ] && grep -q -F "ygg models server --config $YGG_FOLDER/factory.yaml $HOME/.ygg/models.yaml" "$T/ygg.log"'
+reset; touch "$SD/image"; mkdir -p "$T/yhome"; : >"$T/yhome/models.yaml"
+YGG_HOME="$T/yhome" run bash "$M" start
+check "YGG_HOME moves the default list" \
+  eval '[ $rc = 0 ] && grep -q -F "ygg models server --config $YGG_FOLDER/factory.yaml $T/yhome/models.yaml" "$T/ygg.log"'
 reset; touch "$SD/image"; mkdir -p "$T/xdg/ygg"; : >"$T/xdg/ygg/models.yaml"
 XDG_CONFIG_HOME="$T/xdg" run bash "$M" start
-check "XDG_CONFIG_HOME moves the default list" \
-  eval '[ $rc = 0 ] && grep -q -F "ygg models server --config $HOME/ygg-it/factory.yaml $T/xdg/ygg/models.yaml" "$T/ygg.log"'
+check "XDG_CONFIG_HOME is not read" \
+  eval '[ $rc = 0 ] && ! grep -q -F "$T/xdg" "$T/ygg.log"'
 
 # the folder: factory.yaml names the engine; ygg models build needs it, and so do the engine and GPU scripts
 reset
@@ -325,8 +330,8 @@ check "start --folder DIR: DIR goes to ygg-engine.sh, ygg-gpu.sh and ygg models 
   eval '[ $rc = 0 ] && ! grep -v -F -e "--folder $T/fdir" "$T/engine.log" && grep -q -F -- "--folder $T/fdir" "$T/gpu.log" && grep -q -F "models build --config $T/fdir/factory.yaml" "$T/engine.log"'
 reset
 run bash "$M" --models "$LIST" start
-check "start without --folder: the folder defaults to ~/ygg-it, in the build too" \
-  eval 'grep -q -F "models build --config $HOME/ygg-it/factory.yaml" "$T/engine.log" && grep -q -F -- "--folder $HOME/ygg-it" "$T/engine.log"'
+check "start without --folder: the folder is YGG_FOLDER, in the build too" \
+  eval 'grep -q -F "models build --config $YGG_FOLDER/factory.yaml" "$T/engine.log" && grep -q -F -- "--folder $YGG_FOLDER" "$T/engine.log"'
 run bash "$M" --models
 check "--models with no file is a usage error" eval '[ $rc = 2 ] && has usage'
 run bash "$M" --folder
@@ -488,7 +493,7 @@ check "setup: the first start leaves the missing chat template out of the preset
 check "setup: the template is saved in the weights folder, with the fix" \
   eval '[ -f "$W2/chat-template.jinja" ] && grep -q -F "<|im_start|>system" "$W2/chat-template.jinja"'
 check "setup: the build goes through the engine with the folder's factory.yaml, and the server starts from the list given" \
-  eval 'grep -q "^engine run.* -- $T/fakes/ygg models build --config $HOME/ygg-it/factory.yaml" "$T/engine.log" && grep -q -F "ygg models preset $NL" "$T/ygg.log" && grep -q -F "ygg models server --config $HOME/ygg-it/factory.yaml " "$T/ygg.log"'
+  eval 'grep -q "^engine run.* -- $T/fakes/ygg models build --config $YGG_FOLDER/factory.yaml" "$T/engine.log" && grep -q -F "ygg models preset $NL" "$T/ygg.log" && grep -q -F "ygg models server --config $YGG_FOLDER/factory.yaml " "$T/ygg.log"'
 check "setup: it says what each step did" \
   eval 'has "gpu: set up" && has "model list: written" && has "download: $GG: done" && has "image: built" && has "server: started" && has "load: qwen3.8-27b: loaded" && has "template: saved"'
 cp "$NL" "$T/list.before"; : >"$T/all.log"; : >"$T/dl.log"; : >"$T/podman.log"; : >"$T/curl.log"
@@ -521,10 +526,10 @@ check "setup: a new list that ygg refuses (no sandbox.mounts covers it) stops be
 unset FAKE_YGG_REFUSE
 
 # the default folders
-sreset; sed -i "s|^WEIGHTS=.*|WEIGHTS=$HOME/ygg-it/models/weights|; s|^STATE=.*|STATE=$HOME/ygg-it/models/state|" "$T/server.out"
+sreset; sed -i "s|^WEIGHTS=.*|WEIGHTS=$YGG_FOLDER/models/weights|; s|^STATE=.*|STATE=$YGG_FOLDER/models/state|" "$T/server.out"
 PATH="$T/hfbin:$PATH" run bash "$M" --models "$NL" setup --price 1:2
 check "setup: the folders default to <folder>/models/weights and <folder>/models/state, and the price without cache_read" \
-  eval '[ $rc = 0 ] && [ "$(lf weights "$NL")" = "$HOME/ygg-it/models/weights" ] && [ "$(lf state "$NL")" = "$HOME/ygg-it/models/state" ] && grep -q -E "^    price: \{input: 1, output: 2\}" "$NL" && [ -d "$HOME/ygg-it/models/weights" ] && [ -d "$HOME/ygg-it/models/state" ]'
+  eval '[ $rc = 0 ] && [ "$(lf weights "$NL")" = "$YGG_FOLDER/models/weights" ] && [ "$(lf state "$NL")" = "$YGG_FOLDER/models/state" ] && grep -q -E "^    price: \{input: 1, output: 2\}" "$NL" && [ -d "$YGG_FOLDER/models/weights" ] && [ -d "$YGG_FOLDER/models/state" ]'
 rm -rf "${HOME:?}/ygg-it"
 
 # downloads
@@ -537,7 +542,9 @@ PATH="$T/uvxbin:$PATH" run bash "$M" --models "$NL" setup "${SETUP[@]}"
 check "setup: without hf on PATH, the download goes through uvx --from huggingface_hub hf" \
   eval '[ $rc = 0 ] && grep -q -x -F "uvx --from huggingface_hub hf download unsloth/Qwen3.8-27B-GGUF $GG --revision main --local-dir $W2" "$T/dl.log" && [ -f "$W2/$GG" ]'
 sreset
-run bash "$M" --models "$NL" setup "${SETUP[@]}"
+# a host may have uvx in /usr/bin: this PATH is the system's tools without uv, uvx and hf
+mkdir -p "$T/nouv"; find /usr/bin /bin -maxdepth 1 \( -type f -o -type l \) ! -name uv ! -name uvx ! -name hf -exec ln -sf {} "$T/nouv/" \; 2>/dev/null
+PATH="$T/bin:$T/nouv" run bash "$M" --models "$NL" setup "${SETUP[@]}"
 check "setup: with neither hf nor uvx, it refuses naming both, before anything changes" \
   eval '[ $rc != 0 ] && has "neither hf nor uvx" && [ ! -e "$T/gpu.log" ] && [ ! -e "$T/cfg" ] && [ ! -e "$T/podman.log" ]'
 sreset; export FAKE_DL_FAIL=1
@@ -680,7 +687,7 @@ check "no command is a usage error" eval '[ $rc = 2 ] && has usage'
 run bash "$M" frobnicate
 check "an unknown command is a usage error" eval '[ $rc = 2 ] && has usage'
 check "the script never sets CONTAINER_HOST, and never evals or sources the lines of ygg" \
-  eval '! grep -v "^[[:space:]]*#" "$M" | grep -E "CONTAINER_HOST|\beval\b|^[[:space:]]*(source|\.)[[:space:]]"'
+  eval '! grep -v "^[[:space:]]*#" "$M" | grep -v "^\. \"\$HERE/lib/" | grep -E "CONTAINER_HOST|\beval\b|^[[:space:]]*(source|\.)[[:space:]]"'
 EX="$S/testdata/models/models.example.yaml"
 check "the example list exists, and names no local path or operator" \
   eval '[ -f "$EX" ] && ! grep -E "/home/|/Users/|/mnt/|/root/" "$EX" && ! grep -w -F -e "$(id -un)" -e "$(basename "$HOME")" "$EX" && grep -q "weights: /abs/" "$EX" && grep -q "state: /abs/" "$EX"'

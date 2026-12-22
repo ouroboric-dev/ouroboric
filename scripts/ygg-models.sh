@@ -56,12 +56,11 @@
 #                                             unless that line is found exactly once) and save it as
 #                                             <WEIGHTS>/chat-template.jinja, which the list's `chat-template-file:
 #                                             /models/chat-template.jinja` uses at the next start (stop, then start)
-# DIR (default $HOME/ygg-it) holds factory.yaml, which names the engine (sandbox.engine): it is passed to ygg-engine.sh
-# and ygg-gpu.sh as --folder, and `ygg models server` and `ygg models build` read DIR/factory.yaml. The engine is a
-# Podman machine that sees the host's files only through factory.yaml's `sandbox.mounts`: both the weights and the
-# state folder of the list must be under a folder of those mounts (for the founder's setup, under ~/ygg-it), and
-# `ygg models server --config` refuses a folder that none covers (its error names sandbox.mounts).
-# FILE is the operator's model list (default ${XDG_CONFIG_HOME:-$HOME/.config}/ygg/models.yaml; an example is
+# DIR is the work folder (--folder, YGG_FOLDER, then config.yaml: lib/ygg-home.sh). It holds factory.yaml, which names
+# the engine (sandbox.engine): it is passed to ygg-engine.sh and ygg-gpu.sh as --folder, and `ygg models server` and
+# `ygg models build` read DIR/factory.yaml. The engine runs on this host and sees its paths as they are; where
+# factory.yaml still has `sandbox.mounts`, both the weights and the state folder of the list must be under one of them.
+# FILE is the operator's model list (default $YGG_HOME/models.yaml, ~/.ygg/models.yaml; an example is
 # scripts/testdata/models/models.example.yaml). This script never parses it: `ygg models server --config
 # DIR/factory.yaml FILE` prints the server's eight lines NAME=, NETWORK=, PORT=, HOST_PORT=, WEIGHTS=, STATE=,
 # ENGINE_WEIGHTS=, ENGINE_STATE= (read as data, never evaluated; the last two are the folders as the engine sees
@@ -71,8 +70,8 @@
 # per file to download (each a word; this script checks each path is relative and stays under the weights folder).
 # The container: named NAME, on NETWORK alone (an internal network), --device nvidia.com/gpu=all, --cap-drop=ALL and
 # --security-opt=no-new-privileges, the engine-side weights at /models and state at /etc/ygg-models (both read-only), 127.0.0.1:<HOST_PORT> published to 8080 (the only
-# published port), and YGG_MODELGATE_PORT=<PORT> for the gate. `start` first runs ygg-gpu.sh check: a stale CDI spec
-# is set up again by ygg-gpu.sh setup; any other missing state stops and names `scripts/ygg-gpu.sh setup`. The first
+# published port), and YGG_MODELGATE_PORT=<PORT> for the gate. `start` first runs ygg-gpu.sh check: a missing
+# toolkit, spec or a stale spec stops and names `scripts/ygg-gpu.sh setup` (it needs sudo, so start never runs it). The first
 # image build is long (CUDA). When the container exits while starting, `start` prints the end of its log: a bad
 # preset key stops the router.
 # Exit codes: 0 done; 1 failed; 2 bad usage, or the engine does not answer; 3 (status) not running.
@@ -83,6 +82,8 @@
 # load), YGG_MODELS_POLL (1 second between polls).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 ygg="${YGG_CMD:-ygg}"
 engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
 gpu_sh="${YGG_GPU_SH:-$HERE/ygg-gpu.sh}"
@@ -99,8 +100,8 @@ usage() {
 }
 die() { echo "ygg-models: $*" >&2; exit 1; }
 bad() { echo "ygg-models: $*; nothing was changed" >&2; exit 2; }
-list="${XDG_CONFIG_HOME:-$HOME/.config}/ygg/models.yaml"
-dir="$HOME/ygg-it"
+list=""
+dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --models) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
@@ -108,6 +109,8 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$list" ] || list="$(ygg_home)/models.yaml" || exit 2
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
 new_weights="" new_state="" price="" want_model="" clean_state="" clean_weights=""
@@ -279,14 +282,9 @@ do_start() {
     gpu_out="$("$gpu_sh" check --folder "$dir" 2>&1)" || rc=$?
     case "$rc" in
       0) printf '%s\n' "$gpu_out" | tail -n 1 ;;
-      3)
-        if printf '%s\n' "$gpu_out" | grep -qx 'missing: stale spec'; then
-          echo "ygg-models: the CDI spec is stale; setting it up again"
-          "$gpu_sh" setup --folder "$dir" || die "scripts/ygg-gpu.sh setup failed"
-        else
-          printf '%s\n' "$gpu_out" >&2
-          die "the GPU is not ready for the engine; run scripts/ygg-gpu.sh setup"
-        fi ;;
+      3) # the fix needs sudo: never run in the middle of a start
+        printf '%s\n' "$gpu_out" >&2
+        die "the GPU is not ready for the engine; run scripts/ygg-gpu.sh setup" ;;
       *) printf '%s\n' "$gpu_out" >&2; exit "$rc" ;;
     esac
   fi

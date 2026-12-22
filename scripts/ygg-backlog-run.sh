@@ -24,11 +24,13 @@
 # before a run that is not on a local model.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" config="" source="" ref=main yref="" umbrella="$(ygg_default_umbrella "$HERE")" dry=0 any_ygg=0 item=""
+dir="" config="" source="" ref=main yref="" umbrella="$(ygg_default_umbrella "$HERE")" dry=0 any_ygg=0 item=""
 usage() { echo "usage: ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--ygg-ref REF] [--yggdrasil DIR] [--dry-run] [--any-ygg] B-nnn" >&2; exit 2; }
 fail() { echo "backlog-run: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$item" ] || usage; item="$1"; shift ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
 [ -n "$item" ] || usage
 [[ $item =~ ^B-[0-9]+$ ]] || fail "'$item' is not a backlog item id (B-nnn)"
 for tool in git python3; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done

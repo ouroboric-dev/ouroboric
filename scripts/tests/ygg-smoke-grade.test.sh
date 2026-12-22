@@ -131,8 +131,7 @@ verb="$1"; [ "$verb" != sandbox ] || verb=build
 FAKE_VERB="$verb" exec "$(dirname "$0")/ygg" "$@"
 EOF
 chmod +x "$T/bin/ygg-cmd"
-export YGG_CMD="$T/bin/ygg-cmd" YGG_BIND="$T/bind" YGG_ODIN="$T/odin"
-mkdir -p "$T/bind"
+export YGG_CMD="$T/bin/ygg-cmd" YGG_ODIN="$T/odin"
 D="$T/it"
 newest() { find "$D" -maxdepth 1 -type d -name "$1" | sort | tail -n 1; } # the newest folder the script made
 gargs=(--folder "$D" --tasks "$M" --odin "$T/odin")
@@ -281,30 +280,31 @@ EOF
 printf '#!/usr/bin/env bash\necho v24.0.0\n' >"$T/npmbin/node"
 chmod +x "$T/npmbin/npm" "$T/npmbin/node"
 hsum() { (cd "$1" && find . -type f -exec cksum {} + | sort | cksum; find "$1" | sort | cksum); }
-hargs=("${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$R" --suite-engine /engine/suites)
+hargs=("${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$R")
 PATH="$T/npmbin:$PATH"
 sleep 1
 run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$H"
 check "--suite-dir without --reference is refused" test "$rc" -eq 2
 run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --reference "$R"
 check "--reference without --suite-dir is refused" test "$rc" -eq 2
-run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$T/nowhere" --reference "$R" --suite-engine /engine/suites
+run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$T/nowhere" --reference "$R"
 check "a suite folder that is missing is refused" test "$rc" -eq 2
-run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$T/nowhere" --suite-engine /engine/suites
+run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$T/nowhere"
 check "a reference folder that is missing is refused" test "$rc" -eq 2
 run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$R"
-check "a suite folder outside the work folder with no --suite-engine is refused" test "$rc" -eq 2
-check "and the refusal says what the engine needs" has "--suite-engine"
+check "a suite folder outside the work folder needs nothing more: the engine sees the host's own paths" test "$rc" -eq 0
+run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$H" --reference "$R" --suite-engine /engine/suites
+check "--suite-engine is gone: a usage error" bash -c "[ $rc = 2 ] && grep -q usage '$T/out'"
 hbefore="$(hsum "$H")"
 sleep 1
-FAKE_PRINT_ID=1 FAKE_NPM_LOG="$T/npm.log" FAKE_SUITE_SRC=/engine/suites/client-gallery-lite/v2/tests run "$S/ygg-smoke-grade.sh" "${hargs[@]}"
+FAKE_PRINT_ID=1 FAKE_NPM_LOG="$T/npm.log" FAKE_SUITE_SRC="$H/client-gallery-lite/v2/tests" run "$S/ygg-smoke-grade.sh" "${hargs[@]}"
 check "a run against a suite folder passes and exits 0" test "$rc" -eq 0
 w="$(newest "smoke-grade-*")"
 check "the output says the suite folder is used as it is" has "not copied"
 check "the suite store is untouched" test "$(hsum "$H")" = "$hbefore"
 check "the work folder holds no copy of the suite" test -z "$(find "$w" -name manifest.json -not -path '*/node_modules/*' -o -name test.sh -not -path '*/node_modules/*' -o -type d -name suites | head -n 1)"
 check "the grader's suite_dir is the store, as it is" grep -q "suite_dir: $H\$" "$w/reference/factory.yaml"
-check "and the engine is told where it sees the store" grep -q "{ host: $H, engine: /engine/suites }" "$w/reference/factory.yaml"
+check "and the config names the store by its own path, with no mount" bash -c 'grep -q -F "suite_dir: $1" "$2" && ! grep -q mounts "$2"' _ "$H" "$w/reference/factory.yaml"
 P="$w/reference/project"
 check "the reference files are at the project root" test -f "$P/server.mjs" -a -f "$P/public/index.html" -a -f "$P/package.json" -a -f "$P/package-lock.json" -a -f "$P/start.sh"
 check "solve.sh is not copied" test ! -e "$P/solve.sh"
@@ -357,8 +357,8 @@ check "an empty product that grades 1 fails the smoke (suite folder)" has "FAIL 
 sleep 1
 mkdir -p "$D/inside/client-gallery-lite/v2/tests"; cp "$H/client-gallery-lite/v2/tests/"* "$D/inside/client-gallery-lite/v2/tests/"
 run "$S/ygg-smoke-grade.sh" "${gargs[@]}" --task client-gallery-lite --suite-dir "$D/inside" --reference "$R"
-check "a suite folder under the folder of --folder needs no --suite-engine" test "$rc" -eq 0
-check "and adds no mount" test "$(grep -c 'host:' "$(newest "smoke-grade-*")/reference/factory.yaml")" -eq 1
+check "a suite folder under the folder of --folder passes too" test "$rc" -eq 0
+check "and the config has no mount" test "$(grep -c 'host:' "$(newest "smoke-grade-*")/reference/factory.yaml")" -eq 0
 
 fi
 

@@ -21,7 +21,7 @@
 # approval and the rejection are not started when the run did not stop at that escalation. The scripted agents
 # answer from testdata/smoke-review-loop/ whatever they are told, so nothing here shows what a model would do.
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
-# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), podman, jq, git and oasdiff:
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0), podman, jq, git and oasdiff:
 # Odin asks the HOST's oasdiff whether a contract change breaks a client, and with none no contract gate passes by
 # itself. --yggdrasil is the folder that holds odin, voluspa and the three realms (default: the yggdrasil folder
 # beside this repo): it is the realm store, and its voluspa the graph store. --design is the design input of the run
@@ -31,17 +31,18 @@
 # which is kept: the project, the config, the output of the three commands (run.txt, approve.txt, reject.txt),
 # fault.txt and report.txt. The run's day budget is kept there too, apart from the operator's. Exit 0 every check
 # passed, 1 a check failed, 2 refused before any run.
-# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount,
-# default /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0), YGG_ENGINE_CHECK=0 (skips ygg-engine.sh) and
+# Defaults: DIR=$HOME/ygg-it. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0), YGG_ENGINE_CHECK=0 (skips ygg-engine.sh) and
 # YGG_SMOKE_POLL (the seconds between two looks at the ledger while the run goes on, default 1).
 # shellcheck disable=SC2016 # the $ in the jq filters is jq's
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=0 any_ygg=0
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" design="" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-review-loop.sh [--build] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-review-loop: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -54,7 +55,8 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}" poll="${YGG_SMOKE_POLL:-1}"
+dir="$(ygg_folder "$dir")" || exit 2
+poll="${YGG_SMOKE_POLL:-1}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
   engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
@@ -117,8 +119,6 @@ budget:
   per_day: { tokens: 2000000, turns: 2000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 graphs:

@@ -27,17 +27,19 @@
 # run, whose output goes through a filter that removes the values; this script never prints it. --dry-run prints the plan
 # and starts nothing (step 1 is not run; the credentials are not loaded).
 # Needs: DIR/../factory.yaml or --folder DIR/factory.yaml (it names sandbox.engine; never written), what ygg-engine.sh
-# checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_BIND (default /mnt/wsl/ygg-bind), YGG_ENGINE_CHECK=0 as in
+# checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_ENGINE_CHECK=0 as in
 # experiment-freeze-proof.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
 spec_note=""
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" keep_source="" out="" task=""
-brief="$HERE/testdata/loop-tasks/slotbook/1/instruction.md" envfile="$HOME/.config/ouroboric/factory.env"
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" keep_source="" out="" task=""
+brief="$HERE/testdata/loop-tasks/slotbook/1/instruction.md" envfile=""
 wall="2h" dry=0 any_ygg=0 describe=""
 usage() { echo "usage: experiment-frozen-task.sh --out DIR [--brief FILE] [--task ID] [--spec-note TEXT] [--source-outputs DIR] [--keep-source DIR] [--env FILE] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--wall TIME] [--describe-contracts] [--dry-run] [--any-ygg]" >&2; exit 2; }
 fail() { echo "experiment-frozen-task: $*" >&2; exit 2; }
@@ -60,8 +62,9 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+dir="$(ygg_folder "$dir")" || exit 2
+[ -n "$envfile" ] || envfile="$(ygg_home)/factory.env" || exit 2
 [ -n "$out" ] || usage
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
 for tool in jq python3 git uv timeout; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 [ -f "$brief" ] || fail "no brief at $brief (--brief)"
 brief="$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")"
@@ -136,8 +139,6 @@ budget:
   per_day: { tokens: 12000000, turns: 1200 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 graphs:

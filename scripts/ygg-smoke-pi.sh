@@ -26,7 +26,7 @@
 # `smoke-pi: PASS` or `smoke-pi: FAIL (<first reason>)`.
 # The smoke does not run an OpenRouter model or an image: those need the network or a picture (spec §3.3 and §7).
 # Needs: DIR/factory.yaml (it names the engine in sandbox.engine; this script never writes it), what ygg-engine.sh
-# checks (the engine up and rootless, the devcontainer CLI 0.89.0, the bind mount), podman, curl, jq, python3 and git;
+# checks (the engine up and rootless, the devcontainer CLI 0.89.0), podman, curl, jq, python3 and git;
 # an image with python3 for the stand-in on the engine (YGG_PI_STANDIN_IMAGE, default docker.io/library/python:3.13-slim,
 # pulled when the engine lacks it; the smoke's own run is the only thing that pulls). --yggdrasil is the folder that holds
 # odin, gleipnir and the realms (default: the yggdrasil folder beside this repo). It refuses when its gleipnir has no
@@ -38,16 +38,17 @@
 # Exit 0 every check passed, 1 a check failed, 2 refused before the run (the engine does not answer, a tool, a file or
 # the adapter is missing, the ygg is stale), with nothing started.
 # Defaults: DIR=$HOME/ygg-it, the folder of factory.yaml, as the other smokes use it; the smoke writes only its own
-# folder there. For tests and other machines: YGG_CMD (how ygg runs), YGG_BIND (the bind mount, default
-# /mnt/wsl/ygg-bind), YGG_CLI_VERSION (default 0.89.0), YGG_ENGINE_CHECK=0 (skips ygg-engine.sh) and
-# YGG_PI_STANDIN_IMAGE.
+# folder there. For tests and other machines: YGG_CMD (how ygg runs), YGG_CLI_VERSION (default 0.89.0),
+# YGG_ENGINE_CHECK=0 (skips ygg-engine.sh) and YGG_PI_STANDIN_IMAGE.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
+. "$HERE/lib/ygg-home.sh"
 # shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
 . "$HERE/ygg-build-facts.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
 . "$HERE/lib/ygg-leaf.sh"
-dir="$HOME/ygg-it" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0
+dir="" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-pi.sh [--build] [--folder DIR] [--yggdrasil DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-pi: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -59,7 +60,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-bind="${YGG_BIND:-/mnt/wsl/ygg-bind}"
+dir="$(ygg_folder "$dir")" || exit 2
 image="${YGG_PI_STANDIN_IMAGE:-docker.io/library/python:3.13-slim}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
@@ -108,8 +109,6 @@ cp "$data/standin.py" "$data/submit.json" "$work/standin/"
 chmod 755 "$work/standin"
 chmod 644 "$work/standin/standin.py" "$work/standin/submit.json"
 
-# eng PATH: where the engine (the Podman machine) sees a path under DIR: at the bind mount.
-eng() { echo "$bind${1#"$dir"}"; }
 suffix="$$-$(date +%s)"
 server="smoke-pi-models-$suffix" network="smoke-pi-net-$suffix" gate=8089 model=standin
 host_port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -144,8 +143,6 @@ budget:
   per_day: { tokens: 2000000, turns: 2000 }
 sandbox:
   engine: $engine
-  mounts:
-    - { host: $dir, engine: $bind }
 realms:
   dir: $realms_dir
 models:
@@ -185,12 +182,12 @@ if ! podman image exists "$image" >/dev/null 2>&1; then
   podman pull -q "$image" >/dev/null || refuse "smoke-pi: could not pull $image; set YGG_PI_STANDIN_IMAGE to an image on the engine that has python3"
 fi
 # The stand-in is hardened (no capabilities, no new privileges, a read-only root) and, where the engine allows it, has
-# a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (Podman on WSL2) refuses
+# a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (cgroups not delegated to the user) refuses
 # the limits; the stand-in then starts without them and the report says so. Nothing else is loosened.
 start_standin() {
   podman run -d --name "$server" --network "$network" -p "127.0.0.1:$host_port:8080" \
     --cap-drop=ALL --security-opt no-new-privileges --read-only "$@" \
-    -v "$(eng "$work/standin"):/standin:ro" "$image" \
+    -v "$work/standin:/standin:ro" "$image" \
     python3 -I -B /standin/standin.py --model "$model" --router-port 8080 --gate-port "$gate" --submit-file /standin/submit.json \
     >/dev/null
 }

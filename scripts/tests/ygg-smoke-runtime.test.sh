@@ -25,7 +25,7 @@ unset YGG_ENGINE_CHECK
 # The script under test sits next to a stand-in ygg-engine.sh, as in the tree.
 mkdir -p "$T/tree/scripts" "$T/tree/yggdrasil"
 cp "$S/ygg-smoke-runtime.sh" "$T/tree/scripts/"
-mkdir -p "$T/tree/scripts/lib"; cp "$S/lib/ygg-leaf.sh" "$T/tree/scripts/lib/"
+mkdir -p "$T/tree/scripts/lib"; cp "$S/lib/ygg-leaf.sh" "$S/lib/ygg-home.sh" "$T/tree/scripts/lib/"
 cat >"$T/tree/scripts/ygg-engine.sh" <<'EOF2'
 #!/usr/bin/env bash
 echo "engine $*" >>"$FAKE_CALLS"
@@ -97,10 +97,8 @@ esac
 exit 0
 EOF2
 chmod +x "$T/bin/podman"
-# The engine sees the folder at the bind mount (a link here), as the Podman machine does.
-export YGG_BIND="$T/bind"
 export PATH="$T/bin:$PATH" FAKE_CALLS="$T/calls" FAKE_STORE="$T/store" FAKE_START_SRC="$Y/niflheim-local/templates/product/start.sh"
-D="$T/it"; mkdir -p "$D"; ln -s "$D" "$YGG_BIND"
+D="$T/it"; mkdir -p "$D"
 runit() { : >"$T/calls"; : >"$T/store"; run "$SCRIPT" --folder "$D" --yggdrasil "$Y" --image task:img --api-image api:img --web-image web:img "$@"; }
 
 # Refusals.
@@ -142,11 +140,10 @@ check "the access key is never in an argument" notinlog "AKIAFAKEKEY"
 check "the work folder is gone" bash -c "! ls '$D' | grep -q smoke-runtime-"
 check "it never names hidden-suites or a credentials file" bash -c "! grep -qi 'hidden-suites\|factory.env\|huldra' '$SCRIPT'"
 
-check "every -v source starts with the bind mount" bash -c "grep -oE -- '-v /[^ ]+' '$T/calls' | grep -qv -- '-v $YGG_BIND/' && exit 1; grep -q -- '-v $YGG_BIND/' '$T/calls'"
-check "no -v source is a host path under the folder" bash -c "! grep -E -- '-v $D' '$T/calls'"
+check "every -v source is a path under the work folder, as the host sees it" bash -c "grep -oE -- '-v /[^ ]+' '$T/calls' | grep -qv -- '-v $D/' && exit 1; grep -q -- '-v $D/' '$T/calls'"
 check "every curl runs in the checker container" bash -c "! grep -E '^podman loaded=1 exec' '$T/calls' | grep curl | grep -v 'smoke-runtime-check-[0-9]'"
-check "the chown of /app is a root run in the task image, on the bind path" bash -c "grep -Eq 'run --rm --user root --entrypoint chown -v $YGG_BIND/smoke-runtime-[0-9-]+/app:/app task:img -R app:app /app' '$T/calls'"
-check "the cleanup removes app in a root container, before the host rm" bash -c "grep -Eq 'run --rm --user root --entrypoint rm -v $YGG_BIND/smoke-runtime-[0-9-]+:/w task:img -rf /w/app' '$T/calls'"
+check "the chown of /app is a root run in the task image, on the work folder's path" bash -c "grep -Eq 'run --rm --user root --entrypoint chown -v $D/smoke-runtime-[0-9-]+/app:/app task:img -R app:app /app' '$T/calls'"
+check "the cleanup removes app in a root container, before the host rm" bash -c "grep -Eq 'run --rm --user root --entrypoint rm -v $D/smoke-runtime-[0-9-]+:/w task:img -rf /w/app' '$T/calls'"
 check "unshare is never used" notinlog "unshare"
 check "both containers go in one rm -f -v (anonymous volumes go too), product first" bash -c "grep -Eq 'rm -f -v smoke-runtime-product-([0-9]+) smoke-runtime-check-\\1\$' '$T/calls'"
 check "the key is read as app" bash -c "grep -Eq 'exec --user app smoke-runtime-product-[0-9]+ cat /app/.data/seaweed-identity.json' '$T/calls'"

@@ -35,7 +35,6 @@ hasnt() { ! grep -q -F -- "$1" "$T/out"; }
 export HOME="$T/home"; mkdir -p "$HOME"
 export YGG_ENGINE_CHECK=0 # the engine environment has its own test (ygg-engine.test.sh)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-export YGG_BIND="$T/bind"; mkdir -p "$YGG_BIND"
 
 # A made-up mimir and a made-up odin (a git repo, so the build case can name its commit).
 # Its task.toml has every field odin's task loader checks, so a derived copy can be checked as the loader would.
@@ -292,15 +291,14 @@ check "a default run says nothing about the repair path" hasnt "repair"
 fi
 
 if shard clip; then
-# --- --clip: the whole report.txt goes to the clipboard after the run, with clip.exe (B-111, B-109)
-mkdir -p "$T/clipbin"; printf '#!/bin/sh\ncat >/dev/null\n' >"$T/clipbin/clip.exe"; chmod +x "$T/clipbin/clip.exe"
-PATH="$T/clipbin:$PATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}" --clip
-check "a dry run with --clip and clip.exe exits 0" test "$rc" -eq 0
-check "it says report.txt goes to the clipboard after the run" has "smoke-real: after the run: report.txt is copied to the clipboard with clip.exe"
-NOCLIP="$(tr ':' '\n' <<<"$PATH" | while IFS= read -r d; do [ -e "$d/clip.exe" ] || printf '%s:' "$d"; done)"
-PATH="${NOCLIP%:}" run "$S/ygg-smoke-real.sh" "${rargs[@]}" --clip
-check "a dry run with --clip and no clip.exe still exits 0" test "$rc" -eq 0
-check "it says --clip needs clip.exe" has "smoke-real: --clip needs clip.exe (WSL); the report will be in report.txt only"
+# --- --clip: the whole report.txt goes to the clipboard after the run, with the desktop clipboard tool (B-111, B-109)
+mkdir -p "$T/clipbin"; printf '#!/bin/sh\ncat >/dev/null\n' >"$T/clipbin/wl-copy"; chmod +x "$T/clipbin/wl-copy"
+WAYLAND_DISPLAY=wayland-0 PATH="$T/clipbin:$PATH" run "$S/ygg-smoke-real.sh" "${rargs[@]}" --clip
+check "a dry run with --clip and wl-copy exits 0" test "$rc" -eq 0
+check "it says report.txt goes to the clipboard after the run" has "smoke-real: after the run: report.txt is copied to the clipboard with wl-copy"
+run env -u WAYLAND_DISPLAY -u DISPLAY "$S/ygg-smoke-real.sh" "${rargs[@]}" --clip
+check "a dry run with --clip and no desktop session still exits 0" test "$rc" -eq 0
+check "it says --clip needs wl-copy or xclip" has "smoke-real: --clip needs wl-copy or xclip; the report will be in report.txt only"
 check "the evidence script never gets --clip" bash -c "! grep -q -E 'ygg-evidence\.sh.*(--clip|clip\[)' '$S/ygg-smoke-real.sh'"
 
 fi
@@ -531,8 +529,8 @@ d="$project/.factory/runs/20260101-000000-abcdef"; mkdir -p "$d"
 echo "fake ygg run, brief $brief"
 EOF2
 chmod +x "$FY"
-# The fake clip.exe keeps what it is given.
-mkdir -p "$T/fakeclip"; printf '#!/bin/sh\ncat >"%s"\n' "$T/clipped.txt" >"$T/fakeclip/clip.exe"; chmod +x "$T/fakeclip/clip.exe"
+# The fake wl-copy keeps what it is given.
+mkdir -p "$T/fakeclip"; printf '#!/bin/sh\ncat >"%s"\n' "$T/clipped.txt" >"$T/fakeclip/wl-copy"; chmod +x "$T/fakeclip/wl-copy"
 CLIPPATH="$T/fakeclip:$PATH"
 
 PATH="$CLIPPATH" YGG_CMD="$FY" run_real --from-leaf "$L"
@@ -542,7 +540,7 @@ check "the ygg that ran is the fake" has "smoke-real: ygg: $FY, modified"
 check "report.txt has the ygg line" grep -q -F "smoke-real: ygg: $FY" "$W/report.txt"
 check "report.txt has the repair-path line" grep -q -F "repair path: finding raised, fixed, closed (finding F1 from review" "$W/report.txt"
 check "the repair-path line is printed" has "repair path: finding raised, fixed, closed"
-check "without --clip nothing goes to clip.exe" test ! -e "$T/clipped.txt"
+check "without --clip nothing goes to the clipboard" test ! -e "$T/clipped.txt"
 check "no credential value reaches the output" hasnt "made-up-"
 check "no credential value reaches report.txt" bash -c "! grep -q made-up- '$W/report.txt'"
 
@@ -553,11 +551,11 @@ check "the ygg that ran is the fake (no leaf)" has "smoke-real: ygg: $FY, modifi
 check "a run without --from-leaf prints no repair-path line" hasnt "repair path"
 check "and report.txt has none" bash -c "! grep -q 'repair path' '$W/report.txt'"
 
-PATH="$CLIPPATH" YGG_CMD="$FY" run_real --from-leaf "$L" --clip
+WAYLAND_DISPLAY=wayland-0 PATH="$CLIPPATH" YGG_CMD="$FY" run_real --from-leaf "$L" --clip
 W="$(work)"
 check "a run with --clip exits 0" test "$rc" -eq 0
 check "the ygg that ran is the fake (clip)" has "smoke-real: ygg: $FY, modified"
-check "clip.exe gets the whole report.txt" cmp -s "$T/clipped.txt" "$W/report.txt"
+check "the clipboard gets the whole report.txt" cmp -s "$T/clipped.txt" "$W/report.txt"
 check "the clipboard has the ygg line" grep -q -F "smoke-real: ygg: $FY" "$T/clipped.txt"
 check "the clipboard has the repair-path line" grep -q -F "repair path: finding raised, fixed, closed" "$T/clipped.txt"
 check "the clipboard has the evidence" grep -q -F "# ygg evidence: run 20260101-000000-abcdef" "$T/clipped.txt"
