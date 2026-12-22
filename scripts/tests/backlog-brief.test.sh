@@ -164,5 +164,26 @@ check "--list: B-007 with its leaf" bash -c 'grep -q -P "^B-007\tgungnir\t" "$1"
 check "--list: the refused are not listed" bash -c '! grep -q -E "^B-00[3-6]|^B-008" "$1"' _ "$T/out"
 check "--list: the count of the refused, by reason, on standard error" bash -c 'grep -q -F "5 can be run, 5 refused" "$1" && grep -q -F "done 2" "$1" && grep -q -F "no leaf 1" "$1" && grep -q -F "spans leaves 2" "$1"' _ "$T/err"
 
+# --check and --next-id (B-536): the ids of the backlog
+printf '# Backlog\n\n### B-001: a\n\n- **Status:** open.\n\n### B-007: b\n\n### B-003: c\n' >"$T/ids-ok.md"
+printf '# Backlog\n\n### B-001: a\n\n### B-002: b\n\n### B-001: again\n\n### B-002: and again\n' >"$T/ids-dup.md"
+printf '# Backlog\n\nno items here\n' >"$T/ids-none.md"
+run python3 -I "$S" --backlog "$T/ids-ok.md" --check
+check "--check: a backlog with distinct ids passes" [ "$rc" -eq 0 ]
+run python3 -I "$S" --backlog "$T/ids-dup.md" --check
+check "--check: a duplicate id exits 1" [ "$rc" -eq 1 ]
+check "--check: it names each duplicate id on standard error" bash -c 'grep -q -F "B-001" "$1" && grep -q -F "B-002" "$1"' _ "$T/err"
+check "--check: and says on which lines" errs "lines 3 and 7"
+run python3 -I "$S" --backlog "$T/ids-ok.md" --next-id
+check "--next-id: one above the highest id, not the count" bash -c '[ "$(cat "$1")" = "B-008" ]' _ "$T/out"
+run python3 -I "$S" --backlog "$T/ids-none.md" --next-id
+check "--next-id: B-001 for a backlog with no item" bash -c '[ "$(cat "$1")" = "B-001" ]' _ "$T/out"
+run python3 -I "$S" --backlog "$T/ids-dup.md" --next-id
+check "--next-id: refuses a backlog with a duplicate id, exit 1" [ "$rc" -eq 1 ]
+run python3 -I "$S" --backlog "$T/ids-ok.md" --check --list
+check "--check with --list is a usage error, exit 2" [ "$rc" -eq 2 ]
+run python3 -I "$S" --backlog "$T/ids-ok.md" --check B-001
+check "--check with an item is a usage error, exit 2" [ "$rc" -eq 2 ]
+
 if [ "$fail" -ne 0 ]; then echo "backlog-brief.test: FAILED"; exit 1; fi
 echo "backlog-brief.test: ok"

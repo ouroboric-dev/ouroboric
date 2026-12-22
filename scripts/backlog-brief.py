@@ -3,6 +3,7 @@
 
   backlog-brief.py [--backlog FILE] [--yggdrasil DIR] [--out FILE] B-nnn
   backlog-brief.py [--backlog FILE] [--yggdrasil DIR] --list
+  backlog-brief.py [--backlog FILE] [--yggdrasil DIR] --check | --next-id
 
 The first form writes the brief for one item to standard output (or --out): a heading, the rules of a run, and the
 item's own text word for word. It is what `ygg run --graph voluspa/change --brief` takes. It refuses (exit 2, the
@@ -15,7 +16,9 @@ products/yggdrasil of this tree, else the yggdrasil folder beside it). A leaf na
 (`odin`) or as the start of a path (`odin/internal/x.go`, `engine/odin/internal/x.go`), is the leaf. With none named, a path in Where (a backticked token with a slash or an extension, a trailing
 /** or a :line cut off, a glob allowed) names each leaf that tracks that file or folder. A path outside every leaf,
 such as the work folder, names none. The backlog is DIR/docs/2-engineering/backlog.md unless --backlog says another.
-Nothing is written but --out. Exit 0 done, 2 refused.
+--check exits 1 and names each id that two items share (with their lines), 0 when the ids are distinct; --next-id
+prints the first id above the highest one (B-001 for an empty backlog) and exits 1 on a duplicate (B-536). Neither
+reads the leaves. Nothing is written but --out. Exit 0 done, 2 refused.
 """
 import argparse
 import fnmatch
@@ -158,19 +161,32 @@ def check(item_id, item, found):
     return hits[0], "", ""
 
 
+def duplicates(text):
+    """The ids that two or more items share, each with the 1-based lines of its headings."""
+    seen = {}
+    for n, line in enumerate(text.split("\n"), 1):
+        m = ITEM.match(line)
+        if m:
+            seen.setdefault(m.group(1), []).append(n)
+    return seen
+
+
 def main():
-    ap = argparse.ArgumentParser(add_help=False, usage="backlog-brief.py [--backlog FILE] [--yggdrasil DIR] [--out FILE] (B-nnn | --list)")
+    ap = argparse.ArgumentParser(add_help=False, usage="backlog-brief.py [--backlog FILE] [--yggdrasil DIR] [--out FILE] (B-nnn | --list | --check | --next-id)")
     ap.add_argument("--backlog")
     ap.add_argument("--yggdrasil", default=default_umbrella())
     ap.add_argument("--out")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--next-id", action="store_true", dest="next_id")
     ap.add_argument("item", nargs="?")
     try:
         a = ap.parse_args()
     except SystemExit:
         print("usage: " + ap.usage, file=sys.stderr)
         sys.exit(2)
-    if bool(a.item) == a.list:
+    modes = [bool(a.item), a.list, a.check, a.next_id]
+    if sum(modes) != 1:
         die("usage: " + ap.usage)
     umbrella = os.path.abspath(a.yggdrasil)
     path = a.backlog or os.path.join(umbrella, "docs", "2-engineering", "backlog.md")
@@ -179,6 +195,19 @@ def main():
             all_items = items(f.read())
     except OSError as e:
         die("cannot read the backlog: " + str(e))
+    if a.check or a.next_id:
+        with open(path, encoding="utf-8") as f:
+            seen = duplicates(f.read())
+        dups = {i: n for i, n in seen.items() if len(n) > 1}
+        for item_id in sorted(dups):
+            print("backlog-brief: %s is on %d items, lines %s" % (item_id, len(dups[item_id]),
+                  " and ".join(str(n) for n in dups[item_id])), file=sys.stderr)
+        if dups:
+            sys.exit(1)
+        if a.next_id:
+            top = max((int(i[2:]) for i in seen), default=0)
+            print("B-%03d" % (top + 1))
+        return
     found = leaves(umbrella)
 
     if a.list:
