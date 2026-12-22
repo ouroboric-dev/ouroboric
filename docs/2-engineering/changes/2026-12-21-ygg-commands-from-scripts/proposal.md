@@ -26,6 +26,26 @@ A script becomes a `ygg` command when all three hold:
 A script stays when it needs the company's GitHub organisation, bot or repositories, when only people who build the
 factory run it, or when it is research.
 
+## Whose tree a command acts on
+
+Yggdrasil can be its own project, so a script that is right for one kind of tree is wrong for another. There are three
+shapes, and the ports below are sorted by them:
+
+| Shape | What its submodules are | Where the factory's realms and libraries are |
+| --- | --- | --- |
+| An operator's project (`umbrella.yaml` with `root: true`) | The operator's own leaves, and the sub-projects they chose | Not in the tree. A project does not carry the factory's source: realms come from the folder `realms.dir` names in `factory.yaml`, and a library is a commit pinned in `umbrella.yaml` (`ygg pin`) |
+| Yggdrasil as a project (self-hosting) | The factory itself: `engine/*`, `libraries/*`, `realms/*` | They are the leaves |
+| A company umbrella (Ouroboric) | Products, each a project of its own | Inside the `yggdrasil` product |
+
+One rule follows, and every `ygg project` command obeys it: **it acts on the tree that `--project` names (default:
+the project the current folder is in) and reaches nothing outside it.** What a command touches then depends on the
+tree it is run in, and its help text says so. Everything that carries the company's own layout, such as a list of
+repositories, an organisation or a gungnir leaf found through `.gitmodules`, stays a script.
+
+*Evidence:* the shapes come from the accepted change "a project is its own tree", Odin's README and the two
+`.gitmodules` files. No operator project outside this company has been inspected; the first one that does not fit the
+table changes this section.
+
 ## What already moved
 
 `ygg starter`, `ygg sandbox build`, `ygg models preset|server|sources|image|build`, `ygg runs rm` and `ygg init` are
@@ -68,7 +88,7 @@ An operator remembers one rule per group. About 25 top-level commands become 9:
 | --- | --- | --- |
 | `ygg init` | set up this machine, once | none |
 | `ygg doctor` | is it ready, read-only | `--host`, `--gpu`, `--models`, `--project`, `--clean` |
-| `ygg project` | work on a product's tree | `init` (`starter`), `pin` (`pin`), `sync` (new), `deps bump` (`deps bump`) |
+| `ygg project` | work on your project's tree, and nothing outside it | `init` (`starter`), `pin` (`pin`), `sync` (new), `deps bump` (`deps bump`) |
 | `ygg run` | start a run, or act on one; anything that writes a file or changes state | `start` (`run`), `resume`, `approve`, `reject`, `retry`, `review`, `grade`, `score`, `record` (writes `record.json`), `report` (writes `report.md`), `rm` (`runs rm`) |
 | `ygg view` | look; never changes anything | `status`, `metrics`, `board` |
 | `ygg graph` | the graph editor's page; it edits graphs, so it is not a view | `graph` |
@@ -78,8 +98,17 @@ An operator remembers one rule per group. About 25 top-level commands become 9:
 
 - `ygg init` is the machine; `ygg project init` is one product's root files (`compose.yaml`, `Makefile`, `.env`
   template). Both help texts say which, and `ygg init` no longer calls its `factory.yaml` a starter.
-- `ygg project sync` brings a product umbrella's submodules to the latest `main` of their origins, as `make sync`
-  does. It is not `deps bump`, which moves one dependency to one version with a canary leaf first.
+- `ygg project sync` brings the project's own leaves, depth first, to the latest `main` of their origins, with the
+  rules of `make sync` (fast-forward only; a leaf with changes, another branch or unmerged commits is skipped with
+  its reason). In an operator's project that is the operator's leaves. It never reaches the realms and libraries the
+  project uses: they are not in its tree, and `ygg pin` is how they move. Run in Yggdrasil as a project, it syncs the
+  factory's leaves, because there they are the project's leaves. `make sync` stays for the company umbrella as a
+  thin wrapper (OU-WI-11).
+- `ygg project pin` moves the pin of a factory library in this project. `ygg project deps bump` moves one package
+  of the project's own leaves (the help says "your project's packages", not "dependencies") to one version, with a
+  canary leaf first. Neither is `sync`: `sync` moves a leaf's checkout, `pin` moves a library, `deps bump` moves a package.
+- The words: `project` is the operator's term for the umbrella they work in; `product` is what a project builds.
+  Help texts and docs use `project` for the tree.
 - `ygg bridge` is started by the Harbor adapter, not by people: it leaves the help.
 - Every old name stays as an alias for one release. It prints the new name and does the same work, so the scripts,
   the docs and the Harbor adapter keep working. Bare `ygg run --graph …` still starts a run.
@@ -93,9 +122,26 @@ An operator remembers one rule per group. About 25 top-level commands become 9:
 
 | Script | Becomes | Why later |
 | --- | --- | --- |
-| `sync-submodules.sh` (`make sync`) | `ygg project sync` | Every umbrella carries the same file, and an umbrella is a Yggdrasil concept. It is useful, safe and small, but nobody is blocked on it. |
+| `sync-submodules.sh` (`make sync`) | `ygg project sync`, scoped to the project's own leaves (see the rule above) | A project with leaves needs it, and it acts only on the named tree. Useful, safe and small, but nobody is blocked on it. The script stays for the company umbrella. |
 | `ygg-smoke-pi.sh` | `ygg doctor --host --deep` | One real proof that a host runs a scripted session end to end. It needs a stand-in model server and Python today. Port only after the check above exists. |
-| `guardrails-map.sh` | `ygg guardrails map` | It wraps gungnir's `guardrails check`. Useful to any product with a `guardrails.yaml`. |
+| `guardrails-map.sh` | `ygg project guardrails` (one project, default the current one) | Odin already links gungnir, so the command needs no gungnir leaf. The script finds that leaf through the umbrella's `.gitmodules`, which an operator's project does not have, and takes a list of repositories, which is the company's habit. The command takes one project; the list stays a script. |
+
+## Other confusions checked
+
+The same question, "is this right for an operator's project, or only for the company's tree?", asked of every row:
+
+- **`ygg-clean.sh`:** it scans every folder under the work folder that holds runs, and keeps named ones. A command
+  cleans one project, so `ygg doctor --clean` takes `--project`; the loop over the work folder is `ygg runs rm`'s
+  index, which already spans projects. Check this before retiring the script.
+- **`ygg-engine.sh check`:** it needs the work folder (the devcontainer CLI lives in `<work folder>/dc`) and no
+  project, so `ygg doctor --host` must run outside any project. Already stated; it also keeps `--host` apart from
+  `--project`.
+- **`ygg doctor` with no flag:** "inside a project" means a folder with an `umbrella.yaml` above it. In Yggdrasil as a
+  project that is true, so both groups of sections run.
+- **`ygg run report --commit`:** it keeps a copy in the project's `docs/runs/`, the project's and not the company's.
+- **`ygg-smoke-*`:** they are Yggdrasil as a project proving itself, so they move to the yggdrasil repository, as
+  listed below.
+- **`ygg-ui-measure.sh`:** it is a check of one realm (`midgard-react`), so it is not a project command either.
 
 ## Keep as scripts
 
@@ -117,7 +163,7 @@ An operator remembers one rule per group. About 25 top-level commands become 9:
 2. **Retire what `ygg` already does:** `ygg-cost.sh`, `ygg-repair-path.sh`, `ygg-clean.sh`, after a check that the
    commands cover their cases.
 3. **`ygg models` lifecycle and the `--models` section.** Largest port; its GPU step carries the `sudo` decision.
-4. **`ygg report --redact`**, then `ygg sync` and the rest of the "later" table.
+4. **`ygg run report --redact`**, then `ygg project sync` and the rest of the "later" table.
 
 Each step is its own pull request with Go tests first. A script that a command replaces becomes a thin wrapper for
 one release, then goes, so no documented command breaks without notice.
