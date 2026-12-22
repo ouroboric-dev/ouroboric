@@ -2,10 +2,10 @@
 # Collect the evidence of one ygg run into one report you can paste, with secrets removed.
 #   ygg-evidence.sh [--config FILE] [--output FILE] [--ygg COMMAND] [--clip] PROJECT [RUN_ID]
 # PROJECT is the project folder. RUN_ID defaults to the newest run in PROJECT/.factory/runs.
-# The report holds: ygg status, ygg doctor (with --config), the ledger lines that matter (node results,
-# loop attempts, findings, retries, pauses, failures, sandboxes, realms and leaves, published documents,
-# tasks) and, with --output, the end of a captured run output. A failed session shows up as a retry, run_paused, node_failed or run_failed line: paste
-# those lines when a failure is not the agent's, so gleipnir/failure/failure.go can learn its words.
+# A thin wrapper of `ygg run report RUN --redact [--config FILE]` (B-522): the report holds ygg status, ygg doctor (with
+# --config) and the ledger lines that matter (node results, loop attempts, findings, retries, pauses, failures,
+# sandboxes, realms and leaves, published documents, tasks); this script adds, with --output, the end of a captured run output.
+# A failed session shows up as a retry, run_paused, node_failed or run_failed line: paste those lines when a failure is not the agent's, so gleipnir/failure/failure.go can learn its words.
 # Redaction: the value of every environment variable whose name has TOKEN, KEY, SECRET, PASSWORD or
 # CREDENTIAL (8 characters or more) is replaced, and so are common token shapes (sk-..., ghp_...,
 # github_pat_..., Bearer ...). Read the report before you paste it anyway.
@@ -69,24 +69,10 @@ sys.stdout.write(text)
 }
 
 report() {
-  echo "# ygg evidence: run $run"
-  echo
-  echo "## status"
-  echo '```'
-  (eval "$ygg status '$run' --project '$project'") 2>&1 || echo "(ygg status exited $?)"
-  echo '```'
-  if [ -n "$config" ]; then
-    echo
-    echo "## doctor"
-    echo '```'
-    (eval "$ygg doctor --project '$project' --config '$config'") 2>&1 || echo "(ygg doctor exited $?)"
-    echo '```'
-  fi
-  echo
-  echo "## ledger"
-  echo '```'
-  grep -E '"event": ?"(run_started|run_resumed|run_finished|run_failed|run_paused|node_finished|node_failed|loop_attempt|finding_raised|finding_closed|finding_reopened|retry|escalation|policy_violation|budget_warning|sandbox_up|sandbox_down|realm_loaded|repo_created|docs_published|tasks_ready|node_returned|task_started|task_done|task_blocked)"' "$ledger" || echo "(no matching ledger lines)"
-  echo '```'
+  # The report is odin's (B-522): status, doctor with --config, and the ledger lines that matter.
+  local cfg=''
+  [ -z "$config" ] || cfg=" --config '$config'"
+  (eval "$ygg run report '$run' --redact --project '$project'$cfg") 2>&1 || echo "(ygg run report exited $?)"
   if [ -n "$output" ]; then
     echo
     echo "## run output (last 80 lines)"
