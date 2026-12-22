@@ -16,6 +16,9 @@
 # one where nothing landed, a landed id that does not descend from the leaf's base, a leaf with no origin, and a
 # folder that already has pull requests (prs.txt). The umbrella's pull request, the pointer move, is phase 2: it waits
 # for the merge of these, because a squash merge gives the leaf's main other commit ids than the run's.
+# Phase 2 publishes only what the run itself changed under docs/ (after ygg-backlog-run.sh's commit, so not what the
+# ref it started from holds beyond main), applied on the umbrella's main three ways: what merged meanwhile stays, and
+# a clash is refused (exit 2, nothing pushed).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AS_BOT="${AS_BOT:-$HERE/as-bot.sh}" PR_OPEN="${PR_OPEN:-$HERE/pr-open.sh}"
@@ -106,7 +109,11 @@ if [ "$after" = 1 ]; then
   "$AS_BOT" --read "$urepo" git -C "$proj" fetch -q origin main || fail "cannot fetch the main of $urepo"
   mb="$(git -C "$proj" merge-base HEAD refs/remotes/origin/main)" || fail "the clone's umbrella shares no history with $urepo's main"
   runhead="$(git -C "$proj" rev-parse HEAD)"
-  mapfile -d '' docs < <(git -C "$proj" diff -z --name-only --diff-filter=AM "$mb" "$runhead" -- docs/)
+  # the run's own changes start after ygg-backlog-run.sh's commit: what the ref it started from holds beyond main is
+  # not the run's. A project made another way has no such commit, and its changes start at the merge base.
+  start="$(git -C "$proj" log -n 1 --format=%H --grep='^ygg-backlog-run: run this project as the root of its own tree$' "$mb..$runhead")"
+  start="${start:-$mb}"
+  mapfile -d '' docs < <(git -C "$proj" diff -z --no-renames --name-only --diff-filter=AM "$start" "$runhead" -- docs/)
   f="$work/pr-$urepo.md"
   {
     echo "## Summary"
@@ -130,8 +137,15 @@ if [ "$after" = 1 ]; then
     for m in "${merges[@]}"; do IFS=$'\t' read -r path repo url mc <<<"$m"; echo "  pointer $path -> $mc"; done
     exit 0
   fi
+  prev="$(git -C "$proj" symbolic-ref -q --short HEAD)" || prev="$runhead"
   git -C "$proj" checkout -q -b "$branch" refs/remotes/origin/main || fail "cannot make the branch $branch in the clone's umbrella"
-  if [ "${#docs[@]}" -gt 0 ]; then git -C "$proj" checkout -q "$runhead" -- "${docs[@]}" || fail "cannot take the run's documents"; fi
+  # apply what the run changed, three ways, so that what was merged into main meanwhile stays
+  if [ "${#docs[@]}" -gt 0 ] && ! git -C "$proj" diff --binary --no-renames "$start" "$runhead" -- "${docs[@]}" |
+    git -C "$proj" apply --3way --index 2>/dev/null; then
+    clashes="$(git -C "$proj" diff --name-only --diff-filter=U | tr '\n' ' ')"
+    git -C "$proj" reset -q --hard && git -C "$proj" checkout -q "$prev" && git -C "$proj" branch -q -D "$branch"
+    fail "the run's documents clash with what main of $urepo holds now: ${clashes:-git could not apply them}; nothing was pushed: make this pull request by hand"
+  fi
   for m in "${merges[@]}"; do
     IFS=$'\t' read -r path repo url mc <<<"$m"
     git -C "$proj/$path" checkout -q --detach "$mc" || fail "cannot check out $mc in $path"
