@@ -72,17 +72,23 @@ no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home fold
 
 # lint DIR REV BASE WHAT: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in DIR, in a
 # copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
-# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit).
+# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit). The copy gets DIR's
+# origin and pins: the tree's standards check reads them to know which repo it checks and what its children are.
 lint() {
   [ "$nolint" = 1 ] && return 0
   git -C "$1" cat-file -e "$2:.pre-commit-config.yaml" 2>/dev/null || return 0
   command -v "$PRE_COMMIT" >/dev/null 2>&1 || fail "pre-commit is not installed, and CI runs it on this change: install it, or pass --no-lint; nothing was pushed"
-  local tmp f files=()
+  local tmp f url links files=()
   tmp="$(mktemp -d)" || fail "no temporary folder"
   git -C "$1" archive "$2" | tar -x -C "$tmp" || { rm -rf -- "$tmp"; fail "cannot copy $2 of $4"; }
   while IFS= read -r f; do [ -f "$tmp/$f" ] && files+=("$f"); done < <(git -C "$1" diff --name-only --diff-filter=d "$3" "$2")
+  url="$(git -C "$1" remote get-url origin 2>/dev/null)"
+  # an archive drops the submodules' pins, and an umbrella's standards check reads each one from the index
+  links="$(git -C "$1" ls-tree -r "$2" | sed -n 's/^160000 commit \([0-9a-f]*\)\t/160000,\1,/p')"
   if [ "${#files[@]}" -gt 0 ]; then
-    if ! (cd "$tmp" && git init -q && git add -A && "$PRE_COMMIT" run --files "${files[@]}") >"$tmp.log" 2>&1; then
+    if ! (cd "$tmp" && git init -q && { [ -z "$url" ] || git remote add origin "$url"; } && git add -A &&
+      while IFS= read -r f; do [ -z "$f" ] || git update-index --add --cacheinfo "$f" || exit 1; done <<<"$links" &&
+      "$PRE_COMMIT" run --files "${files[@]}") >"$tmp.log" 2>&1; then
       tail -n 40 "$tmp.log" >&2; rm -rf -- "$tmp" "$tmp.log"
       fail "pre-commit fails on the change for $4; nothing was pushed (fix it, or pass --no-lint)"
     fi
@@ -157,7 +163,11 @@ if [ "$after" = 1 ]; then
   git -C "$proj" "${ident[@]}" commit -q -m "$title ($item): the change's documents and the pointers to its merged pull requests
 
 Opened by ygg-run-prs.sh from the run $rid." || fail "nothing to commit: the documents and the pointers are already on the main of $urepo"
-  lint "$proj" HEAD refs/remotes/origin/main "$urepo"
+  # a lint that fails must not leave the branch behind: the next call makes it again
+  if ! (lint "$proj" HEAD refs/remotes/origin/main "$urepo"); then
+    git -C "$proj" checkout -q "$prev" && git -C "$proj" branch -q -D "$branch"
+    exit 2
+  fi
   "$AS_BOT" "$urepo" git -C "$proj" push -q origin "$branch" || fail "the push to $urepo failed; nothing was opened"
   if ! url="$("$PR_OPEN" "$urepo" --base "$base" --head "$branch" --title "$title ($item): the change's documents and pointers" --body-file "$f")"; then
     echo "run-prs: the branch $branch is pushed to $urepo, but no pull request was opened; open it by hand, or run pr-open.sh with $f" >&2; exit 1
