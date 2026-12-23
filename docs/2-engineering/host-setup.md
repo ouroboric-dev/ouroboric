@@ -15,7 +15,8 @@ and `ygg` run real-engine work. It names no package manager: install each tool w
 
 | Path | Holds | Override |
 | --- | --- | --- |
-| `~/.ygg/` | everything `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
+| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
+| `~/.local/state/ygg/spend/` | the spend journal: the record of each day's spend, which the daily caps read. It is outside `~/.ygg/` on purpose, so a run with another `YGG_HOME` counts against the same caps | `budget.journal` in `factory.yaml`, then `XDG_STATE_HOME` (`$XDG_STATE_HOME/ygg/spend`); not `YGG_HOME` |
 | `~/.ouroboric/` | the pull-request bot key, in `pr-bot/` (only the company's operators have one) | `OUROBORIC_HOME` |
 | the work folder | data: `factory.yaml`, run projects, model weights, the devcontainer CLI in `dc/`. You choose it. | `--folder`, then `YGG_FOLDER`, then `folder:` in `~/.ygg/config.yaml` |
 
@@ -65,7 +66,8 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
 
 ## Move to another host
 
-1. Copy `~/.ygg/` and, if you have one, `~/.ouroboric/`.
+1. Copy `~/.ygg/` and, if you have one, `~/.ouroboric/`. Copy the spend journal too: without it the day's spend starts at
+   zero on the new host, and the daily caps allow it a second time.
 2. Set `folder:` in `~/.ygg/config.yaml` to the new work folder, or run `ygg init` after you remove the file.
 3. Repeat steps 1 to 7 of the procedure.
 
