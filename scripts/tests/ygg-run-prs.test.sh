@@ -70,8 +70,8 @@ export PATH="$T/ghbin:$PATH"
 printf '#!/usr/bin/env bash\necho "pr-open $*" >>"%s/calls"\nwhile [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "%s/body-copy"; shift; done\necho https://github.example/ouroboric-dev/odin/pull/7\n' "$T" "$T" >"$T/pr-open"
 chmod +x "$T/as-bot" "$T/pr-open"
 export AS_BOT="$T/as-bot" PR_OPEN="$T/pr-open"
-# a fake pre-commit: logs its arguments and the folder it ran in; fails while $T/pc-fail exists
-printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" >"$T/pre-commit"
+# a fake pre-commit: logs its arguments, the folder it ran in and that folder's origin; fails while $T/pc-fail exists
+printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\necho "origin $(git remote get-url origin 2>/dev/null)" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" "$T" >"$T/pre-commit"
 chmod +x "$T/pre-commit"; export PRE_COMMIT="$T/pre-commit"
 prs() { run "$S" "$@"; }
 
@@ -105,7 +105,9 @@ prs "$W"
 check "lint failing: exit 2, it names pre-commit and says nothing was pushed" bash -c '[ "$1" -eq 2 ] && grep -q "pre-commit" "$2" && grep -q "nothing was pushed" "$2"' _ "$rc" "$T/err"
 check "lint failing: no push, no pull request" bash -c '[ ! -e "$1" ] && ! git -C "$2" rev-parse -q --verify "refs/heads/backlog/B-001-$3" >/dev/null' _ "$T/calls" "$REMOTE" "$RID"
 check "lint: it ran on the files the change touched" bash -c 'grep -q "b_test.go" "$1" && grep -q "b.go" "$1"' _ "$T/pc-calls"
+check "lint: the copy has the leaf's origin, which tells the standards check which repo it is" grep -q -x -F "origin $REMOTE" "$T/pc-calls"
 rm -f "$T/pc-fail"; : >"$T/pc-calls"
+rm -f "$T/pc-calls"
 prs --no-lint --dry-run "$W"
 check "--no-lint: pre-commit does not run" bash -c '[ "$1" -eq 0 ] && [ ! -s "$2" ]' _ "$rc" "$T/pc-calls"
 prs --dry-run "$W"

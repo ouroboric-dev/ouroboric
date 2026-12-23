@@ -72,17 +72,19 @@ no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home fold
 
 # lint DIR REV BASE WHAT: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in DIR, in a
 # copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
-# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit).
+# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit). The copy gets DIR's
+# origin: the tree's standards check reads it to know which repo it checks.
 lint() {
   [ "$nolint" = 1 ] && return 0
   git -C "$1" cat-file -e "$2:.pre-commit-config.yaml" 2>/dev/null || return 0
   command -v "$PRE_COMMIT" >/dev/null 2>&1 || fail "pre-commit is not installed, and CI runs it on this change: install it, or pass --no-lint; nothing was pushed"
-  local tmp f files=()
+  local tmp f url files=()
   tmp="$(mktemp -d)" || fail "no temporary folder"
   git -C "$1" archive "$2" | tar -x -C "$tmp" || { rm -rf -- "$tmp"; fail "cannot copy $2 of $4"; }
   while IFS= read -r f; do [ -f "$tmp/$f" ] && files+=("$f"); done < <(git -C "$1" diff --name-only --diff-filter=d "$3" "$2")
+  url="$(git -C "$1" remote get-url origin 2>/dev/null)"
   if [ "${#files[@]}" -gt 0 ]; then
-    if ! (cd "$tmp" && git init -q && git add -A && "$PRE_COMMIT" run --files "${files[@]}") >"$tmp.log" 2>&1; then
+    if ! (cd "$tmp" && git init -q && { [ -z "$url" ] || git remote add origin "$url"; } && git add -A && "$PRE_COMMIT" run --files "${files[@]}") >"$tmp.log" 2>&1; then
       tail -n 40 "$tmp.log" >&2; rm -rf -- "$tmp" "$tmp.log"
       fail "pre-commit fails on the change for $4; nothing was pushed (fix it, or pass --no-lint)"
     fi
