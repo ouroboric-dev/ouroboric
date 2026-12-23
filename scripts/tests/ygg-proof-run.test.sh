@@ -158,7 +158,11 @@ printf 'decisions: []\n' >"$T/dec.yaml"
 AC=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer claude-code:opus)
 AO=(--planner opencode:openrouter/a/b --implementer opencode:openrouter/c/d --reviewer opencode:openrouter/e/f --retro-agent opencode --retro-model openrouter/g/h)
 LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b)
-calls() { grep -v '^status ' "$T/ygg.calls" | cut -d' ' -f1 | paste -sd, -; }
+# The steps of the proof run. The evidence wrapper (ygg-evidence.sh, tested on its own) also asks ygg for the figures of the
+# ledger (`view metrics --ledger`) and the redacted report (`run report --redact`): those two calls are left out here and
+# counted by `evidence_calls`.
+calls() { grep -v -e '^status ' -e '^metrics --ledger ' -e '^report .* --redact ' "$T/ygg.calls" | cut -d' ' -f1 | paste -sd, -; }
+evidence_calls() { grep -c -e '^metrics --ledger ' -e '^report .* --redact ' "$T/ygg.calls"; }
 fresh() { rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"; }
 runit() { fresh; FAKE_RUN_RC="$1" run proof --name go "${@:2}"; }
 RUND() { find "$D" -maxdepth 1 -name 'proof-go-*' | head -n 1; }
@@ -514,6 +518,7 @@ if shard run; then
 runit 0
 check "exit 0: the script exits 0" test "$rc" -eq 0
 check "exit 0: doctor, run, metrics, report in that order" test "$(calls)" = "doctor,run,metrics,report,record"
+check "exit 0: the evidence wrapper asked for the ledger figures and the redacted report" test "$(evidence_calls)" -eq 2
 check "run.txt holds the run's output" grep -q 'the run runs' "$(RUND)/run.txt"
 check "report.txt holds the metrics and the report" bash -c 'grep -q "metrics output" "$1" && grep -q "report output" "$1"' _ "$(RUND)/report.txt"
 check "the run's output was shown" has "the run runs"
@@ -548,7 +553,7 @@ check "no credential value is in any argument" bash -c '! grep -q VALUE "$1"' _ 
 check "run has both credentials in its environment" grep -q -x 'run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY ' "$T/ygg.env"
 check "doctor (the script's own shell) has no credential" grep -q -x 'doctor: ' "$T/ygg.env"
 fresh; plant_base; FAKE_RUN_RC=0 run proof --name go --baseline "$OLD"
-check "--baseline: metrics --compare follows metrics, on a project that holds both runs" test "$(grep -E '^metrics' "$T/ygg.calls" | paste -sd'|' -)" = "metrics RUN-1 --project $(RUND)/project|metrics --compare $OLD RUN-1 --project $(RUND)/compare"
+check "--baseline: metrics --compare follows metrics, on a project that holds both runs" test "$(grep -E '^metrics' "$T/ygg.calls" | grep -v -e '^metrics --ledger ' | paste -sd'|' -)" = "metrics RUN-1 --project $(RUND)/project|metrics --compare $OLD RUN-1 --project $(RUND)/compare"
 check "--baseline: the baseline in another proof folder is found and compared" grep -q -F "compare $OLD to RUN-1: {\"pending\":\"\",\"marker\":\"BASELINE-MARK\"}" "$(RUND)/report.txt"
 check "--baseline: the comparison is printed as given, with no verdict of the script" bash -c '! grep -q -i -E "better|worse|improv|verdict" "$1"' _ "$T/out"
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go --baseline "$OLD"
@@ -579,7 +584,7 @@ if shard filter; then
 # --- v0-T291 review: least privilege, any byte, the run's exit code, signals, umask
 runit 0
 check "least privilege: only run has the credentials" bash -c 'grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && ! grep -E "^(grade|metrics|report|status|doctor): ." "$1"' _ "$T/ygg.env"
-check "least privilege: metrics, report and status ran without them" bash -c 'for s in metrics report status; do grep -q -x "$s: " "$1" || exit 1; done' _ "$T/ygg.env"
+check "least privilege: metrics and report ran without them" bash -c 'for s in metrics report; do grep -q -x "$s: " "$1" || exit 1; done' _ "$T/ygg.env"
 fresh; plant_base; FAKE_RUN_RC=0 run proof --name go --build --baseline "$OLD"
 check "least privilege: sandbox build and metrics --compare ran without them" bash -c 'grep -q -x "sandbox: " "$1" && ! grep -E "^(sandbox|metrics): ." "$1"' _ "$T/ygg.env"
 fresh
@@ -825,7 +830,7 @@ FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --approve ship-gate --
 check "--continue --approve after 3: exit 0, the continuation's code" test "$rc" -eq 0
 check "--continue --approve: doctor, approve, metrics, the compare, report" test "$(calls)" = "doctor,approve,metrics,metrics,report,record"
 check "--continue --approve: approve gets the run, the gate, the project and the note" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --note looks right" "$T/ygg.calls"
-check "--continue --approve: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 approve RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
+check "--continue --approve: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run approve RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
 check "--continue: only approve has the credentials" bash -c 'grep -q -x "approve: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^approve: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--continue: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "approve runs" "$1"' _ "$W/run.txt"
 check "--continue: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
@@ -867,7 +872,7 @@ FAKE_PLANT=fake-claude-VALUE-1 runc cont --continue RUN-1 --reject ship-gate --r
 check "--reject after 3: exit 0, the continuation's code" test "$rc" -eq 0
 check "--reject: doctor, reject, metrics, the compare, report" test "$(calls)" = "doctor,reject,metrics,metrics,report,record"
 check "--reject: ygg run reject runs once, with the run, the gate, the reason and the project" bash -c '[ "$(grep -c "^reject " "$1")" = 1 ] && grep -q -x -F "reject RUN-1 ship-gate --reason the gallery has no empty state --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
-check "--reject: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 reject RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
+check "--reject: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run reject RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
 check "--reject: only reject has the credentials" bash -c 'grep -q -x "reject: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^reject: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--reject: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "reject runs" "$1"' _ "$W/run.txt"
 check "--reject: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
@@ -1018,7 +1023,7 @@ check "--retry after 5: exit 0, the continuation's code" test "$rc" -eq 0
 check "--retry: doctor, retry, metrics, the compare, report, record" test "$(calls)" = "doctor,retry,metrics,metrics,report,record"
 check "--retry: ygg run retry runs once, with the run, the task, the reason and the project" bash -c '[ "$(grep -c "^retry " "$1")" = 1 ] && grep -q -x -F "retry RUN-1 gallery-T003 --reason the list endpoint is in the contract now --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
 check "--retry: ygg run resume does not run" bash -c '! grep -q "^resume" "$1"' _ "$T/ygg.calls"
-check "--retry: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 retry RUN-1 gallery-T003"' _ "$T/timeout.args" "$FB/ygg"
+check "--retry: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run retry RUN-1 gallery-T003"' _ "$T/timeout.args" "$FB/ygg"
 check "--retry: only retry has the credentials" bash -c 'grep -q -x "retry: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^retry: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--retry: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "retry runs" "$1"' _ "$W/run.txt"
 check "--retry: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"

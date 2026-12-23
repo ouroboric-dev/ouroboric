@@ -682,7 +682,7 @@ echo "proof-run: the folder is $work"
 if [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; then
   echo "proof-run: the run is done; its record is $project/.factory/runs/$id/record.json"
   echo "proof-run: judge it (a score from 0 to 10, and what went well and what went wrong), then run:"
-  echo "  $(q "${ygg_arr[@]}")score $(qt "$id") --score N --well \"…\" --wrong \"…\" $(q --project "$project")"
+  echo "  $(q "${ygg_arr[@]}")run score $(qt "$id") --score N --well \"…\" --wrong \"…\" $(q --project "$project")"
 fi
 
 # 9. How to continue a run that stopped or paused: this script's --continue, which keeps the wall clock, the filter,

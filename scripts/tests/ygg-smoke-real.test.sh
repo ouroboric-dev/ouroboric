@@ -515,6 +515,21 @@ run_real() {
 FY="$T/fakeygg/ygg"; mkdir -p "$T/fakeygg"
 cat >"$FY" <<'EOF2'
 #!/usr/bin/env bash
+# What the real ygg prints for the two commands the evidence and the repair path use (B-522): the report of a run
+# (`ygg run report ID --redact`) and the ledger's figures (`ygg view metrics --ledger L`).
+case "$1 ${2:-}" in
+  "run report") printf '# ygg evidence: run %s\n\n## status\n\nstatus:   done\n' "$3"; exit 0 ;;
+  "view metrics")
+    echo "ygg-cost: 0 session line(s): 0 tokens in, 0 out, 0 cache read, 0 turns"
+    echo "ygg-cost: cost \$0.0000"
+    if grep -q finding_closed "$4"; then
+      echo "repair path: finding raised, fixed, closed (finding F1 on node build)"
+      echo "repair path: 1 finding(s) raised, 1 fixed, 1 closed"
+    else
+      exit 1
+    fi
+    exit 0 ;;
+esac
 [ "$1" = run ] || exit 0
 while [ $# -gt 0 ]; do [ "$1" = --project ] && project="$2"; [ "$1" = --brief ] && brief="$2"; shift; done
 d="$project/.factory/runs/20260101-000000-abcdef"; mkdir -p "$d"
@@ -538,7 +553,7 @@ W="$(work)"
 check "a run from a leaf with the fake ygg exits 0" test "$rc" -eq 0
 check "the ygg that ran is the fake" has "smoke-real: ygg: $FY, modified"
 check "report.txt has the ygg line" grep -q -F "smoke-real: ygg: $FY" "$W/report.txt"
-check "report.txt has the repair-path line" grep -q -F "repair path: finding raised, fixed, closed (finding F1 from review" "$W/report.txt"
+check "report.txt has the repair-path line" grep -q -F "repair path: finding raised, fixed, closed (finding F1 on node build" "$W/report.txt"
 check "the repair-path line is printed" has "repair path: finding raised, fixed, closed"
 check "without --clip nothing goes to the clipboard" test ! -e "$T/clipped.txt"
 check "no credential value reaches the output" hasnt "made-up-"

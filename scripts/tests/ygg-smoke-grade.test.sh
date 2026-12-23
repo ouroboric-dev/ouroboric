@@ -66,6 +66,7 @@ mkdir -p "$T/bin" "$T/it"
 cat >"$T/bin/ygg" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"${FAKE_ARGS_LOG:-/dev/null}"
+all="$*"
 proj='' cfg=''
 [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || echo "loaded:$FAKE_VERB" >>"${FAKE_ARGS_LOG:-/dev/null}"
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --config) cfg="$2" ;; esac; shift; done
@@ -98,6 +99,18 @@ case "$FAKE_VERB" in
     [ -z "${FAKE_PRINT_ID:-}" ] || echo "scenario SECRET-SCN-ID failed"
     echo "Run $id is done."
     exit "${FAKE_RUN_RC:-0}" ;;
+  metrics)
+    # `ygg view metrics --ledger L [--config C]`: the cost lines the real one prints (the session lines added, the run's
+    # own totals left out), then the per_run cap of the config when there is one.
+    ledger='' ; cfgf=''
+    set -- $all
+    while [ $# -gt 0 ]; do case "$1" in --ledger) ledger="$2" ;; --config) cfgf="$2" ;; esac; shift; done
+    sum="$(grep -v '"event":"run_finished"' "$ledger" | grep -o '"ygg.usage.cost_usd":[0-9.]*' | cut -d: -f2 | awk '{s+=$1} END {printf "%.4f", s}')"
+    echo "ygg-cost: cost \$$sum"
+    cap="$(grep -o 'usd: [0-9.]*' "$cfgf" 2>/dev/null | head -n 1 | sed 's/usd: //')"
+    if [ -n "$cap" ]; then awk -v c="$cap" 'BEGIN {printf "ygg-cost: per_run cap $%.2f\n", c}'; else echo "ygg-cost: per_run cap unknown"; fi
+    echo "repair path: missing step raised: no finding_raised line"
+    exit 1 ;;
   grade)
     id="$(ls -1 "$proj/.factory/runs" | tail -n 1)"
     echo '{"seq":9,"event":"grade_finished"}' >>"$proj/.factory/runs/$id/ledger.jsonl"
@@ -129,6 +142,7 @@ export PATH="$T/bin:$PATH" FAKE_IT="$T/it" FAKE_RUN=run1
 cat >"$T/bin/ygg-cmd" <<'EOF'
 #!/usr/bin/env bash
 verb="$1"; [ "$verb" != sandbox ] || verb=build
+case "$1 ${2:-}" in "run grade") verb=grade ;; "view status") verb=status ;; "view metrics") verb=metrics ;; esac # the command tree: grade is a run verb, status a view
 FAKE_VERB="$verb" exec "$(dirname "$0")/ygg" "$@"
 EOF
 chmod +x "$T/bin/ygg-cmd"
@@ -408,7 +422,7 @@ check "ygg run is given --graph and never --realm (real)" bash -c "grep -q '^run
 check "ygg sandbox build keeps --realm (real)" bash -c "grep '^sandbox build ' '$T/args3.log' | grep -q -- '--realm $T/odin/testdata/smoke-grade'"
 check "the score is printed" has "reward 0, fail-to-pass 6/6"
 check "the cost is printed from the ledger" has 'cost $0.3750'
-check "and the cap beside it" has 'per_run cap is $3'
+check "and the cap beside it" has 'per_run cap $3.00'
 w="$(newest "smoke-real-*")"
 check "no credential value is in the saved report or run output" test -z "$(grep -rl -e "$MARK_A" -e "$MARK_B" "$w" 2>/dev/null | head -n 1)"
 sleep 1
