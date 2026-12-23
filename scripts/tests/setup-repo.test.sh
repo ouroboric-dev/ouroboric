@@ -57,7 +57,7 @@ check "another repo (gungnir): issues off" [ "$(issues_field gungnir)" = has_iss
 check "auto-merge on, so a PR merges once a human approves and the checks pass" \
   bash -c "jq -e 'select(.method==\"PATCH\" and .path==\"repos/ouroboric-dev/gungnir\" and (.fields|any(.==\"allow_auto_merge=true\")))' \"\$FAKE_GH_DIR/log\" >/dev/null"
 
-# lint.yml maps to lint, ci.yml to test; each is required only when its file exists.
+# lint.yml maps to lint, ci.yml and test.yml to test; each is required only when its file exists.
 export FAKE_GH_DIR="$T/lint-only"; mkdir -p "$FAKE_GH_DIR/GET"
 echo '[]' > "$FAKE_GH_DIR/GET/${G}_delta_rulesets.json"
 echo '{"name":"lint.yml"}' > "$FAKE_GH_DIR/GET/${G}_delta_contents_.github_workflows_lint.yml.json"
@@ -71,6 +71,20 @@ echo '{"name":"ci.yml"}' > "$FAKE_GH_DIR/GET/${G}_epsilon_contents_.github_workf
 GH_TOKEN=fake "$HERE/../setup-repo.sh" --org ouroboric-dev epsilon > /dev/null
 check "both workflows: lint and test are required, in one rule" bash -c "ruleset_body epsilon | has_checks lint test"
 check "both workflows: lint comes first" bash -c "ruleset_body epsilon | jq -e '[.rules[]|select(.type==\"required_status_checks\")|.parameters.required_status_checks[].context]==[\"lint\",\"test\"]' >/dev/null"
+
+export FAKE_GH_DIR="$T/test-yml"; mkdir -p "$FAKE_GH_DIR/GET"
+echo '[]' > "$FAKE_GH_DIR/GET/${G}_eta_rulesets.json"
+echo '{"name":"lint.yml"}' > "$FAKE_GH_DIR/GET/${G}_eta_contents_.github_workflows_lint.yml.json"
+echo '{"name":"test.yml"}' > "$FAKE_GH_DIR/GET/${G}_eta_contents_.github_workflows_test.yml.json"
+GH_TOKEN=fake "$HERE/../setup-repo.sh" --org ouroboric-dev eta > /dev/null
+check "test.yml: lint and test are required" bash -c "ruleset_body eta | has_checks lint test"
+
+export FAKE_GH_DIR="$T/ci-and-test"; mkdir -p "$FAKE_GH_DIR/GET"
+echo '[]' > "$FAKE_GH_DIR/GET/${G}_theta_rulesets.json"
+echo '{"name":"ci.yml"}' > "$FAKE_GH_DIR/GET/${G}_theta_contents_.github_workflows_ci.yml.json"
+echo '{"name":"test.yml"}' > "$FAKE_GH_DIR/GET/${G}_theta_contents_.github_workflows_test.yml.json"
+GH_TOKEN=fake "$HERE/../setup-repo.sh" --org ouroboric-dev theta > /dev/null
+check "ci.yml and test.yml: test is required once" bash -c "ruleset_body theta | jq -e '[.rules[]|select(.type==\"required_status_checks\")|.parameters.required_status_checks[].context]==[\"test\"]' >/dev/null"
 
 export FAKE_GH_DIR="$T/lint-fails"; mkdir -p "$FAKE_GH_DIR/GET" "$FAKE_GH_DIR/ERR"
 echo '[{"id":9,"name":"protect-main"}]' > "$FAKE_GH_DIR/GET/${G}_zeta_rulesets.json"

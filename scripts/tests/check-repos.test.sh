@@ -27,6 +27,8 @@ repo() {
   echo "{\"rules\":[$3]}" > "$T/GET/repos_ouroboric-dev_$1_rulesets_1.json"
   case "$2" in lint|both) echo '{"name":"lint.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_lint.yml.json" ;; esac
   case "$2" in ci|both) echo '{"name":"ci.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_ci.yml.json" ;; esac
+  case "$2" in test|citest) echo '{"name":"test.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_test.yml.json" ;; esac
+  case "$2" in citest) echo '{"name":"ci.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_ci.yml.json" ;; esac
   return 0
 }
 result() { "$HERE/../check-repos.sh" --check ruleset "$1" | cut -d' ' -f1; }
@@ -41,6 +43,9 @@ repo lintreq lint "$STD,$LINT";    check "lint.yml, and lint is required: PASS" 
 repo bothreq both "$STD,$BOTH";    check "both workflows, lint and test required (any order): PASS" [ "$(result bothreq)" = PASS ]
 repo lintmiss lint "$STD";         check "lint.yml, but lint is not required: FAIL" [ "$(result lintmiss)" = FAIL ]
 repo lintstray none "$STD,$LINT";  check "lint required with no lint.yml: FAIL" [ "$(result lintstray)" = FAIL ]
+repo testyml test "$STD,$CHECK";   check "test.yml, and test is required: PASS" [ "$(result testyml)" = PASS ]
+repo testmiss test "$STD";         check "test.yml, but test is not required: FAIL" [ "$(result testmiss)" = FAIL ]
+repo citest citest "$STD,$CHECK";  check "ci.yml and test.yml, test required once: PASS" [ "$(result citest)" = PASS ]
 
 fi
 
