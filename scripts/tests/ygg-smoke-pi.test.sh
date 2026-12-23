@@ -10,8 +10,13 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The whole test runs under env -i, with PATH, HOME and GOPATH in its own folder (hermetic.sh).
-# shellcheck source-path=SCRIPTDIR source=hermetic.sh
-. "$HERE/hermetic.sh"
+YGG_SCRIPTS_FROM="$HERE/.." # the umbrella's scripts folder
+# shellcheck source-path=SCRIPTDIR/.. source=yggdrasil-scripts.sh
+. "$HERE/../yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+YT="$YGG_SCRIPTS/tests"
+HERMETIC_PASS="${HERMETIC_PASS:+$HERMETIC_PASS }YGG_SCRIPTS" # the second, env -i run finds the helpers where the first did
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YT/hermetic.sh"
 HERMETIC_TOOLS="git jq python3 curl sha256sum" hermetic_enter "$@"
 S="$HERE/.."
 F="$(cd "$S/testdata/pi" && pwd)"

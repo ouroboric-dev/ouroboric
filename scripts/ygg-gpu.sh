@@ -21,9 +21,11 @@
 # YGG_NVIDIA_CTK the nvidia-ctk and YGG_SUDO the sudo.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
 ver="${YGG_GPU_TOOLKIT:-1.20.1}"
 image="${YGG_GPU_IMAGE:-docker.io/nvidia/cuda@sha256:59436e8ac61921052d8f420be8b8cb8b117f1d7cc643397a289e37aaa0b83ea1}"
 cdi_dirs="${YGG_CDI_DIRS:-/var/run/cdi:/etc/cdi}"

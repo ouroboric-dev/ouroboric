@@ -12,8 +12,13 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The whole test runs under env -i, with PATH, HOME and GOPATH in its own folder (hermetic.sh).
-# shellcheck source-path=SCRIPTDIR source=hermetic.sh
-. "$HERE/hermetic.sh"
+YGG_SCRIPTS_FROM="$HERE/.." # the umbrella's scripts folder
+# shellcheck source-path=SCRIPTDIR/.. source=yggdrasil-scripts.sh
+. "$HERE/../yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+YT="$YGG_SCRIPTS/tests"
+HERMETIC_PASS="${HERMETIC_PASS:+$HERMETIC_PASS }YGG_SCRIPTS" # the second, env -i run finds the helpers where the first did
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YT/hermetic.sh"
 HERMETIC_TOOLS="git python3" hermetic_enter "$@"
 S="$HERE/.."
 SCRIPT="$S/ygg-proof-run.sh"
@@ -284,8 +289,8 @@ check "the config has the suites folder" grep -q -x "  suite_dir: $SU" "$FY"
 check "the config has the realms and graphs" grep -q "dir: $YG/voluspa" "$FY"
 check "the config has the engine" grep -q 'engine: unix:///run/user/1000/podman/podman.sock' "$FY"
 # A grouped umbrella: the config's realms folder is <umbrella>/realms, its graphs folder is in libraries/.
-# shellcheck source-path=SCRIPTDIR source=grouped-umbrella.sh
-. "$HERE/grouped-umbrella.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YT/grouped-umbrella.sh"
 group_umbrella "$YG" "$T/ygg-grouped"
 run "$SCRIPT" "${GBASE[@]}" --yggdrasil "$T/ygg-grouped" --any-ygg --name grouped --dry-run
 PG="$(find "$D" -maxdepth 1 -name 'proof-grouped-*' | head -n 1)"
@@ -455,7 +460,7 @@ mkdir -p "$YG/odin"; git -C "$YG/odin" init -q -b main; printf 'x\n' >"$YG/odin/
 git -C "$YG/odin" -c user.name=t -c user.email=t@example.invalid commit -q -m odin
 head12="$(git -C "$YG/odin" rev-parse --short=12 HEAD)"
 facts() { printf 'format: 1\nodin: %s\nsha256: %s\n' "$2" "$(sha256sum "$1" | cut -d' ' -f1)" >"$1.build.txt"; } # BINARY ODIN_COMMIT
-build_cmd="run: $(cd "$S" && pwd)/ygg-build.sh --yggdrasil $YG"
+build_cmd="run: $(cd "$YGG_SCRIPTS" && pwd)/ygg-build.sh --yggdrasil $YG"
 rm -f "$FB/ygg.build.txt"
 runq env -u YGG_CMD "$SCRIPT" "${GBASE[@]}" --name guard --dry-run
 check "guard: a dry run with a ygg with no build facts is not refused" test "$rc" -eq 0

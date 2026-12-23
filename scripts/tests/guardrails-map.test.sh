@@ -6,8 +6,11 @@
 # shellcheck disable=SC2329 # check calls has by name
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=../lib/ygg-leaf.sh
-. "$HERE/../lib/ygg-leaf.sh"
+YGG_SCRIPTS_FROM="$HERE/.." # the umbrella's scripts folder
+# shellcheck source-path=SCRIPTDIR/.. source=yggdrasil-scripts.sh
+. "$HERE/../yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 # Needs no gungnir, so CI checks it too: no repo folder is a usage error.
 "$HERE/../guardrails-map.sh" >/dev/null 2>&1; rc=$?
 if [ "$rc" = 2 ]; then echo "ok   no arguments: usage, exit 2 (needs no gungnir)"; else echo "FAIL no arguments: exit $rc, want 2"; usage_fail=1; fi

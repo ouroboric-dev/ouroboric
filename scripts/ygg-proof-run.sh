@@ -102,14 +102,16 @@
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-# shellcheck source-path=SCRIPTDIR source=lib/clipboard.sh
-. "$HERE/lib/clipboard.sh"
-# shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
-. "$HERE/ygg-build-facts.sh"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/clipboard.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/ygg-build-facts.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 usage() {
   echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
   echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
@@ -130,7 +132,7 @@ designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=o
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
 dir="" envfile="" tasks="$HERE/../../mimir"
-suites="" ygg_dir="$(ygg_default_umbrella "$HERE")"
+suites="" ygg_dir="$(ygg_default_umbrella "$YGG_SCRIPTS")"
 while [ $# -gt 0 ]; do
   case "$1" in
     --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
@@ -301,7 +303,7 @@ fi
 # The engine, the tools.
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
-  engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
+  engine_env="$("$YGG_SCRIPTS/ygg-engine.sh" env --folder "$dir")" || exit 2
   eval "$engine_env"
 fi
 [ -f "$dir/factory.yaml" ] || fail "$dir/factory.yaml is missing; it names the engine (sandbox.engine)"
@@ -662,8 +664,8 @@ evidence_part() {
   # The record is for a run that is done; it is written again, with the judgement, by `ygg run score`.
   case "$rc" in 0 | 5) step "ygg run record" "${ygg_arr[@]}" run record "$id" --project "$project" ;; esac
   if [ -f "$project/.factory/runs/$id/ledger.jsonl" ]; then
-    step "cost" "$HERE/ygg-cost.sh" "$project/.factory/runs/$id/ledger.jsonl" "$work/factory.yaml"
-    step "evidence" env YGG_CMD="$ygg" "$HERE/ygg-evidence.sh" --output "$out" "$project" "$id"
+    step "cost" "$YGG_SCRIPTS/ygg-cost.sh" "$project/.factory/runs/$id/ledger.jsonl" "$work/factory.yaml"
+    step "evidence" env YGG_CMD="$ygg" "$YGG_SCRIPTS/ygg-evidence.sh" --output "$out" "$project" "$id"
   fi
 }
 set +e # nothing after the run may change the run's exit code
@@ -702,8 +704,8 @@ PY
 )"
     [[ $gate =~ ^[A-Za-z0-9._-]+$ ]] || gate="<gate>"
     echo "$by_hand"
-    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run approve "$id" "$gate" --project "$project")"
-    echo "  $(qt "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run reject "$id" "$gate") --reason \"...\" $(q --project "$project")"
+    echo "  $(q "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run approve "$id" "$gate" --project "$project")"
+    echo "  $(qt "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run reject "$id" "$gate") --reason \"...\" $(q --project "$project")"
     echo "proof-run: the run stopped at $gate; read its gates folder. If ygg offered a rejection above, reject it with a reason, or --decisions FILE in its place:"
     echo "  $(qt "${self[@]}" --reject "$gate") --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
     echo "proof-run: or approve it (add --note TEXT or --decisions FILE if you like; some stops take no rejection or no approval):"
@@ -711,7 +713,7 @@ PY
     ;;
   4)
     echo "$by_hand"
-    echo "  $(q "$HERE/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run resume "$id" --project "$project")"
+    echo "  $(q "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run resume "$id" --project "$project")"
     echo "proof-run: the run paused (the provider's quota); once it is back, continue it:"
     echo "  $(q "${self[@]}" --resume --folder "$dir_abs" --env "$envfile")"
     ;;

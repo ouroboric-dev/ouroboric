@@ -8,6 +8,9 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$HERE/.."
+YGG_SCRIPTS_FROM="$S"
+# shellcheck source-path=SCRIPTDIR/.. source=yggdrasil-scripts.sh
+. "$S/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
 fail=0
@@ -16,12 +19,12 @@ check() {
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out"; fi
 }
 mkdir -p "$T/home" "$T/work"
-bare() { env -i PATH=/usr/bin:/bin HOME="$T/home" "$@" >"$T/out" 2>&1 </dev/null; rc=$?; }
+bare() { env -i PATH=/usr/bin:/bin HOME="$T/home" YGG_SCRIPTS="$YGG_SCRIPTS" "$@" >"$T/out" 2>&1 </dev/null; rc=$?; }
 
 # The scripts that take a work folder: the ones that source the resolver.
 scripts=()
 while IFS= read -r f; do scripts+=("$f"); done < <(cd "$S" && grep -l 'ygg_folder' ./*.sh | sed 's|^\./||' | grep -v '^lib/' | sort)
-check "there are scripts that resolve the work folder" test "${#scripts[@]}" -ge 20
+check "there are scripts that resolve the work folder" test "${#scripts[@]}" -ge 6
 for f in "${scripts[@]}"; do
   args=(); case "$f" in ygg-engine.sh | ygg-gpu.sh) args=(check) ;; esac # their mode comes first
   bare bash "$S/$f" "${args[@]}"
