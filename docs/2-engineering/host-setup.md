@@ -15,7 +15,7 @@ and `ygg` run real-engine work. It names no package manager: install each tool w
 
 | Path | Holds | Override |
 | --- | --- | --- |
-| `~/.ygg/` | everything `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
+| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
 | `~/.local/state/ygg/spend/` | the spend journal: the record of each day's spend, which the daily caps read. It is outside `~/.ygg/` on purpose, so a run with another `YGG_HOME` counts against the same caps | `budget.journal` in `factory.yaml`, then `XDG_STATE_HOME` (`$XDG_STATE_HOME/ygg/spend`); not `YGG_HOME` |
 | `~/.ouroboric/` | the pull-request bot key, in `pr-bot/` (only the company's operators have one) | `OUROBORIC_HOME` |
 | the work folder | data: `factory.yaml`, run projects, model weights, the devcontainer CLI in `dc/`. You choose it. | `--folder`, then `YGG_FOLDER`, then `folder:` in `~/.ygg/config.yaml` |
