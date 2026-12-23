@@ -6,9 +6,11 @@
 #   create-pr-bot.sh      then open http://localhost:8719/ in a browser signed in as an org owner
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
 ORG="ouroboric-dev"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
 DIR="${PR_BOT_DIR:-}"
 [ -n "$DIR" ] || DIR="$(ouroboric_home)/pr-bot" || exit 2
 API="${PR_BOT_API:-https://api.github.com}"

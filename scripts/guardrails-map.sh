@@ -13,9 +13,11 @@
 # the 1 of an unmatched pattern). It writes nothing and uses the network only if go has to download.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
-ygg_dir="$(ygg_default_umbrella "$HERE")"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
+ygg_dir="$(ygg_default_umbrella "$YGG_SCRIPTS")"
 usage() { echo "usage: guardrails-map.sh [--yggdrasil DIR] REPO_DIR..." >&2; exit 2; }
 fail() { echo "guardrails-map: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do

@@ -42,13 +42,15 @@
 # YGG_ENGINE_CHECK=0 (skips ygg-engine.sh) and YGG_PI_STANDIN_IMAGE.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-# shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
-. "$HERE/ygg-build-facts.sh"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
-dir="" umbrella="$(ygg_default_umbrella "$HERE")" build=0 any_ygg=0
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/ygg-build-facts.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
+dir="" umbrella="$(ygg_default_umbrella "$YGG_SCRIPTS")" build=0 any_ygg=0
 usage() { echo "usage: ygg-smoke-pi.sh [--build] [--folder DIR] [--yggdrasil DIR] [--any-ygg]" >&2; exit 2; }
 fail() { echo "smoke-pi: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -64,7 +66,7 @@ dir="$(ygg_folder "$dir")" || exit 2
 image="${YGG_PI_STANDIN_IMAGE:-docker.io/library/python:3.13-slim}"
 export PATH="$dir/dc/node_modules/.bin:$PATH"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
-  engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
+  engine_env="$("$YGG_SCRIPTS/ygg-engine.sh" env --folder "$dir")" || exit 2
   eval "$engine_env"
 fi
 dir="$(cd "$dir" 2>/dev/null && pwd)" || fail "no folder $dir (--folder)"

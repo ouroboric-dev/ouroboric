@@ -58,15 +58,17 @@
 # Exit 0, or 2 for a refusal.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 usage() {
   echo "usage: ygg-reviewer-bench.sh --model MODEL --leaf DIR --sessions N [--fault REGEX] [--effort low|medium|high|off] [--out OUT] [--odin DIR] [--tasks DIR] [--review-prompt FILE] [--gleipnir DIR] [--opencode BIN] [--any-opencode] [--dry-run]" >&2
   exit 2
 }
 fail() { echo "reviewer-bench: $*" >&2; exit 2; }
 model="" leaf="" sessions="" fault="" effort=high effort_given=0 out="" dry=0 bin="" any=0 url="" context="" output=""
-odin="$(ygg_leaf "$(ygg_default_umbrella "$HERE")" odin)" tasks="$HERE/../../mimir" gleipnir="$(ygg_leaf "$(ygg_default_umbrella "$HERE")" gleipnir)"
+odin="$(ygg_leaf "$(ygg_default_umbrella "$YGG_SCRIPTS")" odin)" tasks="$HERE/../../mimir" gleipnir="$(ygg_leaf "$(ygg_default_umbrella "$YGG_SCRIPTS")" gleipnir)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;

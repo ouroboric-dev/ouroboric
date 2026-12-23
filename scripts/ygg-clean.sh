@@ -23,8 +23,10 @@
 # (default /proc).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
 dir="" dry=0
 keeps=() named=()
 usage() { echo "usage: ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]" >&2; exit 2; }
@@ -143,7 +145,7 @@ done
 
 # The engine environment: once, for the real clean. A dry run does not call the engine.
 if [ "$dry" -eq 0 ] && [ "${YGG_ENGINE_CHECK:-1}" = 1 ]; then
-  engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
+  engine_env="$("$YGG_SCRIPTS/ygg-engine.sh" env --folder "$dir")" || exit 2
   eval "$engine_env"
 fi
 

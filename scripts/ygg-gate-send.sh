@@ -20,9 +20,11 @@
 # is passed to ygg-engine.sh. Exit 0 sent, 1 an answer is not grounded, 2 a refusal (usage, no project, no run).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
 usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
 die() { echo "ygg-gate-send: $*" >&2; exit "${2:-2}"; }
 project=. root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote=''

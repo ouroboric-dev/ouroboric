@@ -82,10 +82,12 @@
 # load), YGG_MODELS_POLL (1 second between polls).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
 ygg="${YGG_CMD:-ygg}"
-engine_sh="${YGG_ENGINE_SH:-$HERE/ygg-engine.sh}"
+engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
 gpu_sh="${YGG_GPU_SH:-$HERE/ygg-gpu.sh}"
 example="$HERE/testdata/models/models.example.yaml"
 start_timeout="${YGG_MODELS_START_TIMEOUT:-120}"

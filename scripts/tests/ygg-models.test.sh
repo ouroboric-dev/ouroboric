@@ -11,8 +11,13 @@
 # shellcheck disable=SC2016,SC2034,SC2329
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=hermetic.sh
-. "$HERE/hermetic.sh"
+YGG_SCRIPTS_FROM="$HERE/.." # the umbrella's scripts folder
+# shellcheck source-path=SCRIPTDIR/.. source=yggdrasil-scripts.sh
+. "$HERE/../yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+YT="$YGG_SCRIPTS/tests"
+HERMETIC_PASS="${HERMETIC_PASS:+$HERMETIC_PASS }YGG_SCRIPTS" # the second, env -i run finds the helpers where the first did
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YT/hermetic.sh"
 HERMETIC_TOOLS="python3" hermetic_enter "$@"
 S="$HERE/.."
 M="$S/ygg-models.sh"
@@ -687,7 +692,7 @@ check "no command is a usage error" eval '[ $rc = 2 ] && has usage'
 run bash "$M" frobnicate
 check "an unknown command is a usage error" eval '[ $rc = 2 ] && has usage'
 check "the script never sets CONTAINER_HOST, and never evals or sources the lines of ygg" \
-  eval '! grep -v "^[[:space:]]*#" "$M" | grep -v "^\. \"\$HERE/lib/" | grep -E "CONTAINER_HOST|\beval\b|^[[:space:]]*(source|\.)[[:space:]]"'
+  eval '! grep -v "^[[:space:]]*#" "$M" | grep -v "^\. \"\$\(HERE\|YGG_SCRIPTS\)/\(lib/\|yggdrasil-scripts.sh\)" | grep -E "CONTAINER_HOST|\beval\b|^[[:space:]]*(source|\.)[[:space:]]"'
 EX="$S/testdata/models/models.example.yaml"
 check "the example list exists, and names no local path or operator" \
   eval '[ -f "$EX" ] && ! grep -E "/home/|/Users/|/mnt/|/root/" "$EX" && ! grep -w -F -e "$(id -un)" -e "$(basename "$HOME")" "$EX" && grep -q "weights: /abs/" "$EX" && grep -q "state: /abs/" "$EX"'

@@ -31,14 +31,16 @@
 # experiment-freeze-proof.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-# shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
-. "$HERE/ygg-build-facts.sh"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/ygg-build-facts.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 spec_note=""
-dir="" umbrella="$(ygg_default_umbrella "$HERE")" design="" source_outputs="" keep_source="" out="" task=""
+dir="" umbrella="$(ygg_default_umbrella "$YGG_SCRIPTS")" design="" source_outputs="" keep_source="" out="" task=""
 brief="$HERE/testdata/loop-tasks/slotbook/1/instruction.md" envfile=""
 wall="2h" dry=0 any_ygg=0 describe=""
 usage() { echo "usage: experiment-frozen-task.sh --out DIR [--brief FILE] [--task ID] [--spec-note TEXT] [--source-outputs DIR] [--keep-source DIR] [--env FILE] [--folder DIR] [--yggdrasil DIR] [--design DIR] [--wall TIME] [--describe-contracts] [--dry-run] [--any-ygg]" >&2; exit 2; }
@@ -88,7 +90,7 @@ else
 fi
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || fail "$out is not empty"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ] && [ "$dry" -eq 0 ]; then
-  engine_env="$("$HERE/ygg-engine.sh" env --folder "$dir")" || exit 2
+  engine_env="$("$YGG_SCRIPTS/ygg-engine.sh" env --folder "$dir")" || exit 2
   eval "$engine_env"
 fi
 ygg_guard experiment-frozen-task "$odin" "$any_ygg" "$dry" "${YGG_CMD:-}" || exit 2

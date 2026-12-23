@@ -38,8 +38,11 @@
 # shellcheck disable=SC2015,SC2329  # `cond && ok || bad` reports only (ok and bad just print); checks run by name as check_$c
 set -uo pipefail
 ROOT="${CHECK_REPOS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"   # holds the side-by-side clones
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/ygg-leaf.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 ORG="ouroboric-dev"
 UMBRELLAS=" ouroboric yggdrasil asgard "
 FACTORIES=" yggdrasil asgard "   # the only repos with issues on

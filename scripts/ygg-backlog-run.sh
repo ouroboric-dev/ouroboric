@@ -24,13 +24,15 @@
 # before a run that is not on a local model.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-home.sh
-. "$HERE/lib/ygg-home.sh"
-# shellcheck source-path=SCRIPTDIR source=ygg-build-facts.sh
-. "$HERE/ygg-build-facts.sh"
-# shellcheck source-path=SCRIPTDIR source=lib/ygg-leaf.sh
-. "$HERE/lib/ygg-leaf.sh"
-dir="" config="" source="" ref=main yref="" umbrella="$(ygg_default_umbrella "$HERE")" dry=0 any_ygg=0 item=""
+# shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
+. "$HERE/yggdrasil-scripts.sh" # sets YGG_SCRIPTS: the helpers moved to yggdrasil (B-541, B-567)
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-home.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/ygg-build-facts.sh"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-leaf.sh"
+dir="" config="" source="" ref=main yref="" umbrella="$(ygg_default_umbrella "$YGG_SCRIPTS")" dry=0 any_ygg=0 item=""
 usage() { echo "usage: ygg-backlog-run.sh [--folder DIR] [--config FILE] [--source REPO] [--ref REF] [--ygg-ref REF] [--yggdrasil DIR] [--dry-run] [--any-ygg] B-nnn" >&2; exit 2; }
 fail() { echo "backlog-run: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
