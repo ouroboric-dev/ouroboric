@@ -28,7 +28,7 @@ git -C "$LEAF" init -q -b main; git -C "$LEAF" remote add origin "$REMOTE"
 echo a >"$LEAF/a.go"; printf "repos: []\n" >"$LEAF/.pre-commit-config.yaml"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
 BASE="$(git -C "$LEAF" rev-parse HEAD)"
 git -C "$PROJ" init -q -b main; git -C "$PROJ" remote add origin "$UREMOTE"
-echo u >"$PROJ/README.md"; printf '.factory/\n' >"$PROJ/.gitignore"
+echo u >"$PROJ/README.md"; printf "repos: []\n" >"$PROJ/.pre-commit-config.yaml"; printf '.factory/\n' >"$PROJ/.gitignore"
 g -C "$PROJ" submodule add -q "$REMOTE" engine/odin >/dev/null 2>&1; g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "the umbrella, pinning odin at its base" >/dev/null
 git -C "$PROJ" push -q origin main; PINC="$(git -C "$PROJ" rev-parse HEAD)"
 echo b >"$LEAF/b_test.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m "test: the graph page needs no config"
@@ -71,7 +71,7 @@ printf '#!/usr/bin/env bash\necho "pr-open $*" >>"%s/calls"\nwhile [ $# -gt 0 ];
 chmod +x "$T/as-bot" "$T/pr-open"
 export AS_BOT="$T/as-bot" PR_OPEN="$T/pr-open"
 # a fake pre-commit: logs its arguments, the folder it ran in and that folder's origin; fails while $T/pc-fail exists
-printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\necho "origin $(git remote get-url origin 2>/dev/null)" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" "$T" >"$T/pre-commit"
+printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\necho "origin $(git remote get-url origin 2>/dev/null)" >>"%s/pc-calls"\ngit ls-files -s | grep "^160000" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" "$T" "$T" >"$T/pre-commit"
 chmod +x "$T/pre-commit"; export PRE_COMMIT="$T/pre-commit"
 prs() { run "$S" "$@"; }
 
@@ -157,7 +157,12 @@ echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$MERGED\"}}" >"$T/gh-stat
 prs --after-merge --dry-run "$W"
 check "after-merge dry run: exit 0, names the repo, the branch, the leaf's merge commit and the documents" bash -c '[ "$1" -eq 0 ] && grep -q yggdrasil "$2" && grep -q "backlog/B-001-$3" "$2" && grep -q "${4:0:12}" "$2" && grep -q "proposal.md" "$2"' _ "$rc" "$T/out" "$RID" "$MERGED"
 check "after-merge dry run: nothing pushed, no pull request" bash -c '! grep -q "^pr-open" "$1" && [ "$(git -C "$2" branch --list | wc -l)" -eq 1 ]' _ "$T/calls" "$UREMOTE"
+: >"$T/pc-fail"
 prs --after-merge "$W"
+check "after-merge lint failing: exit 2, the clone is back on main without the branch, so it can be run again" bash -c '[ "$1" -eq 2 ] && [ "$(git -C "$2" symbolic-ref --short HEAD)" = main ] && ! git -C "$2" rev-parse -q --verify "refs/heads/$3" >/dev/null' _ "$rc" "$PROJ" "backlog/B-001-$RID"
+rm -f "$T/pc-fail"; : >"$T/pc-calls"
+prs --after-merge "$W"
+check "after-merge lint: the copy holds the pin, which the umbrella's standards check reads" grep -q "^160000 $MERGED 0.engine/odin$" "$T/pc-calls"
 check "after-merge: exit 0 and the URL" bash -c '[ "$1" -eq 0 ] && grep -q "pull/7" "$2"' _ "$rc" "$T/out"
 UB="refs/heads/backlog/B-001-$RID"
 check "after-merge: the branch is on the umbrella's remote, one commit on its main" bash -c '[ "$(git -C "$1" rev-parse "$2^")" = "$3" ] && [ "$(git -C "$1" rev-parse refs/heads/main)" = "$3" ]' _ "$UREMOTE" "$UB" "$PINC"
