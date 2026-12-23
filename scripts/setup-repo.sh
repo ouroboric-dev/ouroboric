@@ -4,7 +4,7 @@
 # Leaves Discussions alone: ouroboric uses them as its public channel.
 # Issues are on for the repos in the config's issues_on and off for every other repo.
 # The ruleset requires one check per workflow the repo has, from this map: lint.yml gives "lint" and
-# ci.yml gives "test". A repo with neither workflow requires nothing.
+# ci.yml and test.yml give "test", required once. A repo with none of them requires nothing.
 # A push after approval dismisses the approval, and the last push needs approval from someone else,
 # so the pr-bot can't land commits nobody reviewed.
 # Auto-merge is on, so a pull request merges by itself once a human approves it and the required checks
@@ -57,12 +57,12 @@ RULESET='{"name":"protect-main","target":"branch","enforcement":"active",
  "bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}],
  "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
   {"type":"pull_request","parameters":{"allowed_merge_methods":["squash"],"dismiss_stale_reviews_on_push":true,"require_code_owner_review":false,"require_last_push_approval":true,"required_approving_review_count":1,"required_review_thread_resolution":false}}'
-# Look up both workflows before any write. Only a 404 means "no such workflow": any other failure stops
+# Look up every workflow before any write. Only a 404 means "no such workflow": any other failure stops
 # the script, so an error never drops a required check.
 checks=()
-for pair in lint.yml:lint ci.yml:test; do
+for pair in lint.yml:lint ci.yml:test test.yml:test; do
   if err="$(gh_api "$R/contents/.github/workflows/${pair%%:*}" --silent 2>&1 >/dev/null)"; then
-    checks+=("${pair##*:}")
+    [[ " ${checks[*]} " == *" ${pair##*:} "* ]] || checks+=("${pair##*:}")
   elif [[ "$err" != *"HTTP 404"* ]]; then
     echo "setup-repo: can't tell whether ${repo} has ${pair%%:*}, so the ruleset is unchanged: $err" >&2
     exit 1
