@@ -1,0 +1,8 @@
+# How the tracker's image reaches GitHub: only the host key of /etc/ssh/ssh_known_hosts is accepted (known_hosts here),
+# never one seen for the first time, and nothing is asked. The key comes from the agent's socket.
+Host *
+  StrictHostKeyChecking yes
+  GlobalKnownHostsFile /etc/ssh/ssh_known_hosts
+  UserKnownHostsFile /dev/null
+  UpdateHostKeys no
+  BatchMode yes

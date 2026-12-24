@@ -3,3 +3,6 @@
 /scripts/orgs/local/*
 !/scripts/orgs/local/README.md
 __pycache__/
+# The same for the task tracker's config (scripts/beads.sh).
+/scripts/beads/local/*
+!/scripts/beads/local/README.md
