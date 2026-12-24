@@ -85,6 +85,6 @@ your recommendation and not the artifact's. Put the same list in the body of the
 
 - answer a gate before reading the pack and the linked artifacts;
 - send an answer whose quote you wrote from memory: the check refuses it, and it should;
-- number or write a backlog item from memory: read the accepted proposal's row first, and
-  `python3 -I scripts/backlog-brief.py --next-id` for the id;
+- write a new item from memory, or add one to `backlog.md`: read the accepted proposal's row first, and file it in the
+  company's tracker with `scripts/beads.sh create` (`backlog.md` is frozen, and its `B-nnn` items stay as they are);
 - merge, approve a pull request or use an admin bypass (`AGENTS.md`, invariant 3).
