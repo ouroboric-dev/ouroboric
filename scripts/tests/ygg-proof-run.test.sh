@@ -1088,6 +1088,19 @@ check "bash -x: no value of the file is in the trace or the output" bash -c '[ "
 printf 'declare -x CLAUDE_CODE_OAUTH_TOKEN=fake-declared-VALUE-4\n' >"$T/env-declare"
 fresh; FAKE_PLANT=fake-declared-VALUE-4 FAKE_RUN_RC=0 run proof --name go --env "$T/env-declare"
 check "a declare line of the file reaches ygg run, and its value is filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN " "$2" && ! grep -r -q fake-declared-VALUE-4 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+# The filter stays fail-closed when there is a file (invariant 5): a file that loads and gives it no value it knows (a
+# misspelt name, or nothing secret at all) means the output is withheld. Only with no file is there nothing to require.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-known"
+fresh; FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a file with a known name: the output is shown with the value redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+printf 'CLAUDE_CODE_OAUTH_TOKN=fake-typo-VALUE-6\n' >"$T/env-typo"
+printf '# nothing here\nMADE_UP_PLAIN=fake-plain-VALUE-7\n' >"$T/env-unknown"
+for c in typo:fake-typo-VALUE-6 unknown:fake-plain-VALUE-7; do
+  fresh; FAKE_PLANT="${c#*:}" FAKE_RUN_RC=0 run proof --name go --env "$T/env-${c%%:*}"
+  check "filter, a file with no name it knows (${c%%:*}): the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1" && ! grep -r -q -F -- "$3" "$1" "$2"' _ "$T/out" "$(RUND)" "${c#*:}"
+done
+fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "filter, no file: the output is shown" bash -c 'grep -q "the run runs" "$1" && grep -q "metrics output" "$1" && ! grep -q withheld "$1"' _ "$T/out"
 check "the example shows a commented credentials block, and the filled config names none" bash -c 'grep -q "^# credentials:" "$1" && grep -q "^# credentials:" "$2" && ! grep -q "^credentials:" "$2"' _ "$S/testdata/proof/factory.proof.example.yaml" "$(RUND)/factory.yaml"
 fi
 

@@ -118,7 +118,9 @@ refuses a config there that names a command. A home folder that is a git reposit
 - It runs the command at most once in each `ygg` process. A run asks for its credentials when it starts, or when you
   take it up again.
 - It starts the command without the credential variables in its environment.
-- The command's standard error goes to your terminal.
+- The command's standard error goes where the standard error of `ygg` goes. For a gate answer that
+  `scripts/ygg-gate-send.sh` sends detached, that is the script's output file. The secret tool cannot ask you to unlock
+  it there, so unlock it first.
 - A command fails when it exits with a failure, prints nothing, prints more than 64 KiB or does not end in five
   minutes. The message names the program and never shows its output.
 - `ygg doctor` shows the source of each credential. It never runs a command.
@@ -129,8 +131,9 @@ The environment is the weakest source, and `ygg doctor` says so. Other processes
 environment of a process. Use it when you have no secret tool. When the config names a command, `ygg` uses the
 command and not the variable.
 
-The credentials file `~/.ygg/factory.env` is optional. The company's run scripts load it, when it is there, for the
-`ygg` they start. `ygg` does not read it itself.
+The credentials file `~/.ygg/factory.env` is optional. `ygg` does not read it itself. Three of the company's scripts
+load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg-proof-run.sh`), the gate send
+(`scripts/ygg-gate-send.sh`) and the frozen task (`scripts/experiment-frozen-task.sh`). Other scripts do not load it.
 
 The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
 which names no command. Give them the credential in the credentials file or in the environment of your shell.

@@ -518,9 +518,10 @@ fi
 # to remove them) gets the credentials file: each sources it in its own subshell and nothing is exported by this shell.
 # yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
 # level, so it is a file to source and never a function of this script.
-# The filter works on bytes (any byte survives), replaces the exact values of the secret-named variables (of the file
-# and of this shell; with none there is nothing to replace), and if it cannot run it drains its input
-# so the writer is never killed by SIGPIPE: the output is then withheld, not shown unfiltered.
+# The filter works on bytes (any byte survives) and replaces the exact values of the secret-named variables, of the file
+# and of this shell. It is fail-closed: a file that gives it no value to remove is a failure, and only with no file may
+# it have none. If it cannot run it drains its input, so the writer is never killed by SIGPIPE: the output is then
+# withheld, not shown unfiltered.
 redact() {
   (
     { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
@@ -531,13 +532,15 @@ redact() {
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
+if not vals and sys.argv[1]:
+    sys.exit(1)  # a file was loaded and gave no value to remove: fail closed
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
   )
 }
 # The run alone has the credentials. timeout is not --foreground: it gets its own process group and, at the wall clock

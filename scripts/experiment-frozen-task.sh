@@ -161,13 +161,15 @@ if [ -z "$source_outputs" ]; then
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
+if not vals and sys.argv[1]:
+    sys.exit(1)  # a file was loaded and gave no value to remove: fail closed
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
     )
   }
   run_source() {

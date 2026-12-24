@@ -13,7 +13,9 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 YGG_ENGINE_CHECK=0
 # The default credentials file is looked for under YGG_HOME: an empty folder, never the operator's. No credential of
 # the caller's environment either.
 export YGG_HOME="$T/yhome"; mkdir -p "$YGG_HOME"
-unset CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY
+# Every variable the output filter would take for a secret goes (names only are listed, no value is read): the cases
+# on what it knows must see only the made-up files.
+for v in $(compgen -e); do case "${v^^}" in *TOKEN* | *KEY* | *SECRET* | *PASSWORD* | *CREDENTIAL*) unset "$v" ;; esac; done
 U="$T/umbrella"
 mkdir -p "$U/voluspa/software" "$U/midgard-react/testdata/design-input" "$U/odin"
 printf 'nodes: []\n' > "$U/voluspa/software/graph.yaml"
@@ -70,6 +72,13 @@ check "a file is loaded in the source run, and its value is filtered, also under
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s (\n' "$SECRET" > "$T/env-broken"
 clearwork; build --out "$T/f8" --env "$T/env-broken"
 check "a file that cannot be loaded: no source run, it says so, no value is shown" bash -c '[ "$1" -eq 1 ] && grep -q "could not be read" "$2" && ! grep -q -F -- "$3" "$2" && ! grep -q "the source run runs" <<<"$4"' _ "$rc" "$T/out" "$SECRET" "$(runtxt)"
+# The filter is fail-closed when there is a file: one that loads and gives it no value it knows means the source run's
+# output is withheld.
+for c in 'typo:CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2' 'unknown:MADE_UP_PLAIN=tok-made-up-VALUE-3'; do
+  printf '%s\n' "${c#*:}" > "$T/env-${c%%:*}"
+  clearwork; build --out "$T/f9-${c%%:*}" --env "$T/env-${c%%:*}"
+  check "filter, a file with no name it knows (${c%%:*}): the source run's output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
+done
 build --out "$T/f5" --dry-run --source-outputs "$T/src"
 check "a dry run starts nothing and makes nothing (exit 0)" bash -c "[ $rc -eq 0 ] && grep -q 'nothing was started' '$T/out' && [ ! -e '$T/f5/project' ]"
 exit "$fail"
