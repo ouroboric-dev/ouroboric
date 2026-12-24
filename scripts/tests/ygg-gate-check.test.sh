@@ -67,6 +67,20 @@ dec '{"decisions":[{"id":"q1","text":"x","source":{"file":"docs/proposal.md","qu
 rm -f "$T/stripped2.json"
 run --root "$T/root" --strip "$T/stripped2.json" "$T/d.json"
 check "--strip writes nothing when the check fails" bash -c '[ "$1" -eq 1 ] && [ ! -e "$2" ]' _ "$rc" "$T/stripped2.json"
+R1='"decisions":[{"id":"q1","text":"No ygg gpu.",'"$Q1"'}]'
+dec '{"reason":"Keep it out.","reason-source":{"file":"docs/proposal.md","quote":"No `ygg gpu` command and no `--fix`"},'"$R1"'}'
+run --root "$T/root" --strip "$T/reason.json" "$T/d.json"
+check "a rejection's reason with a quote passes" test "$rc" -eq 0
+check "--strip keeps the reason, without its source" python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d == {"decisions": [{"id": "q1", "text": "No ygg gpu."}], "reason": "Keep it out."} else 1)' "$T/reason.json"
+dec '{"reason":"Keep it out.",'"$R1"'}'
+run --root "$T/root" "$T/d.json"
+check "a reason with no source is a finding, exit 1" bash -c '[ "$1" -eq 1 ] && grep -q "reason: has no source" "$2"' _ "$rc" "$T/err"
+dec '{"reason":"Keep it out.","reason-source":{"file":"docs/proposal.md","quote":"not there at all in the file"},'"$R1"'}'
+run --root "$T/root" "$T/d.json"
+check "a reason whose quote is not in its file is a finding, exit 1" test "$rc" -eq 1
+dec '{"reason":" ",'"$R1"'}'
+run --root "$T/root" "$T/d.json"
+check "an empty reason is a finding, exit 1" test "$rc" -eq 1
 printf 'not json' >"$T/d.json"
 run --root "$T/root" "$T/d.json"
 check "a file that is not JSON is refused, exit 2" test "$rc" -eq 2

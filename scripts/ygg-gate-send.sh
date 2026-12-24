@@ -7,7 +7,8 @@
 # reason is the single answer "ruling", which needs --cite and --quote of its own. Nothing is sent when the check
 # fails (exit 1, the findings on standard error): an answer with no quote, a quote that is not in its file, a
 # `needs-human` answer, or, with --ids, a question of the gate that no answer names. --root is where the cited files
-# are read from (default: the current folder).
+# are read from (default: the current folder). The file of a rejection may hold a "reason" with its "reason-source";
+# an approval with such a file is refused (exit 2).
 # Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
 # the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"` and the answers
 # with their sources, so a person reviews every delegated answer in one place. Then `ygg run approve|reject` is
@@ -72,16 +73,22 @@ if [ -z "$decisions" ]; then
 fi
 chk=(python3 -I "$HERE/ygg-gate-check.py" --root "$root" --strip "$stripped")
 [ -z "$ids" ] || chk+=(--ids "$ids")
+if [ "$action" = approve ] && python3 -I -c 'import json,sys; sys.exit(0 if "reason" in json.load(open(sys.argv[1])) else 1)' "$cited" 2>/dev/null; then
+  die "$cited holds a reason: only a rejection takes one"
+fi
 "${chk[@]}" "$cited" || { rm -f -- "$stripped"; [ "$cited" = "$decisions" ] || rm -f -- "$cited"; exit 1; }
 
 # the log: one line a delegated answer
 [ -n "$log" ] || log="$(dirname "$work")/gate-decisions.jsonl"
 python3 -I -c '
 import json, sys, datetime
-d = json.load(open(sys.argv[1]))["decisions"]
+f = json.load(open(sys.argv[1]))
+d = f["decisions"]
 line = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "run": sys.argv[2],
         "gate": sys.argv[3], "action": sys.argv[4], "answered_by": "agent",
         "answers": [{"id": e["id"], "text": e["text"], "source": e["source"]} for e in d]}
+if "reason" in f:
+    line["reason"] = {"text": f["reason"], "source": f["reason-source"]}
 open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log"
 
 args=(run "$action" --project "$project" "$run" "$gate")

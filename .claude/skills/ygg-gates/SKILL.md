@@ -57,6 +57,9 @@ you cannot ground is `"needs-human": true` and the file is not sent. The text is
 alone, say what to do and what not to do, and name the file or the commit when it asks the run to read one (the run
 sees only its own copy of one leaf, not the umbrella).
 
+A rejection that needs decisions too holds a `"reason"` beside `"decisions"`, with a `"reason-source"` of the same
+form as `"source"`; send it with `reject RUN GATE decisions-cited.json`.
+
 ```sh
 python3 -I scripts/ygg-gate-check.py --root ROOT --ids q1,q2,q3 decisions-cited.json
 ```
