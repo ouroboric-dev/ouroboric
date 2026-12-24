@@ -13,7 +13,8 @@
 #   beads.sh agent start|stop|status    the SSH agent that holds the deploy key and nothing else; start asks for the
 #                                       passphrase, so it needs a terminal
 #   beads.sh agent autostart on|off     write or remove one systemd user unit that starts the agent, empty, at login
-#   beads.sh sync                       pull, then push
+#   beads.sh sync [--ours | --theirs]   pull, then push. bd settles most conflicts itself; for one that it does not, the
+#                                       pull is undone, and the flag says which side wins every conflict of the next one
 #   beads.sh dashboard start [--port N] [--write] | stop | status
 #                                       the dashboard on http://127.0.0.1:N, read-only unless --write (a default of the
 #                                       page, which a browser can switch off; not an access control)
@@ -22,11 +23,11 @@
 #                                       (setup, sync, status). A command that is not in the list of reading ones
 #                                       (reads(), below) counts as changing, and a sync follows it. An argument `-`
 #                                       passes standard input. bd sees no file of the host.
-# No container starts while the agent is not running, holds no key, or holds another key than the deploy key: on a
+# No container starts, and no image is built, while the agent is not running, holds no key, or holds another key than the deploy key: on a
 # terminal the script asks whether to start the agent and load the key; without one it exits 3 and prints the command.
 # This script never reads, prints, copies or mounts the private key: ssh-keygen and ssh-add get its path, gh the .pub.
 # The agent's socket is mounted only into the containers that sync (pull, push, the first clone), which are also the only
-# ones with a network. Any process that reaches the socket can push to the repository: never give it to another container.
+# ones of bd with a network. Any process that reaches the socket can push to the repository: never give it to another container.
 # Settings, each from the environment, else from the config file, else the default:
 #   TRACKER_REPO    repository   ouroboric-dev/task-tracker
 #   TRACKER_KEY     key          ~/.ssh/task-tracker-deploy
@@ -37,8 +38,8 @@
 # The config file is JSON: TRACKER_CONFIG, else scripts/beads/local/beads.json of this checkout, else of the umbrella's
 # main checkout (a worktree has none). Git ignores it; the example is scripts/beads/examples/beads.json.
 # TRACKER_NO_SYNC=1 skips the sync after a changing command (for a batch: run `beads.sh sync` after it).
-# Exit codes: bd's own for a bd command, also when the sync after it fails (one line `NOT SYNCED:` on standard error);
-# else 0 done; 1 failed; 2 bad usage or config, or the engine does not answer; 3 blocked, or a step is left to you.
+# Exit codes: bd's own for a bd command, also when the sync after it fails (one line `NOT SYNCED:` on standard error). When
+# bd did not run, one line says so, nothing is synced, and the code is 2 (engine) or podman's 125 to 127. Else 0 done; 1 failed; 2 bad usage or config, or the engine does not answer; 3 blocked, or a step is left to you.
 # Limits: each bd container and the dashboard 1 CPU and 1 GB, a build 4 CPUs and 4 GB. Every engine call goes through
 # ygg-engine.sh (YGG_ENGINE_SH replaces it); this script never sets CONTAINER_HOST and never starts or stops the engine.
 set -euo pipefail
@@ -64,7 +65,8 @@ usage() {
 usage: beads.sh setup [--autostart | --check-host-key]
        beads.sh agent start|stop|status|autostart on|autostart off
        beads.sh dashboard start [--port N] [--write] | stop | status
-       beads.sh sync | status
+       beads.sh sync [--ours | --theirs]
+       beads.sh status
        beads.sh [bd] <bd arguments>
 EOT
 }
@@ -98,6 +100,7 @@ elif [ ! -f "$config" ]; then
   die "TRACKER_CONFIG is $config, which is not there" 2
 fi
 if [ -n "$config" ]; then
+  command -v jq >/dev/null 2>&1 || die "jq is not installed; it reads $config" 2
   jq -e 'type == "object" and (keys - ["repository","key","socket","data","port","actor"] == []) and all(.[]; type == "string" or type == "number")' \
     "$config" >/dev/null 2>&1 || die "$config must be one JSON object with only the keys repository, key, socket, data, port and actor" 2
 fi
@@ -136,6 +139,7 @@ UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT"
 AG="" WHY=""
 agent_state() {
   local keys rc=0 want
+  command -v ssh-add >/dev/null 2>&1 || die "ssh-add is not installed"
   keys="$(SSH_AUTH_SOCK="$SOCK" ssh-add -l 2>/dev/null)" || rc=$?
   case "$rc" in
     0) ;;
@@ -149,6 +153,7 @@ agent_state() {
   if [ -n "$want" ] && [ "$(awk '{print $2}' <<<"$keys")" = "$want" ]; then AG=ready WHY="the agent runs, with the deploy key loaded"; fi
 }
 has_systemd() { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }
+unit_current() { grep -qF -- " -D -a \"$SOCK\"" "$UNIT_FILE"; } # the unit is for the socket of now
 our_unit() { [ -f "$UNIT_FILE" ] && grep -qxF -- "$MARK" "$UNIT_FILE"; }
 
 agent_start() { # 0 when the agent holds the key; else says why and returns 1, or 3 when a person must act
@@ -159,13 +164,19 @@ agent_start() { # 0 when the agent holds the key; else says why and returns 1, o
   if [ ! -e "$KEY" ]; then warn "there is no key at $KEY; run: $(self) setup (or start the agent that holds it)"; return 3; fi
   if ! terminal; then warn "loading the key asks for its passphrase, so run this in a terminal: $(self) agent start"; return 3; fi
   if [ "$AG" = off ]; then
-    if [ -S "$SOCK" ]; then rm -f -- "$SOCK" # nothing answers on it: a socket left by a reboot
+    if our_unit && ! unit_current; then warn "the autostart is for another socket than $SOCK; renew it: $(self) agent autostart on"; return 3; fi
+    if [ -S "$SOCK" ]; then # nothing answers on it. Only one that this script's agent left, as a reboot does, is removed
+      if [ ! -f "$SOCK.pid" ] && ! our_unit; then
+        warn "there is a socket at $SOCK that does not answer, and this script did not make it. If nothing uses it, remove it: rm $(printf '%q' "$SOCK")"
+        return 1
+      fi
+      rm -f -- "$SOCK"
     elif [ -e "$SOCK" ]; then warn "$SOCK is there and is not a socket; move it away, or name another socket"; return 1; fi
     (umask 077; mkdir -p "$(dirname "$SOCK")")
     if our_unit && has_systemd; then
       systemctl --user restart "$UNIT" || { warn "systemd could not start $UNIT"; return 1; }
     else
-      out="$(ssh-agent -a "$SOCK")" || { warn "ssh-agent did not start"; return 1; }
+      out="$(ssh-agent -s -a "$SOCK")" || { warn "ssh-agent did not start"; return 1; }
       pid="$(sed -n 's/^SSH_AGENT_PID=\([0-9]*\);.*/\1/p' <<<"$out")"
       printf '%s\n' "$pid" >"$SOCK.pid"
     fi
@@ -245,6 +256,7 @@ autostart_off() {
 
 # --- containers
 pm() { "$engine_sh" run -- podman "$@"; }
+engine_ok() { "$engine_sh" check >/dev/null 2>&1; }
 LIMITS=(--cpus 1 --memory 1g --userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --pull=never)
 bd_run() { # DATA offline|online BD-ARGS...: HOME is a folder that exists, since bd's clone fails without one
   local data="$1" mode="$2" a stdin=() link=(--network none); shift 2
@@ -256,55 +268,84 @@ bd_run() { # DATA offline|online BD-ARGS...: HOME is a folder that exists, since
 }
 need_database() { [ -d "$DATA/.beads" ] || die "there is no database in $DATA; run: $(self) setup" 3; }
 
-sync_now() { # pull, then push; on a failure one line that starts NOT SYNCED: and 1
-  local err reason step
-  err="$(mktemp)"
+sync_now() { # [ours|theirs]: pull, then push; on a failure one line that starts NOT SYNCED: and 1
+  local out reason step pull=(dolt pull)
+  [ -z "${1:-}" ] || pull+=(--strategy "$1")
+  touch "$DATA/not-sent"
+  out="$(mktemp)"
   for step in pull push; do
-    if ! bd_run "$DATA" online dolt "$step" </dev/null >/dev/null 2>"$err"; then
-      reason="$(tr -cd '[:print:]\n' <"$err" | grep '[^[:space:]]' | tail -n 1 || true)"
+    [ "$step" = pull ] || pull=(dolt push)
+    if ! bd_run "$DATA" online "${pull[@]}" </dev/null >"$out" 2>&1; then
+      reason="$(tr -cd '[:print:]\n' <"$out" | grep '[^[:space:]]' | tail -n 1 || true)"
       reason="${reason:-the $step failed}; your changes are safe on this machine"
-      ! grep -qi conflict "$err" || reason="$reason; see the conflict with: $(self) conflicts list; resolve it"
-      rm -f -- "$err"; touch "$DATA/not-sent"
-      echo "NOT SYNCED: $reason; run: $(self) sync" >&2
+      # bd undoes a pull that conflicts, so nothing is left to resolve by hand: the next pull must say which side wins.
+      if [ "$step" = pull ] && grep -qi conflict "$out"; then
+        reason="$reason; for every conflict, keep this machine's side with: $(self) sync --ours, or the repository's with: $(self) sync --theirs"
+      else reason="$reason; run: $(self) sync"; fi
+      rm -f -- "$out"
+      echo "NOT SYNCED: $reason" >&2
       return 1
     fi
+    grep '^Notice:' "$out" >&2 || true # what bd merged by itself
   done
-  rm -f -- "$err" "$DATA/not-sent"
+  rm -f -- "$out" "$DATA/not-sent"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
   warn "synced with $REPO"
 }
 
-# reads ARGS...: true when the bd command only reads (bd 1.4.2's command reference). Explicit: what is not here counts as
-# changing, and only costs a sync. A flag that makes a reading command write is looked for first.
+# reads ARGS...: true only when the whole command line is known to read (bd 1.4.2's command reference). What is not known
+# counts as changing, and only costs a sync.
+only_flags() { # "FLAG FLAG..." ARGS...: true when each argument that starts with - is one of the flags (or FLAG=value)
+  local known=" $1 --json -q --quiet -v --verbose --no-color " a; shift
+  for a in "$@"; do case "$a" in -*) [[ "$known" == *" ${a%%=*} "* ]] || return 1 ;; esac; done
+}
 reads() {
   local a
-  for a in "$@"; do case "$a" in --claim* | --fix* | --auto-merge*) return 1 ;; esac; done
   while [ $# -gt 0 ]; do case "$1" in --json | -q | --quiet | -v | --verbose | --no-color) shift ;; *) break ;; esac; done
-  case "${1:-}" in
-    list | show | ready | blocked | search | query | count | graph | children | history | diff | stale | stats | status) return 0 ;;
-    types | statuses | where | info | version | help | --help | -h | --version | prime | export | duplicates | memories | recall | lint | doctor) return 0 ;;
-    comments) [ "${2:-}" != add ] ;;
+  a="${1:-}"; [ $# -eq 0 ] || shift
+  case "$a" in
+    # No flag and no subcommand of these writes to the tracker.
+    list | show | blocked | search | query | count | graph | children | history | diff | stale | stats | status) return 0 ;;
+    types | statuses | where | info | version | help | --help | -h | --version | prime | export | memories | recall | lint) return 0 ;;
+    # These write with some flag (--claim, --auto-merge, --fix, --fix-child-parent, --clean): only the reading flags count.
+    ready)
+      only_flags "-a --assignee --brief --exclude-label --exclude-type --explain --flat --gated --has-metadata-key --include-deferred --include-ephemeral -l --label --label-any --label-pattern --label-regex -n --limit --max-rows --metadata-field --mol --mol-type --offset --parent --plain --pretty -p --priority -s --sort -t --type -u --unassigned" "$@" ;;
+    duplicates) only_flags "--dry-run" "$@" ;;
+    doctor) only_flags "--agent --check --check-health --deep --perf --server" "$@" ;;
+    comments) # bd takes flags before the word add, so that word anywhere counts
+      only_flags "--local-time" "$@" || return 1
+      for a in "$@"; do [ "$a" != add ] || return 1; done ;;
+    # Groups: the verb must come right after the group's name. No flag of these verbs writes.
     *)
-      case "${1:-} ${2:-}" in
+      case "$a ${1:-}" in
         "dep list" | "dep tree" | "dep cycles" | "label list" | "label list-all" | "config get" | "config list" | "conflicts list" | "conflicts show") return 0 ;;
         "epic status" | "kv get" | "kv list") return 0 ;;
       esac
-      [ "${1:-} ${2:-} ${3:-}" = "dolt remote list" ] ;;
+      [ "$a ${1:-} ${2:-}" = "dolt remote list" ] ;;
   esac
 }
 bd_command() {
-  local rc=0
+  local rc=0 changes="" marked="" why=""
   case "${1:-} ${2:-}" in
     "dolt push" | "dolt pull") die "a bd command has no network here; run: $(self) sync" 2 ;;
   esac
   need_agent
   need_database
+  reads "$@" || changes=yes
+  # Marked before it runs, so that a command that is interrupted before its sync shows in `status`.
+  if [ -n "$changes" ] && [ ! -e "$DATA/not-sent" ]; then touch "$DATA/not-sent"; marked=yes; fi
   bd_run "$DATA" offline "$@" || rc=$?
-  if [ "$rc" -eq 125 ] && ! pm image exists "$IMAGE" >/dev/null 2>&1; then die "the image $IMAGE is missing; run: $(self) setup" 3; fi
-  case "$rc" in 125 | 126 | 127) exit "$rc" ;; esac # bd did not run
-  if ! reads "$@"; then
-    if [ -n "${TRACKER_NO_SYNC:-}" ]; then touch "$DATA/not-sent"; else sync_now || true; fi
+  # bd did not run: ygg-engine.sh exits 2 when the engine does not answer (2 may also be bd's own), podman 125 to 127.
+  case "$rc" in
+    2) engine_ok || why="the engine does not answer" ;;
+    125 | 126 | 127) why="the container did not start (podman exit $rc)" ;;
+  esac
+  if [ -n "$why" ]; then
+    [ -z "$marked" ] || rm -f -- "$DATA/not-sent"
+    if [ "$rc" -eq 125 ] && engine_ok && ! pm image exists "$IMAGE" >/dev/null 2>&1; then die "the command did not run: the image $IMAGE is missing; run: $(self) setup" 3; fi
+    die "the command did not run: $why. Run it again when that is fixed" "$rc"
   fi
+  if [ -n "$changes" ] && [ -z "${TRACKER_NO_SYNC:-}" ]; then sync_now || true; fi
   exit "$rc"
 }
 
@@ -327,11 +368,12 @@ dash_start() { # PORT WRITE
   need_database
   if dash_running; then say "the dashboard is already running on http://$(pm container port "$DASH" 3000); to change it, run $(self) dashboard stop first"; return 0; fi
   exists image "$IMAGE" || die "the image $IMAGE is missing; run: $(self) setup" 3
-  exists network "$DASH" || pm network create --internal "$DASH" >/dev/null
+  exists network "$DASH" || pm network create --internal "$DASH" >/dev/null || die "the network $DASH could not be made"
   [ "$(pm network inspect --format '{{.Internal}}' "$DASH")" = true ] || die "the network $DASH is not internal, so the dashboard would have a route out; remove it, then start again"
   pm run -d --rm --name "$DASH" "${LIMITS[@]}" --network "$DASH" -p "127.0.0.1:$1:3000" ${mode[@]+"${mode[@]}"} \
     -e "BEADS_ACTOR=${ACTOR:-dashboard}" -e BEADS_REPO=/ouroboric -e POSTHOG_KEY= -e BD_DISABLE_METRICS=1 \
-    -v "$DATA:/ouroboric:z" "$IMAGE" >/dev/null
+    -v "$DATA:/ouroboric:z" "$IMAGE" >/dev/null || die "the dashboard did not start"
+  [ -z "$2" ] || touch "$DATA/not-sent" # an edit there is not seen here
   say "the dashboard is on http://127.0.0.1:$1 ($([ -n "$2" ] && echo "you can edit; run $(self) sync to send the edits" || echo "read-only"))"
 }
 
@@ -363,6 +405,7 @@ ask_github() {
 build_image() {
   local src base="localhost/$NAME-base:$RECIPE_ID" p
   local limits=(--cpu-period 100000 --cpu-quota 400000 --memory 4g)
+  need_agent # a build runs containers too
   src="$(mktemp -d)"
   # shellcheck disable=SC2064 # the folder of now
   trap "rm -rf -- $(printf '%q' "$src")" EXIT
@@ -387,7 +430,7 @@ clone_database() { # into a new folder, moved into place when it is whole: a hal
   bd_run "$new" online bootstrap --yes </dev/null >&2 || rc=$?
   if [ "$rc" -ne 0 ] || [ ! -e "$new/.beads/metadata.json" ]; then rm -rf -- "$new"; die "the database could not be cloned from $REPO"; fi
   mv -T -- "$new/.beads" "$DATA/.beads"
-  rmdir -- "$new"
+  rm -rf -- "$new" # bd leaves a lock file beside .beads
   date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
 }
 setup() { # AUTOSTART
@@ -430,6 +473,7 @@ setup() { # AUTOSTART
   fi
 
   if exists image "$IMAGE"; then say "image: $IMAGE is there"
+  elif [ "$AG" != ready ]; then left "build the image, when the agent holds the key: $(self) setup"
   else build_image; say "image: built $IMAGE"; fi
 
   if [ -d "$DATA/.beads" ]; then say "database: $DATA is there"
@@ -438,7 +482,8 @@ setup() { # AUTOSTART
   else left "clone the database, when the steps above are done: $(self) setup"; fi
 
   rc=0
-  if our_unit; then say "autostart: installed"
+  if our_unit && unit_current; then say "autostart: installed"
+  elif our_unit && [ -z "$1" ]; then left "renew the autostart, which is for another socket: $(self) agent autostart on"
   elif [ -n "$1" ]; then autostart_on || rc=$?
   elif terminal && has_systemd && ask "Start the agent, empty, at login? You still type the passphrase once per login."; then autostart_on || rc=$?
   else say "autostart: not installed (optional: $(self) agent autostart on)"; fi
@@ -462,7 +507,7 @@ show_status() {
   esac
   if [ -d "$DATA/.beads" ]; then echo "database:   $DATA"; else echo "database:   missing (run: $(self) setup)"; rc=3; fi
   [ ! -s "$DATA/last-sync" ] || last="$(cat "$DATA/last-sync")"
-  [ ! -e "$DATA/not-sent" ] || last="$last; changes since then are not sent (run: $(self) sync)"
+  [ ! -e "$DATA/not-sent" ] || last="$last; there may be changes that are not sent (run: $(self) sync)"
   echo "last sync:  $last"
   if [ "$img" -gt 1 ]; then echo "dashboard:  the engine does not answer"
   elif dash_running; then echo "dashboard:  http://$(pm container port "$DASH" 3000)"
@@ -485,7 +530,11 @@ case "$cmd" in
       "3:autostart off") autostart_off ;;
       *) bad_usage ;;
     esac ;;
-  sync) [ $# -eq 1 ] || bad_usage; need_agent; need_database; sync_now ;;
+  sync)
+    case "$#:${2:-}" in 1:) side="" ;; 2:--ours) side=ours ;; 2:--theirs) side=theirs ;; *) bad_usage ;; esac
+    need_agent; need_database
+    engine_ok || die "the engine does not answer; nothing was synced" 2
+    sync_now "$side" ;;
   status) [ $# -eq 1 ] || bad_usage; show_status ;;
   dashboard)
     sub="${2:-}" write=""

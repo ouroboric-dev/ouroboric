@@ -22,15 +22,18 @@ dashboard in containers, on a database on your machine. The database syncs with 
 | The port of the dashboard | `8930` | `TRACKER_PORT` | `port` |
 | The name that `bd` records with a change | `agent` | `BEADS_ACTOR` | `actor` |
 
-An environment variable wins over the config file, and the config file wins over the default. The config file is optional.
-Its place is [`scripts/beads/local/`](../../scripts/beads/local/README.md), which git ignores.
+You can override each default in the table with its key in the config file, which git ignores, or with its environment
+variable. The variable wins over the file. The file is optional, and its place is [`scripts/beads/local/`](../../scripts/beads/local/README.md).
+
+WARNING: any process that can reach the agent's socket can push to the tracker's repository. It does not need the
+passphrase. Never pass the socket to a factory sandbox or to any other container.
 
 ## Set up a machine
 
 Requirements:
 
 - A Linux host that passes `scripts/ygg-engine.sh check` ([host setup](host-setup.md)).
-- `git`, `jq` and the OpenSSH client tools.
+- `git`, `jq` and the OpenSSH client tools. `curl`, only for `setup --check-host-key`.
 - Administrator rights on the tracker's repository, or a person who has them.
 - Optional: `gh`, logged in to your own account.
 
@@ -71,20 +74,25 @@ Rules:
 If a line starts with `NOT SYNCED:`, your change is safe on your machine, but it is not in the shared copy. Do what the line
 says. The next sync that succeeds sends all the changes.
 
+If a line says `the command did not run`, `bd` did not start and your change was not made. Correct the cause, then run the
+command again.
+
 ## Use the dashboard
+
+CAUTION: the dashboard is read-only by default, but that is a setting of the page, not a protection. A person who can open
+the page can switch it off.
 
 1. Run `scripts/beads.sh dashboard start`.
 2. Open the address that the script prints.
 3. Run `scripts/beads.sh dashboard stop` when you are finished.
 
-The dashboard is read-only by default. `dashboard start --write` lets you edit. `--port N` changes the port.
-CAUTION: read-only is a setting of the page, not a protection. A person who can open the page can switch it off.
+`dashboard start --write` lets you edit. `--port N` changes the port.
 
 An edit in the dashboard stays on your machine until the next sync. Run `scripts/beads.sh sync` after you edit.
 
 ## After a reboot
 
-The agent does not keep the key after a reboot. Until the agent holds the key, no command starts a container.
+The agent does not keep the key after a reboot. Until the agent holds the key, no command starts a container or builds the image.
 
 1. Run `scripts/beads.sh agent start`, or answer `y` when a command asks.
 2. Type the passphrase.
@@ -131,6 +139,7 @@ No other key, machine or repository is affected. The lost machine still has its 
 | --- | --- | --- | --- |
 | A `bd` command | none | no | the database folder |
 | A sync, and the first clone | yes | yes | the database folder |
+| The image build | yes | no | the image recipe |
 | The dashboard | an internal one with no route out; one port on `127.0.0.1` | no | the database folder |
 
 - **The key opens one repository.** A deploy key has access to the tracker's repository only.
@@ -141,15 +150,17 @@ No other key, machine or repository is affected. The lost machine still has its 
 - **Each container has limits.** A `bd` container and the dashboard have 1 CPU and 1 GB. A build has 4 CPUs and 4 GB.
 - **No usage statistics leave the containers.** The script switches them off in `bd` and in the dashboard.
 
-WARNING: any process that can reach the agent's socket can push to the tracker's repository. It does not need the
-passphrase. Never pass the socket to a factory sandbox or to any other container. The script mounts it only into the
+The WARNING in [Where things live](#where-things-live) applies to every container: the script mounts the socket only into the
 containers that sync.
 
 ## Known limits
 
-- Two machines can change the same task before they sync. `bd` merges the two changes when it can. If it cannot,
-  you see `NOT SYNCED:`. Run `scripts/beads.sh conflicts list`, then `scripts/beads.sh conflicts resolve ID --ours` or
-  `--theirs`, then `scripts/beads.sh sync`.
+- `status` cannot see an edit that you make in the dashboard after a sync, or after you switch read-only off in the page.
+- Two machines can change the same task before they sync. `bd` merges the changes when it can. If both changed the same
+  field, the later change replaces the earlier one, and the sync prints a line that starts with `Notice:`.
+- If `bd` cannot merge, for example when one machine deleted the task, you see `NOT SYNCED:` and nothing is merged. Run
+  `scripts/beads.sh sync --ours` to keep the side of your machine, or `scripts/beads.sh sync --theirs` to keep the side of
+  the repository. The choice applies to all the conflicts of that sync.
 - The script does not start a new tracker in an empty repository. It clones one that exists.
 - On a host that enforces SELinux, a container cannot use the agent's socket, so a sync fails. The script does not
   switch that protection off.

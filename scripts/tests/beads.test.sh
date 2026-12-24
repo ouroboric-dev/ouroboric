@@ -65,7 +65,7 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 FAKE
 cat >"$T/engine.sh" <<'FAKE'
 #!/bin/bash
-[ -z "$FAKE_ENGINE_DOWN" ] || { echo "ygg-engine: the engine socket is not there" >&2; exit 2; }
+[ ! -e "$FAKE_T/st/engine-down" ] && [ -z "$FAKE_ENGINE_DOWN" ] || { echo "ygg-engine: the engine socket is not there" >&2; exit 2; }
 case "$1" in check) exit 0 ;; run) ;; *) exit 64 ;; esac
 [ "$2 $3" = "-- podman" ] || exit 64
 shift 3; exec "$FAKE_T/podman" "$@"
@@ -83,17 +83,19 @@ case "$1 $2" in
   "container port") echo 127.0.0.1:8931 ;;
   "stop "*) rm -f "$st/dash" ;;
   "build "*) [ -z "$FAKE_BUILD_FAILS" ] || exit 1; touch "$st/image" ;;
-  "run -d") touch "$st/dash" ;;
+  "run -d") [ -z "$FAKE_DASH_FAILS" ] || { echo "Error: address already in use" >&2; exit 126; }; touch "$st/dash" ;;
   "run "*)
     [ -e "$st/image" ] || { echo "Error: no such image" >&2; exit 125; }
     data=""; p=""
     for a in "$@"; do case "$p" in -v) case "$a" in *:/data:z) data="${a%:/data:z}" ;; esac ;; esac; p="$a"; done
     case "$*" in
       *" bootstrap --yes") [ -z "$FAKE_BOOT_FAILS" ] || { echo "clone failed" >&2; exit 1; }
-        cp "$data/.beads/config.yaml" "$FAKE_T/log/bootstrap.yaml"; touch "$data/.beads/metadata.json" ;;
-      *" dolt pull") [ -z "$FAKE_PULL" ] || { echo "$FAKE_PULL" >&2; exit 1; } ;;
+        cp "$data/.beads/config.yaml" "$FAKE_T/log/bootstrap.yaml"; touch "$data/.beads/metadata.json" "$data/.beads.gate.lock" ;; # bd 1.4.2 leaves this lock beside .beads
+      *" dolt pull" | *" dolt pull --strategy "*) echo "${FAKE_NOTICE:-Pull complete.}"; [ -z "$FAKE_PULL" ] || { echo "$FAKE_PULL" >&2; exit 1; } ;;
       *" dolt push") [ -z "$FAKE_PUSH" ] || { echo "$FAKE_PUSH" >&2; exit 1; } ;;
-      *) echo "bd says hello"; [ "${FAKE_READ_STDIN:-}" = "" ] || cat; exit "${FAKE_BD_RC:-0}" ;;
+      *) [ -z "$FAKE_START_FAILS" ] || { echo "Error: no container" >&2; exit "$FAKE_START_FAILS"; }
+        [ ! -e "$FAKE_T/data/not-sent" ] || touch "$st/marked"
+        echo "bd says hello"; [ "${FAKE_READ_STDIN:-}" = "" ] || cat; exit "${FAKE_BD_RC:-0}" ;;
     esac ;;
   *) echo "fake podman: unexpected $*" >&2; exit 65 ;;
 esac
@@ -118,10 +120,12 @@ cat >"$T/bin/ssh-agent" <<'FAKE'
 #!/bin/bash
 echo "$*" >>"$FAKE_T/log/ssh-agent"
 case "$1" in
-  -k) echo off >"$FAKE_T/st/agent"; rm -f "$SSH_AUTH_SOCK" ;;
-  -a) [ ! -e "$2" ] || { echo "bind: Address already in use" >&2; exit 1; }
+  -s) shift; [ "$1" = -a ] || exit 64
+    [ ! -e "$2" ] || { echo "bind: Address already in use" >&2; exit 1; }
     python3 -I -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$2"
     echo empty >"$FAKE_T/st/agent"; echo "SSH_AUTH_SOCK=$2; export SSH_AUTH_SOCK;"; echo "SSH_AGENT_PID=4242; export SSH_AGENT_PID;" ;;
+  -k) echo off >"$FAKE_T/st/agent"; rm -f "$SSH_AUTH_SOCK" ;;
+  *) echo "setenv SSH_AGENT_PID 4242;" ;; # without -s, a csh login shell gets csh lines
 esac
 FAKE
 cat >"$T/bin/ssh-keygen" <<'FAKE'
@@ -187,25 +191,37 @@ check "without the public key the loaded key cannot be checked, so it refuses" '
 fresh; agent off; tty $'n\n' "$B" list
 check "on a terminal it asks; no refuses with exit 3 and starts nothing" '[ $rc -eq 3 ] && has "[y/N]" && has "agent start" && no_log ssh-agent && [ "$(runs)" -eq 0 ]'
 fresh; agent off; tty $'y\n' "$B" list
-check "on a terminal yes starts the agent, loads the key and goes on" '[ $rc -eq 0 ] && grep -qx -- "-a $T/ssh/agent.sock" "$T/log/ssh-agent" && grep -qxF "[$T/ssh/agent.sock] $T/ssh/deploy" "$T/log/ssh-add" && has "bd says hello" && [ "$(runs)" -eq 1 ]'
+check "on a terminal yes starts the agent, loads the key and goes on" '[ $rc -eq 0 ] && grep -qx -- "-s -a $T/ssh/agent.sock" "$T/log/ssh-agent" && grep -qxF "[$T/ssh/agent.sock] $T/ssh/deploy" "$T/log/ssh-add" && has "bd says hello" && [ "$(runs)" -eq 1 ]'
 fresh; agent empty; tty $'y\n' "$B" list
 check "an agent that runs with no key gets the key only" '[ $rc -eq 0 ] && no_log ssh-agent && [ "$(runs)" -eq 1 ]'
 fresh; agent off; export FAKE_ADD_FAILS=1; tty $'y\n' "$B" list; unset FAKE_ADD_FAILS
 check "a passphrase that fails starts no container" '[ $rc -ne 0 ] && [ "$(runs)" -eq 0 ]'
-fresh; agent off; mksock "$T/ssh/agent.sock"; tty $'y\n' "$B" list
+fresh; agent off; mksock "$T/ssh/agent.sock"; echo 4242 >"$T/ssh/agent.sock.pid"; tty $'y\n' "$B" list
 check "a stale socket left by a reboot is replaced" '[ $rc -eq 0 ] && [ "$(runs)" -eq 1 ]'
+fresh; agent off; mksock "$T/ssh/agent.sock"; tty $'y\n' "$B" list
+check "a socket that this script did not make is never removed" '[ $rc -ne 0 ] && [ -S "$T/ssh/agent.sock" ] && has "did not make" && [ "$(runs)" -eq 0 ]'
+mkdir -p "$T/few"; for x in bash dirname basename jq git sha256sum cut cat sed awk grep; do ln -sf "$(command -v $x)" "$T/few/$x"; done
+fresh; run env PATH="$T/few" "$B" list
+check "a missing ssh-add is named, not taken for an agent that is off" '[ $rc -eq 1 ] && has "ssh-add is not installed" && ! has "not running"'
+rm "$T/few/jq"; run env PATH="$T/few" "$B" list
+check "a missing jq is named, not taken for a bad config" '[ $rc -eq 2 ] && has "jq is not installed"'
 fresh; agent off; echo keep >"$T/ssh/agent.sock"; tty $'y\n' "$B" list
 check "a socket path that is another file is never removed" '[ $rc -ne 0 ] && [ "$(cat "$T/ssh/agent.sock")" = keep ]'
 
 echo "== bd: reading and changing"
 for c in list show ready blocked search query count graph children history diff stale stats types statuses where info version help prime export duplicates memories recall lint \
-  "comments x" "dep tree x" "dep list x" "dep cycles" "label list x" "label list-all" "config get x" "config list" "conflicts list" "conflicts show" "epic status" "dolt remote list" "kv get x" "doctor" "--json list" "-q ready"; do
+  "comments x" "dep tree x" "dep list x" "dep cycles" "label list x" "label list-all" "config get x" "config list" "conflicts list" "conflicts show" "epic status" "dolt remote list" "kv get x" "dep cycles --json" "graph check" "conflicts show x" \
+  "doctor" "doctor --check pollution" "doctor --check=pollution --json" "doctor --deep -v" "--json list" "-q ready" "ready --json -n 5" "ready --label=x --explain" "duplicates --json" "comments list" "comments --json x" "comments x --local-time"; do
   fresh
   # shellcheck disable=SC2086 # the words of the command
   run "$B" $c
-  check "'$c' reads: one container, no network, no sync" '[ $rc -eq 0 ] && [ "$(runs)" -eq 1 ] && every_run " --network none "'
+  check "'$c' reads: one container, no network, no socket, no sync" '[ $rc -eq 0 ] && [ "$(runs)" -eq 1 ] && every_run " --network none " && ! nth 1 | grep -qE "agent.sock|SSH_AUTH_SOCK" && [ ! -e "$T/data/not-sent" ]'
 done
-for c in "create x" "update x" "close x" "comments add x" "dep add a b" "label add x y" "config set a b" "conflicts resolve --all" "ready --claim" "doctor --fix" "duplicates --auto-merge" "dolt commit" \
+for c in "create x" "update x" "close x" "comments add x" "dep add a b" "label add x y" "config set a b" "conflicts resolve --all" "ready --claim" "ready --json --claim=true" "ready --unknown-flag" \
+  "doctor --fix" "doctor --fix=true" "doctor --fix-child-parent" "doctor --check=pollution --clean" "doctor --check pollution --clean --yes" "doctor -y" "doctor -i" "doctor --unknown-flag" \
+  "duplicates --auto-merge" "duplicates --dry-run --auto-merge" "comments --json add x y" "comments -q add x y" "comments --actor me add x y" "--json comments add x y" "comments x add" \
+  "config --json set a b" "config set-many a=b" "config unset a" "config apply" "conflicts --json resolve x" "dep --blocks a list" "dep --json add a b" "label --json add x y" "label propagate x y" "epic close-eligible" "kv set a b" "kv clear a" \
+  "dolt set a b" "dolt remote add a b" "dolt remote --json remove a" "dolt remote reset-data a" "dolt start --force" "dolt clean-databases" "orphans --fix" "preflight --fix" "dolt commit" \
   "never-heard-of" "--actor list create" "import -"; do
   fresh
   # shellcheck disable=SC2086 # the words of the command
@@ -229,12 +245,42 @@ fresh; FAKE_PULL="no route to host" run "$B" create x
 check "a failed pull: exit 0 of the command, one NOT SYNCED line with the reason and what to do, and no push" '[ $rc -eq 0 ] && grep -q "^NOT SYNCED: no route to host; your changes are safe on this machine; run: .*beads.sh sync$" "$T/err" && ! logged "dolt push"'
 fresh; FAKE_PUSH=denied run "$B" sync
 check "sync itself fails with exit 1 when the push fails" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: denied" "$T/err"'
-fresh; FAKE_PULL="merge conflict in issues" run "$B" sync
-check "a conflict names the command that shows it" '[ $rc -eq 1 ] && has "beads.sh conflicts list"'
+fresh; FAKE_PULL="merge conflicts in issues require operator resolution" run "$B" sync
+check "a conflict names the two ways to settle it, and is one line" '[ $rc -eq 1 ] && has "beads.sh sync --ours" && has "sync --theirs" && [ "$(grep -c "" "$T/err")" -eq 1 ]'
+for w in ours theirs; do
+  fresh; run "$B" sync --$w
+  check "sync --$w settles the conflicts with that side, then pushes" '[ $rc -eq 0 ] && nth 1 | grep -q " dolt pull --strategy $w$" && nth 2 | grep -q " dolt push$"'
+done
+fresh; run "$B" sync --mine
+check "sync with another flag is usage" '[ $rc -eq 2 ] && [ "$(runs)" -eq 0 ]'
+fresh; FAKE_NOTICE="Notice: auto-merged issue x; title settled last-write-wins" run "$B" sync
+check "what bd merged by itself is shown" '[ $rc -eq 0 ] && has "Notice: auto-merged issue x"'
 fresh; run "$B" sync
 check "sync: only pull then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 2 ] && nth 1 | grep -q "dolt pull$" && nth 2 | grep -q "dolt push$" && [ -s "$T/data/last-sync" ]'
 fresh; TRACKER_NO_SYNC=1 run "$B" create x
 check "TRACKER_NO_SYNC=1 leaves the sync to you, and status says so" '[ "$(runs)" -eq 1 ] && [ $rc -eq 0 ] && run "$B" status && has "not sent"'
+echo "== bd did not run"
+for c in "create x" "list"; do
+  fresh; touch "$T/st/engine-down"
+  # shellcheck disable=SC2086 # the words of the command
+  run "$B" $c
+  check "engine down: '$c' did not run, exit 2, no sync, nothing called safe or unsent" '[ $rc -eq 2 ] && has "did not run" && ! has "NOT SYNCED" && ! has safe && [ ! -e "$T/data/not-sent" ]'
+  for n in 125 126 127; do
+    fresh
+    # shellcheck disable=SC2086 # the words of the command
+    FAKE_START_FAILS=$n run "$B" $c
+    check "the container did not start ($n): '$c' says so, keeps the code, no sync" '[ $rc -eq $n ] && has "did not run" && ! has "NOT SYNCED" && ! has safe && [ "$(runs)" -eq 1 ] && [ ! -e "$T/data/not-sent" ]'
+  done
+done
+fresh; touch "$T/data/not-sent"; FAKE_START_FAILS=125 run "$B" create x
+check "an earlier change stays marked as not sent" '[ -e "$T/data/not-sent" ]'
+fresh; FAKE_BD_RC=2 run "$B" create x
+check "bd's own exit 2, with the engine up, is bd's: it is followed by a sync" '[ $rc -eq 2 ] && [ "$(runs)" -eq 3 ] && ! has "did not run"'
+fresh; run "$B" create x
+check "a change is marked before it runs, so an interrupted command shows; a good sync removes the mark" '[ -e "$T/st/marked" ] && [ ! -e "$T/data/not-sent" ]'
+fresh; touch "$T/st/engine-down"; run "$B" sync
+check "sync with the engine down is exit 2" '[ $rc -eq 2 ] && has "engine does not answer"'
+
 fresh; run "$B" dolt push
 check "bd's own dolt push has no network here: refused, naming sync" '[ $rc -eq 2 ] && has "beads.sh sync" && [ "$(runs)" -eq 0 ]'
 fresh; run "$B" bd status
@@ -271,6 +317,12 @@ agent off; tty "" "$B" agent start
 check "with the unit installed, agent start goes through systemd" '[ $rc -eq 0 ] && grep -q "start ouroboric-task-tracker-agent" "$T/log/systemctl" && no_log ssh-agent'
 run "$B" agent stop
 check "and so does agent stop" '[ $rc -eq 0 ] && grep -qx -- "--user stop ouroboric-task-tracker-agent.service" "$T/log/systemctl"'
+sed -i "s|$T/ssh/agent.sock|$T/ssh/old.sock|" "$unit"; : >"$T/log/systemctl"; agent off; tty "" "$B" agent start; one=$rc
+check "a unit for another socket is not started; the command that renews it is named" '[ $one -eq 3 ] && has "agent autostart on" && ! grep -q "start ouroboric" "$T/log/systemctl"'
+agent ready; run "$B" setup; one=$rc
+check "setup does not call such a unit installed" '[ $one -eq 3 ] && has "agent autostart on" && ! has "autostart: installed"'
+run "$B" setup --autostart
+check "setup --autostart renews it" '[ $rc -eq 0 ] && grep -qF "$T/ssh/agent.sock" "$unit"'
 touch "$T/home/.config/systemd/user/other.service"; run "$B" agent autostart off
 check "autostart off removes that file and nothing else" '[ $rc -eq 0 ] && [ "$(find "$T/home/.config" -type f)" = "$T/home/.config/systemd/user/other.service" ] && grep -qx -- "--user disable ouroboric-task-tracker-agent.service" "$T/log/systemctl"'
 run "$B" agent autostart off
@@ -294,6 +346,10 @@ agent off; run "$B" dashboard status; one=$rc; run "$B" dashboard stop; two=$rc;
 check "status and stop start nothing, so they need no agent; status exits 3 when it is not running" '[ $one -eq 0 ] && [ $two -eq 0 ] && [ $rc -eq 3 ] && logged "stop "'
 fresh; run "$B" dashboard start --write --port 9000; D="$(nth 1)"
 check "--write and --port" '[ $rc -eq 0 ] && ! dash SCOTTY_READ_ONLY && dash "127.0.0.1:9000:3000" && dash "-e POSTHOG_KEY= "'
+run "$B" status
+check "with --write, status says that edits may not be sent" 'has "not sent"'
+fresh; FAKE_DASH_FAILS=1 run "$B" dashboard start
+check "a dashboard that does not start is exit 1, and says so" '[ $rc -eq 1 ] && has "did not start"'
 fresh; touch "$T/st/network"; FAKE_INTERNAL=false run "$B" dashboard start
 check "a network of that name that is not internal is refused" '[ $rc -eq 1 ] && [ "$(runs)" -eq 0 ]'
 fresh; run "$B" dashboard start --port 0.0.0.0:80
@@ -313,6 +369,14 @@ bare; GH_TOKEN=bot GITHUB_TOKEN=bot tty $'y\nn\n' "$B" setup
 check "a bot's token in the environment never reaches gh" 'grep -q "token=$" "$T/log/gh"'
 bare; tty $'n\nn\n' "$B" setup
 check "no to the registration: the command is printed, nothing is run, exit 3" '[ $rc -eq 3 ] && no_log gh && has "gh repo deploy-key add $T/ssh/deploy.pub --repo acme/tracker" && has " -w" && [ "$(runs)" -eq 0 ]'
+for a in off empty other; do
+  fresh; agent "$a"; rm -r "$T/st/image" "$T/data/.beads"; run "$B" setup
+  check "setup with the agent $a: no build and no container, exit 3, both named as left" '[ $rc -eq 3 ] && ! logged "build " && [ "$(runs)" -eq 0 ] && has "build the image" && has "clone the database"'
+done
+fresh; agent off; rm "$T/st/image"; tty $'n\n' "$B" setup
+check "setup on a terminal loads the key, then builds" '[ $rc -eq 0 ] && logged "build " && grep -qF "$T/ssh/deploy" "$T/log/ssh-add"'
+fresh; agent off; rm "$T/st/image"; export FAKE_ADD_FAILS=1; tty $'n\n' "$B" setup; unset FAKE_ADD_FAILS
+check "a passphrase that fails: no build" '[ $rc -eq 3 ] && ! logged "build "'
 bare; run "$B" setup
 check "setup without a terminal makes no key and says what is left, exit 3" '[ $rc -eq 3 ] && ! grep -q ed25519 "$T/log/ssh-keygen" 2>/dev/null && has "left to do" && has "beads.sh setup"'
 fresh; run "$B" setup --autostart
@@ -337,6 +401,7 @@ check "an engine that does not answer stops setup before anything changes" '[ $r
 echo "== the image"
 fresh; rm "$T/st/image"; run "$B" setup
 check "the build: at most 4 CPUs and 4 GB, both steps" '[ "$(grep -c "^build " "$T/log/podman")" -eq 2 ] && [ "$(grep "^build " "$T/log/podman" | grep -c -- "--cpu-period 100000 --cpu-quota 400000 --memory 4g ")" -eq 2 ]'
+check "the build never gets the socket" '! grep "^build " "$T/log/podman" | grep -qE "agent.sock|SSH_AUTH_SOCK|--ssh"'
 check "the build gets the pins: node by digest, bd by version and checksum" 'logged "NODE_IMAGE=docker.io/library/node:26.4.0-slim@sha256:" && logged "BD_VERSION=1.4.2" && grep -qE "BD_SHA256_AMD64=[0-9a-f]{64} " "$T/log/podman" && grep -qE "BD_SHA256_ARM64=[0-9a-f]{64} " "$T/log/podman"'
 check "the source is fetched at the pinned commit and both patches are applied" 'grep -q "fetch.*ab2fd9648d78c595399ba8caf023b6624899594d" "$T/log/git" && grep -q "apply.*scotty-local.patch" "$T/log/git" && grep -q "apply.*scotty-pins.patch" "$T/log/git"'
 check "the build's folder is removed" '[ -z "$(ls -A "$T/tmp")" ]'
