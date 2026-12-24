@@ -20,7 +20,7 @@
 # Qwen reviewer at the default high stalled a whole session in the rehearsal; a claude-code agent ignores the
 # setting, and the line is written for every agent); the retrospective role claude-code:opus (--retro-agent and
 # --retro-model; the role that writes the run's retrospective); a run 1,500 turns, 12,000,000 tokens, $5; a day 2,000
-# turns, 24,000,000 tokens, $10; --wall 8h; DIR $HOME/ygg-it; FILE $HOME/.config/ouroboric/factory.env;
+# turns, 24,000,000 tokens, $10; --wall 8h; DIR $HOME/ygg-it; FILE factory.env in $YGG_HOME (~/.ygg);
 # --tasks ../mimir; --suites $HOME/ygg-it/hidden-suites; --yggdrasil the umbrella beside this repo.
 # A local role (opencode:local/<name>, for the planner, the implementer, the reviewer or the retrospective) needs
 # --models FILE, the model list: the config then has `models: { file: FILE }`. FILE must exist; a relative path is made
@@ -28,8 +28,8 @@
 # before anything is made, and so is --models with no local role; so are roles on two different local models (the
 # server holds one). A local role sets no `reasoning` (ygg refuses it), so a
 # local reviewer gets no reasoning line whatever --reviewer-reasoning says, and the plan says so. Only an
-# opencode role on openrouter/... is paid per token: only then does the config have usd lines and the credentials
-# file need OPENROUTER_API_KEY (claude-code needs CLAUDE_CODE_OAUTH_TOKEN; a local role needs no credential).
+# opencode or pi role on openrouter/... is paid per token: only then does the config have usd lines. It takes
+# OPENROUTER_API_KEY (claude-code takes CLAUDE_CODE_OAUTH_TOKEN; a local role needs no credential).
 # --reviewer-images says the reviewer's model reads images: the role then has `images: true` in factory.yaml (for the
 # screen reviewers of a UI product). Only an opencode reviewer on openrouter/... takes it: claude-code reads images
 # by itself, and a local model's images are not built yet. The dry run prints it. Without the flag the line is left out.
@@ -47,18 +47,21 @@
 #      of task.toml. A changed brief is another task: a proof run uses the frozen one;
 #   3. checks the suites folder with `test -d SUITES/TASK/SUITE` and nothing more: it is never listed, read or
 #      searched, and neither it nor the tasks folder is inside the other or inside the project;
-#   4. checks the credentials file WITHOUT reading it, for the adapters the roles name only: claude-code needs
-#      CLAUDE_CODE_OAUTH_TOKEN, opencode on openrouter needs OPENROUTER_API_KEY, each on one line with a value after the equals
-#      sign (grep -c counts the lines; no value is printed or kept);
+#   4. says when there is no credentials file. FILE is optional: without it ygg takes each credential from this shell's
+#      environment (the config the script writes names no command for one);
 #   5. makes DIR/proof-NAME-TIME/project (a git repository, umbrella.yaml with root: true) and
 #      DIR/proof-NAME-TIME/factory.yaml, filled from scripts/testdata/proof/factory.proof.example.yaml (a "usd"
 #      line only when a role is an opencode role on openrouter, which pays per token);
-#   6. runs `ygg doctor` on that config and prints the plan: what would run.
+#   6. runs `ygg doctor` on that config, with FILE loaded in that subshell as for the run, and prints the plan: what would
+#      run. A config that doctor refuses, a credential that it says is not set, or a FILE that does not load stops the
+#      script (exit 2) before anything is spent. A dry run does not load FILE, so with a FILE it does not judge what is
+#      not set;
 # --dry-run stops there with exit 0. Without it (v0-T291) the script then
 #   7. with --build runs `ygg sandbox build --all --config C`; runs `ygg run --project P --config C --graph software
 #      --brief <task>/instruction.md --mode M` under `timeout --signal=INT --kill-after=2m WALL`, with the credentials
-#      loaded in that subshell only (never exported by this shell, never in an argument), its output (credential
-#      values removed) shown as it comes and kept in DIR/proof-NAME-TIME/run.txt. A Ctrl-C, a closed terminal (HUP)
+#      file, when it is there, loaded in that subshell only (never exported by this shell, never in an argument), its
+#      output (credential values removed) shown as it comes and kept in DIR/proof-NAME-TIME/run.txt. A Ctrl-C, a
+#      closed terminal (HUP)
 #      or a TERM stops the run through timeout, once, and the script waits for it to end; after a hang-up what the
 #      script still prints goes to DIR/proof-NAME-TIME/hangup.txt;
 #   8. prints the exit code (0 done, 1 a node failed, 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall
@@ -69,7 +72,9 @@
 #      for it), `ygg run report RUN`, after a run that ended 0 or 5 also `ygg run record RUN` (it writes record.json and prints
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
 #      credentials' exact values, and is added to DIR/proof-NAME-TIME/report.txt (--clip copies this report to the
-#      clipboard);
+#      clipboard). The filter knows the values of FILE and of this shell. It does not know a credential that comes from a
+#      command in the config (one added to factory.yaml by hand before a --continue): ygg holds that one, and only
+#      `ygg run report --redact` hides it;
 #      After a run that ended 0 or 5 the script prints the path of record.json and a line for the operator to fill,
 #      `ygg run score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
@@ -79,7 +84,7 @@
 # --baseline RUN_ID names a run of an earlier proof run: exactly one DIR/proof-*/project/.factory/runs/RUN_ID must
 # hold it, or the script refuses before it makes anything.
 # --continue RUN_ID continues a run that stopped or paused, in the proof folder under DIR that holds it (the setup
-# flags are refused: the run keeps its config). It checks the credentials and runs `ygg doctor`, then `ygg run approve
+# flags are refused: the run keeps its config). It runs `ygg doctor`, then `ygg run approve
 # RUN_ID GATE --project P [--note TEXT]`, `ygg run reject RUN_ID GATE --reason TEXT --project P` or `ygg run resume RUN_ID
 # --project P` as step 7 runs `ygg run` (the same timeout, the credentials in that subshell only, the filter, the
 # output added to run.txt; --decisions FILE gives the gate's decisions as a file, in place of --note or --reason: the
@@ -260,7 +265,7 @@ role_ok() { # FLAG VALUE: sets agent_of and model_of
     *) fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, not '$agent'" ;;
   esac
 }
-roles_ok() { # sets paid, need_claude, need_router and need_local
+roles_ok() { # sets paid and need_local
   [ -n "$designer" ] || designer="$planner" # the designer (per-screen UI design) is the planner's model unless --designer says another
   role_ok --planner "$planner"; role_ok --designer "$designer"; role_ok --implementer "$implementer"; role_ok --reviewer "$reviewer"
   # A proof folder from before the retrospective role has none: retro stays empty and the role is left out.
@@ -270,12 +275,11 @@ roles_ok() { # sets paid, need_claude, need_router and need_local
     retro="$retro_agent:$retro_model"
     role_ok --retro-agent/--retro-model "$retro"
   fi
-  paid=0 need_claude=0 need_router=0 need_local=0
+  paid=0 need_local=0
   local_models=""
   for r in "$planner" "$designer" "$implementer" "$reviewer" ${retro:+"$retro"}; do
     case "${r%%:*}" in
-      claude-code) need_claude=1 ;;
-      opencode | pi) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else need_router=1; paid=1; fi ;;
+      opencode | pi) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else paid=1; fi ;;
     esac
   done
   # The server holds one model at a time (spec 5.2.1): roles on two local models are refused before anything is made.
@@ -408,15 +412,10 @@ if [ -n "$baseline" ]; then
   fi
 fi
 
-# 4. The credentials, by name. grep -c prints a count and nothing else; no line is shown, stored or compared.
-[ -f "$envfile" ] || fail "the credentials file $envfile is missing"
-names=()
-[ "$need_claude" -eq 0 ] || names+=(CLAUDE_CODE_OAUTH_TOKEN)
-[ "$need_router" -eq 0 ] || names+=(OPENROUTER_API_KEY)
-for n_ in ${names[@]+"${names[@]}"}; do
-  n="$(grep -c -E "^(export[[:space:]]+)?${n_}=[^[:space:]]" "$envfile" || true)"
-  [ "$n" = 1 ] || fail "$envfile has $n line(s) that set $n_ with a value; the roles need exactly 1"
-done
+# 4. The credentials file is optional (R9): nothing here reads it. Saying so makes a mistyped --env visible. Only a path
+# that does not exist is "no file": a folder or a dangling link there is refused.
+if { [ -e "$envfile" ] || [ -L "$envfile" ]; } && [ ! -f "$envfile" ]; then fail "the credentials file $envfile is not a regular file"; fi
+[ -f "$envfile" ] || echo "proof-run: no credentials file at $envfile: the credentials come from this shell's environment"
 
 if [ -z "$cont" ]; then
   # 5. The project and the config.
@@ -468,7 +467,33 @@ fi
 
 # 6. doctor, and the plan.
 echo "proof-run: ygg doctor on that config"
-if ! "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml"; then fail "ygg doctor refused the config; nothing was spent"; fi
+# doctor gets the credentials file as the run does, in a subshell of its own, so that it judges what the run will have.
+# Its output names credentials and never holds one. A credential that a role or a tracker needs and that no source gives
+# is one line of odin's checkCredentials (internal/cli/doctor.go), a warning there; here it stops the script, before
+# anything is spent. Exit 3 is a file that did not load, an `exit` in it included. A dry run never loads the file: with
+# one, it cannot judge such a line, and says so.
+doctor_rc=0
+(
+  { set +x; } 2>/dev/null
+  if [ "$dry" -eq 0 ]; then
+    trap 'exit 3' EXIT
+    # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || exit 3
+    { set +x; } 2>/dev/null # the file may have turned tracing on
+    trap - EXIT
+  fi
+  said_rc=0
+  said="$("${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml")" || said_rc=$?
+  [ -z "$said" ] || printf '%s\n' "$said"
+  [ "$said_rc" -eq 0 ] || fail "ygg doctor refused the config; nothing was spent"
+  unset_names="$(sed -n -E 's/^WARN  (credentials\..+): ([A-Za-z_][A-Za-z0-9_]*) is not set$/\1 (\2)/p' <<<"$said" | paste -sd, - | sed 's/,/, /g')"
+  if [ -n "$unset_names" ]; then
+    if [ "$dry" -eq 0 ] || [ ! -f "$envfile" ]; then fail "not set: $unset_names; nothing was spent. Set the variable in the credentials file or in this shell"; fi
+    echo "proof-run: a dry run does not load the credentials file, so \"is not set\" above is not a fault yet: the run loads the file and checks again"
+  fi
+) || doctor_rc=$?
+[ "$doctor_rc" -ne 3 ] || fail "the credentials file $envfile could not be loaded; nothing was spent"
+[ "$doctor_rc" -eq 0 ] || exit 2
 # Commands are printed with %q and never run through eval.
 q() { printf '%q ' "$@"; }
 qt() { local t; t="$(q "$@")"; printf '%s' "${t% }"; } # q without its last space
@@ -522,34 +547,53 @@ if [ "$dry" -eq 1 ]; then
   exit 0
 fi
 
-# 7. The run. Only `ygg run` starts model sessions, so only it (and the output filter, which needs the exact values
-# to remove them) gets the credentials: each is sourced in its own subshell and nothing is exported by this shell.
-load_env() { # in a subshell only
-  { set +x; } 2>/dev/null # no trace of the sourced assignments, even under bash -x or SHELLOPTS=xtrace
-  set -a
-  # shellcheck source=/dev/null
-  # The source's own stderr is silenced: on a syntax error bash prints the offending line, which can hold a secret.
-  . "$envfile" 2>/dev/null || { echo "proof-run: the credentials file could not be read" >&2; return 1; }
-  set +a
-}
-# The filter works on bytes (any byte survives), replaces the exact values, and if it cannot run it drains its input
-# so the writer is never killed by SIGPIPE: the output is then withheld, not shown unfiltered.
+# 7. The run. Only `ygg run` starts model sessions, so only it (with the doctor of step 6, which judges what the run will have,
+# and the output filter, which needs the exact values to remove them) gets the credentials file: each sources it in its own subshell and nothing is exported by this shell.
+# yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
+# level, so it is a file to source and never a function of this script.
+# The filter works on bytes (any byte survives) and replaces the exact values: every value the file itself sets, whatever
+# its name, and every value of a secret-named variable of the environment after the load. It is fail-closed: with a file,
+# having no value of a secret-named variable is a failure (another value of the file does not count: the credential may
+# be missing); only with no file may there be none. If it cannot run it drains its input,
+# so the writer is never killed by SIGPIPE: the output is then withheld, not shown unfiltered. The file is loaded once
+# per filter.
 redact() {
   (
-    # shellcheck disable=SC2015 # the fallback is for both: the load failing and the filter failing
-    load_env && python3 -I -u -c '
+    { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
+    # What the FILE sets is every name that is new or has another value after the load. The values before it are kept in
+    # this subshell's variables only: never an argument or a file, and tracing is off.
+    declare -A _before=()
+    while IFS= read -r _name; do _before[$_name]="${!_name-}"; done < <(compgen -e)
+    # The file is loaded once, with the environment as the run has it, so that a command in it answers as it does there.
+    # Until that is done, any way out (a failed load, an `exit` in the file) withholds the output and reads it to its
+    # end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of the load's
+    # redirections.
+    exec 3<&0 4>&2
+    trap 'echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&4; cat <&3 >/dev/null' EXIT
+    # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null || { echo "proof-run: the credentials file could not be read" >&2; exit 0; }
+    { set +x; } 2>/dev/null # the file may have turned tracing on
+    trap - EXIT
+    exec 3<&- 4>&-
+    _file_set=()
+    while IFS= read -r _name; do
+      if [[ -z ${_before[$_name]+held} || ${_before[$_name]} != "${!_name-}" ]]; then _file_set+=("$_name"); fi
+    done < <(compgen -e)
+    python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
-vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if not vals:
-    sys.exit(1)  # no value to remove: fail closed
+own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
+held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
+vals = sorted(own | held, key=len, reverse=True)
+if sys.argv[1] and not held:  # a file was loaded and no secret is known: fail closed
+    sys.exit("proof-run: nothing to redact: no variable named as a secret holds a value of 8 characters or more")
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" ${_file_set[@]+"${_file_set[@]}"} || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
   )
 }
 # The run alone has the credentials. timeout is not --foreground: it gets its own process group and, at the wall clock
@@ -579,7 +623,9 @@ run_part() {
   fi
   [ -z "$cont_what" ] || echo "proof-run: continuing run $cont: $cont_what"
   (
-    load_env || { put "$work/run.rc" 2; exit 0; }
+    { set +x; } 2>/dev/null
+    # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "proof-run: the credentials file could not be read" >&2; put "$work/run.rc" 2; exit 0; }
     # The subshell this runs in ignores INT and HUP, and a signal that is ignored when a program starts stays ignored
     # across timeout (coreutils 9.12 does not reset it): the run would never see the signal the trap forwards. env
     # puts both back to their defaults first.
@@ -648,7 +694,7 @@ evidence_part() {
   echo
   case "$rc" in
     0 | 3 | 4 | 5) ;;
-    *) step "ygg doctor (an abnormal end: it finds and stops what the run left)" "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml" ;;
+    *) step "ygg doctor (an abnormal end: it finds and stops what the run left; it has no credentials file, so 'is not set' says nothing of the run)" "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml" ;;
   esac
   step "ygg view metrics" "${ygg_arr[@]}" view metrics "$id" --project "$project"
   if [ -n "$baseline" ] && [ "$baseline" = "$id" ]; then

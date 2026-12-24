@@ -15,7 +15,7 @@ and `ygg` run real-engine work. It names no package manager: install each tool w
 
 | Path | Holds | Override |
 | --- | --- | --- |
-| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
+| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env` (optional), workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
 | `~/.local/state/ygg/spend/` | the spend journal: the record of each day's spend, which the daily caps read. It is outside `~/.ygg/` on purpose, so a run with another `YGG_HOME` counts against the same caps | `budget.journal` in `factory.yaml`, then `XDG_STATE_HOME` (`$XDG_STATE_HOME/ygg/spend`); not `YGG_HOME` |
 | `~/.ouroboric/` | the pull-request bot key, in `pr-bot/` (only the company's operators have one) | `OUROBORIC_HOME` |
 | the work folder | data: `factory.yaml`, run projects, model weights, the devcontainer CLI in `dc/`. You choose it. | `--folder`, then `YGG_FOLDER`, then `folder:` in `~/.ygg/config.yaml` |
@@ -55,7 +55,7 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
 6. Check that `ygg init` installed the devcontainer CLI: `<work folder>/dc/node_modules/.bin/devcontainer --version` prints `0.89.0`.
    If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
-8. Put the credentials a real run needs in `~/.ygg/factory.env`. Set its mode to `0600`. Never commit it.
+8. Give `ygg` the credentials a real run needs, as [Credentials](#credentials) says.
 9. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
    - `missing: toolkit`: install the NVIDIA container toolkit as the
      [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
@@ -63,6 +63,125 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
      Run it again after each driver update.
 10. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
 11. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
+
+## Credentials
+
+`ygg` takes each credential from a command that the config names. With no command, it takes the credential from an
+environment variable.
+
+| Credential | Key in `factory.yaml` | Variable without a command |
+| --- | --- | --- |
+| `claude` | `credentials.claude.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `openrouter` | `credentials.openrouter.command` | `OPENROUTER_API_KEY` |
+| a tracker's token | `token.command` in the tracker's entry | the variable that `token_env` names |
+
+A `token_env` must be the name of a secret: it holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, or it ends
+in `_PAT`, in any letter case. `ygg` refuses other names.
+
+### Name a command for each credential
+
+**WARNING:** The command must print only the credential on standard output. `ygg` removes one line end at the end.
+It takes all other output as part of the secret. With `pass`, use an entry that has one line.
+
+**CAUTION:** Keep `factory.yaml`, and each folder and link on the way to it, outside every git repository. `ygg`
+refuses a config there that names a command. A home folder that is a git repository counts.
+
+1. Put each credential in your secret tool.
+2. Add the commands to your `factory.yaml`. The item names in this example are made up:
+
+   ```yaml
+   credentials:
+     claude:
+       command: [pass, show, example/claude-token]
+     openrouter:
+       command: [op, read, "op://example-vault/openrouter/credential"]
+   ```
+
+3. If a tracker needs a token, add `token` to its entry. Remove `token_env` from that entry:
+
+   ```yaml
+   trackers:
+     - project: example-project
+       kind: command
+       command: example-tracker-adapter
+       token:
+         command: [secret-tool, lookup, service, example-tracker]
+   ```
+
+4. Unlock the secret tool before you start `ygg` with no terminal, for example with `scripts/ygg-gate-send.sh`.
+5. Run `ygg doctor --project <project> --config <factory.yaml>`, with the folder of a project. Outside a project,
+   `ygg doctor` shows no credentials.
+6. Check that each credential that a role or a tracker needs has the line `from the command <program>`. A credential
+   that nothing needs has no line.
+
+### What `ygg` does with a command
+
+- It runs the command with no shell: a list of a program and its arguments. A `~`, a `$` or a pipe has no effect.
+- It runs the command at most once in each `ygg` process. A run asks for its credentials when it starts, or when you
+  take it up again.
+- It starts the command without the credential variables in its environment.
+- The command's standard error goes where the standard error of `ygg` goes. For a gate answer that
+  `scripts/ygg-gate-send.sh` sends detached, that is the script's output file. The secret tool cannot ask you to unlock
+  it there, so unlock it first.
+- A command fails when it exits with a failure, prints nothing, prints more than 64 KiB or does not end in five
+  minutes. The message names the program and never shows its output.
+- `ygg doctor --project <project>` shows the source of each credential that a role or a tracker needs. It never runs a
+  command.
+
+### The fallback: a variable or the credentials file
+
+The environment is the weakest source, and `ygg doctor` says so. Other processes of your user can read the
+environment of a process. Use it when you have no secret tool. When the config names a command, `ygg` uses the
+command and not the variable.
+
+The credentials file `~/.ygg/factory.env` is optional. `ygg` does not read it itself. Three of the company's scripts
+load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg-proof-run.sh`), the gate send
+(`scripts/ygg-gate-send.sh`) and the frozen task (`scripts/experiment-frozen-task.sh`). Three smoke scripts of the
+yggdrasil repository load it too: `ygg-smoke-real.sh`, `ygg-smoke-realms.sh` and `ygg-smoke-loop.sh`.
+
+The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
+which names no command. Give them the credential in the credentials file or in the environment of your shell. The proof
+run stops before it spends anything when `ygg doctor` says that a credential is not set, or when the file does not load.
+A dry run does not load the file. With a file, `ygg doctor` can then say `is not set` for a credential that the file
+sets.
+
+Each script loads the file this number of times:
+
+| Script | Loads in each run |
+| --- | --- |
+| `scripts/ygg-proof-run.sh` | 4, or 3 when the run leaves no run folder, or 0 with `--dry-run` |
+| `scripts/experiment-frozen-task.sh` | 2, or 4 when it approves the spec gate with `--spec-note` |
+| `scripts/ygg-gate-send.sh` | 1 |
+
+The proof run and the frozen task load the file and then hide these values in the output they keep:
+
+- the value of each variable that has the name of a secret, from the file or from your shell. The name holds `TOKEN`,
+  `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`.
+- the value of each other variable that the file adds or changes.
+
+They do not hide these values:
+
+- a value that is shorter than 8 characters or that has more than one line
+- a value of your shell that the file replaces or removes
+- a credential that comes from a command in the config. `ygg` holds it, and only `ygg run report --redact` hides it.
+
+**WARNING:** A credential in your shell under a name that is not the name of a secret is not hidden, also when the file
+sets the same value.
+
+**WARNING:** Do not add a command for a credential to the `factory.yaml` of a proof run before you continue the run with
+`--continue`. The script does not hide that credential in the output it keeps.
+
+**CAUTION:** A command in the file runs at each load. It must print the same value each time, and it must need no
+prompt. A value that changes is not hidden.
+
+**CAUTION:** Do not create, change or remove the file during a run.
+
+**CAUTION:** With a file, the script withholds all the output when no variable that has the name of a secret holds a
+value of 8 characters or more, in the file or in your shell. Another value in the file does not count.
+
+1. Write the variables into `~/.ygg/factory.env`.
+2. Set the file's mode to `0600`.
+3. Never commit the file.
 
 ## Move to another host
 

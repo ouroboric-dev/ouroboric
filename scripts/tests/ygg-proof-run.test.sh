@@ -7,7 +7,7 @@
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
 # Sections: refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
-# continue reject decisions score retry.
+# continue reject decisions score retry nofile.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,6 +78,7 @@ case "${1:-} ${2:-}" in
 esac
 # Fake ygg (v0-T291): records its arguments and the credential NAMES in its environment, answers each subcommand.
 # FAKE_RUN_RC is the exit code of `run`; FAKE_PLANT is a value it prints from run, metrics, report, grade and status.
+# With FAKE_DOCTOR `doctor` says where the credentials come from.
 # FAKE_CONT_RC is the exit code of `approve`, `resume`, `reject` and `retry`. `record` prints the path of record.json.
 echo "$*" >>"$FAKE_DIR/ygg.calls"
 printf '%s: %s\n' "$1" "$(env | grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=' | cut -d= -f1 | sort | tr '\n' ' ')" >>"$FAKE_DIR/ygg.env"
@@ -94,6 +95,10 @@ case "$1" in
     # FAKE_CHILD: the run starts a child (SIGINT at its default, as a real tool's) that must not outlive it.
     if [ -n "${FAKE_CHILD:-}" ]; then
       python3 -I -c 'import os, signal, sys, time; signal.signal(signal.SIGINT, signal.SIG_DFL); open(sys.argv[1], "w").write(str(os.getpid())); time.sleep(20)' "$FAKE_DIR/child.pid" &
+    fi
+    # FAKE_CHATTY: the run writes on after a second, and leaves writer.done only if every write went through.
+    if [ -n "${FAKE_CHATTY:-}" ]; then
+      sleep 1; i=0; while [ $i -lt 200 ]; do echo "chatter $i" 2>/dev/null || exit 9; i=$((i+1)); done; : >"$FAKE_DIR/writer.done"
     fi
     if [ -n "${FAKE_SLEEP:-}" ]; then echo $$ >"$FAKE_DIR/run.pid"; exec sleep "$FAKE_SLEEP"; fi
     # FAKE_TRAP: the run shuts down on INT, HUP or TERM as ygg does: it prints for a second, then ends stopped (3).
@@ -127,6 +132,17 @@ case "$1" in
     exit 0 ;;
   record)
     echo "$proj/.factory/runs/$2/record.json"
+    exit 0 ;;
+  doctor)
+    # With FAKE_DOCTOR, as odin's checkCredentials does (internal/cli/doctor.go), for the two credentials.
+    [ -n "${FAKE_DOCTOR:-}" ] || exit 0
+    say() { # NAME VARIABLE VALUE
+      printf '%-5s %s: %s\n' OK "credentials.$1" "from the environment ($2), the weakest source"
+      [ -n "$3" ] || printf '%-5s %s: %s\n' WARN "credentials.$1" "$2 is not set"
+    }
+    say claude CLAUDE_CODE_OAUTH_TOKEN "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+    say openrouter OPENROUTER_API_KEY "${OPENROUTER_API_KEY:-}"
+    printf '%-5s %s: %s\n' WARN models "the made-up default model is not set"
     exit 0 ;;
   sandbox)
     if [ -n "${FAKE_BUILD_SLEEP:-}" ]; then echo $$ >"$FAKE_DIR/build.pid"; exec sleep "$FAKE_BUILD_SLEEP"; fi
@@ -225,9 +241,9 @@ runq "$SCRIPT" --folder "$D" --env "$ENVF" --tasks "$TK" --suites "$D/hidden" --
 check "a missing suites folder (and so not a hidden one in the project area) is refused" refuses "tiny-task/v7"
 mkdir -p "$T/p-su/tiny-task/v7"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-empty"
-runq proof --name ok --env "$T/env-empty";            check "a credentials file lacking a needed name is refused" refuses "CLAUDE_CODE_OAUTH_TOKEN"
-check "the refusal does not print the other value" hasnt "fake-router-VALUE-2"
-runq proof --name ok --env "$T/missing.env";          check "a missing credentials file is refused" refuses "credentials file"
+rm -rf "$D"/proof-*; run proof --name ok --dry-run --env "$T/env-empty"
+check "a credentials file lacking a name is not refused by the script itself: ygg doctor decides" test "$rc" -eq 0
+check "and no value of it is printed" hasnt "fake-router-VALUE-2"
 
 # --- review round 1: physical paths, unsafe paths, a model ending in a colon
 ln -s "$TK/inside" "$T/sl-suites"
@@ -262,8 +278,8 @@ check "all-Claude does not ask for OPENROUTER_API_KEY" hasnt OPENROUTER_API_KEY
 run proof --name allopen --dry-run --env "$T/env-router" "${AO[@]}"
 check "all-OpenCode without the Claude token goes through" test "$rc" -eq 0
 check "all-OpenCode does not ask for CLAUDE_CODE_OAUTH_TOKEN" hasnt CLAUDE_CODE_OAUTH_TOKEN
-runq proof --name mixed --env "$T/env-claude"
-check "the default mix without the OpenRouter key is refused" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name mixed --dry-run --env "$T/env-claude"
+check "the default mix without the OpenRouter key in the file is planned" test "$rc" -eq 0
 
 fi
 
@@ -411,8 +427,8 @@ check "pi on openrouter: exit 0" test "$rc" -eq 0
 check "the config has the pi implementer on openrouter" grep -q -x '  implementer: { agent: pi, model: openrouter/qwen/qwen3.8-27b }' "$(made)/factory.yaml"
 check "and the pi reviewer with its reasoning" grep -q -x '  reviewer: { agent: pi, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
 check "pi on openrouter has the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
-runq proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
-check "pi on openrouter asks for OPENROUTER_API_KEY" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
+check "pi on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:sonnet
 check "pi with a Claude model is refused with the opencode message form" refuses "a pi MODEL is openrouter/<model> or local/<name>"
 runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer nopi:local/a
@@ -428,8 +444,8 @@ run proof --name localpaid --dry-run --models "$T/models.yaml" --planner opencod
 check "a role on OpenRouter beside local ones: exit 0" test "$rc" -eq 0
 check "it keeps the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
 check "and the reviewer's reasoning" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
-runq proof --name localpaid --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
-check "and asks for OPENROUTER_API_KEY" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name localpaid --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
+check "and the OpenRouter role there is paid: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 run proof --name alllocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a --reviewer opencode:local/a --retro-agent opencode --retro-model local/a
 check "all-local roles need no credentials: exit 0" test "$rc" -eq 0
 check "all-local asks for neither name" bash -c '! grep -q -e CLAUDE_CODE_OAUTH_TOKEN -e OPENROUTER_API_KEY "$1"' _ "$T/out"
@@ -444,11 +460,12 @@ fi
 
 if shard dry; then
 # --- the dry run
-rm -rf "$D"/proof-* "$T/ygg.calls"
+rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"
 run proof --name dry --dry-run
 check "doctor ran" grep -q '^doctor ' "$T/ygg.calls"
 check "ygg run never ran" bash -c '! grep -q "^run" "$1"' _ "$T/ygg.calls"
 check "the dry run says nothing was started and the credentials were not loaded" has "nothing was started and the credentials were not loaded"
+check "the dry run's doctor has no credential" grep -q -x 'doctor: ' "$T/ygg.env"
 check "doctor was given the project and the config" grep -q -- "--project .*/project --config .*/factory.yaml" "$T/ygg.calls"
 
 fi
@@ -556,7 +573,7 @@ check "run gets the mode asked for" bash -c 'grep -q -F -- "--mode unattended" <
 check "run gets the filled config and the project" bash -c 'grep -q -E -- "--config [^ ]*/proof-go-[0-9-]+/factory.yaml" <<<"$1" && grep -q -E -- "--project [^ ]*/project" <<<"$1"' _ "$RL"
 check "no credential value is in any argument" bash -c '! grep -q VALUE "$1"' _ "$T/ygg.calls"
 check "run has both credentials in its environment" grep -q -x 'run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY ' "$T/ygg.env"
-check "doctor (the script's own shell) has no credential" grep -q -x 'doctor: ' "$T/ygg.env"
+check "the doctor before the run has both too, so it sees what the run will see" grep -q -x 'doctor: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY ' "$T/ygg.env"
 fresh; plant_base; FAKE_RUN_RC=0 run proof --name go --baseline "$OLD"
 check "--baseline: metrics --compare follows metrics, on a project that holds both runs" test "$(grep -E '^metrics' "$T/ygg.calls" | grep -v -e '^metrics --ledger ' | paste -sd'|' -)" = "metrics RUN-1 --project $(RUND)/project|metrics --compare $OLD RUN-1 --project $(RUND)/compare"
 check "--baseline: the baseline in another proof folder is found and compared" grep -q -F "compare $OLD to RUN-1: {\"pending\":\"\",\"marker\":\"BASELINE-MARK\"}" "$(RUND)/report.txt"
@@ -588,7 +605,7 @@ fi
 if shard filter; then
 # --- v0-T291 review: least privilege, any byte, the run's exit code, signals, umask
 runit 0
-check "least privilege: only run has the credentials" bash -c 'grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && ! grep -E "^(grade|metrics|report|status|doctor): ." "$1"' _ "$T/ygg.env"
+check "least privilege: only run and the doctor before it have the credentials" bash -c 'grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && ! grep -E "^(grade|metrics|report|status): ." "$1"' _ "$T/ygg.env"
 check "least privilege: metrics and report ran without them" bash -c 'for s in metrics report; do grep -q -x "$s: " "$1" || exit 1; done' _ "$T/ygg.env"
 fresh; plant_base; FAKE_RUN_RC=0 run proof --name go --build --baseline "$OLD"
 check "least privilege: sandbox build and metrics --compare ran without them" bash -c 'grep -q -x "sandbox: " "$1" && ! grep -E "^(sandbox|metrics): ." "$1"' _ "$T/ygg.env"
@@ -659,12 +676,12 @@ check "TERM during the build: ygg run is never called" bash -c '! grep -q "^run 
 check "TERM during the build: the output says the run was not started" has "not started"
 check "TERM during the build: the build is gone" bash -c '! kill -0 "$1" 2>/dev/null' _ "$bpid"
 kill -KILL "$spid" "$bpid" 2>/dev/null
-# An env file that cannot be loaded: the filter withholds, the run is not started, no value is shown.
+# An env file that cannot be loaded: refused before the build and the run, no value is shown.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\nOPENROUTER_API_KEY=fake-router-VALUE-2\nif then (\n' >"$T/env-broken"
 fresh
 FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run proof --name go --env "$T/env-broken"
 check "an env file that cannot be sourced: no credential value is printed" bash -c '! grep -q VALUE "$1"' _ "$T/out"
-check "an env file that cannot be sourced: the output is withheld, and it says so" has "withheld"
+check "an env file that cannot be sourced: it is named, and nothing was spent" has "the credentials file $T/env-broken could not be loaded; nothing was spent"
 check "an env file that cannot be sourced: ygg run is not called" bash -c '! grep -q "^run " "$1"' _ "$T/ygg.calls"
 check "an env file that cannot be sourced: the exit code is not 0" test "$rc" -ne 0
 check "an env file that cannot be sourced: no credential value in the kept files" bash -c '! grep -r -a -q VALUE "$1"' _ "$(RUND)"
@@ -675,7 +692,7 @@ fresh
 FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run proof --name go --env "$T/env-badline"
 check "a bad credentials line: the value is nowhere in stdout or stderr" bash -c '! grep -q VALUE "$1"' _ "$T/out"
 check "a bad credentials line: the value is in no kept file" bash -c '! grep -r -a -q VALUE "$1"' _ "$(RUND)"
-check "a bad credentials line: it says the file could not be read" has "credentials file could not be read"
+check "a bad credentials line: it says the file could not be loaded" has "could not be loaded; nothing was spent"
 check "a bad credentials line: ygg run is not called" bash -c '! grep -q "^run " "$1"' _ "$T/ygg.calls"
 # INT during the build (the script is started with SIGINT at its default, as a terminal would leave it).
 fresh; rm -f "$T/build.pid" "$T/run.pid"; sleep 1
@@ -810,7 +827,7 @@ runit 137
 check "exit 137: the script exits 137" test "$rc" -eq 137
 check "exit 137: doctor runs after the run, before the evidence" test "$(calls)" = "doctor,run,doctor,metrics,report"
 check "exit 137: that doctor gets the project and the config" bash -c 'sed -n 3p "$1" | grep -q -E -- "^doctor --project [^ ]*/proof-go-[0-9-]+/project --config [^ ]*/proof-go-[0-9-]+/factory.yaml$"' _ "$T/ygg.calls"
-check "exit 137: that doctor has no credential" test "$(grep -c -x 'doctor: ' "$T/ygg.env")" = 2
+check "exit 137: that doctor has no credential, and its heading says so" bash -c '[ "$(grep -c -x "doctor: " "$1")" = 1 ] && grep -q "^## ygg doctor .*has no credentials file" "$2"' _ "$T/ygg.env" "$(RUND)/report.txt"
 check "exit 137: the doctor's output is in report.txt" grep -q -F '## ygg doctor' "$(RUND)/report.txt"
 runit 0
 check "exit 0: no doctor after the run" test "$(calls)" = "doctor,run,metrics,report,record"
@@ -836,7 +853,7 @@ check "--continue --approve after 3: exit 0, the continuation's code" test "$rc"
 check "--continue --approve: doctor, approve, metrics, the compare, report" test "$(calls)" = "doctor,approve,metrics,metrics,report,record"
 check "--continue --approve: approve gets the run, the gate, the project and the note" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --note looks right" "$T/ygg.calls"
 check "--continue --approve: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run approve RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
-check "--continue: only approve has the credentials" bash -c 'grep -q -x "approve: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^approve: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
+check "--continue: only approve and the doctor before it have the credentials" bash -c 'grep -q -x "approve: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^(approve|doctor): " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--continue: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "approve runs" "$1"' _ "$W/run.txt"
 check "--continue: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
 check "--continue: the recorded baseline is compared" grep -q -x -F "metrics --compare $OLD RUN-1 --project $W/compare" "$T/ygg.calls"
@@ -878,7 +895,7 @@ check "--reject after 3: exit 0, the continuation's code" test "$rc" -eq 0
 check "--reject: doctor, reject, metrics, the compare, report" test "$(calls)" = "doctor,reject,metrics,metrics,report,record"
 check "--reject: ygg run reject runs once, with the run, the gate, the reason and the project" bash -c '[ "$(grep -c "^reject " "$1")" = 1 ] && grep -q -x -F "reject RUN-1 ship-gate --reason the gallery has no empty state --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
 check "--reject: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run reject RUN-1 ship-gate"' _ "$T/timeout.args" "$FB/ygg"
-check "--reject: only reject has the credentials" bash -c 'grep -q -x "reject: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^reject: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
+check "--reject: only reject and the doctor before it have the credentials" bash -c 'grep -q -x "reject: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^(reject|doctor): " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--reject: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "reject runs" "$1"' _ "$W/run.txt"
 check "--reject: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
 check "--reject: the report header records the reviewer's reasoning" grep -q "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium); brief SHA-256" "$W/report.txt"
@@ -962,7 +979,7 @@ P="$(made)"
 check "--retro-agent and --retro-model are written to the config" grep -q '^  retrospective: { agent: opencode, model: openrouter/a/b }$' "$P/factory.yaml"
 check "an opencode retrospective makes the caps count usd" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$P/factory.yaml"
 rm -rf "$D"/proof-*; run proof --name retro3 --dry-run --env "$T/env-claude" "${AC[@]}" --retro-agent opencode --retro-model openrouter/a/b
-check "an opencode retrospective needs OPENROUTER_API_KEY" bash -c '[ "$1" -eq 2 ] && grep -q OPENROUTER_API_KEY "$2"' _ "$rc" "$T/out"
+check "an opencode retrospective on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 runq proof --name ok --retro-agent gemini;                 check "a retro agent that is not an adapter is refused" refuses "--retro"
 runq proof --name ok --retro-model 'a b';                  check "a retro model with a space is refused" refuses "--retro"
 runq proof --name ok --retro-agent opencode;               check "an opencode retro agent with the default model is refused" refuses "--retro"
@@ -1029,7 +1046,7 @@ check "--retry: doctor, retry, metrics, the compare, report, record" test "$(cal
 check "--retry: ygg run retry runs once, with the run, the task, the reason and the project" bash -c '[ "$(grep -c "^retry " "$1")" = 1 ] && grep -q -x -F "retry RUN-1 gallery-T003 --reason the list endpoint is in the contract now --project $2/project" "$1"' _ "$T/ygg.calls" "$W"
 check "--retry: ygg run resume does not run" bash -c '! grep -q "^resume" "$1"' _ "$T/ygg.calls"
 check "--retry: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep -q -F -- "--signal=INT --kill-after=2m 8h $2 run retry RUN-1 gallery-T003"' _ "$T/timeout.args" "$FB/ygg"
-check "--retry: only retry has the credentials" bash -c 'grep -q -x "retry: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^retry: " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
+check "--retry: only retry and the doctor before it have the credentials" bash -c 'grep -q -x "retry: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^(retry|doctor): " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--retry: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "retry runs" "$1"' _ "$W/run.txt"
 check "--retry: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
 check "--retry: the report says what was continued" grep -q "(continued: retry gallery-T003)" "$W/report.txt"
@@ -1063,6 +1080,134 @@ clearlogs; runc cont --continue RUN-1 --retry;                                  
 clearlogs; runc cont --continue RUN-1;                                                       check "--continue with no action: the refusal names --retry" refusesc "--resume or --retry TASK"
 clearlogs; runc cont --continue RUN-1 --resume --escalation-stop;                            check "--continue refuses --escalation-stop as a setup flag" refusesc "keeps the config"
 
+fi
+
+if shard nofile; then
+# --- credential-source-T009 (R9): the credentials file is optional. YGG_HOME is an empty folder of the test, so the
+# default file is not there; no credential is in the environment unless a case sets a made-up one.
+export YGG_HOME="$T/yhome"; mkdir -p "$YGG_HOME"
+NBASE=(--folder "$D" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --design "$DI" --any-ygg)
+fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "runs with no credentials file" test "$rc" -eq 0
+check "no file: ygg run is called, with no credential in its environment" grep -q -x 'run: ' "$T/ygg.env"
+check "no file: the run's output is shown and kept, not withheld" bash -c 'grep -q "the run runs" "$1" && grep -q "the run runs" "$2" && ! grep -q withheld "$1"' _ "$T/out" "$(RUND)/run.txt"
+check "no file: the report is made" grep -q 'metrics output' "$(RUND)/report.txt"
+check "no file: it says where it looked" has "no credentials file at $T/yhome/factory.env"
+fresh; FAKE_RUN_RC=3 run "$SCRIPT" "${NBASE[@]}" --name go
+clearlogs; runc "$SCRIPT" --folder "$D" --any-ygg --continue RUN-1 --approve ship-gate
+check "no file: --continue runs too" bash -c '[ "$1" -eq 0 ] && grep -q "^approve " "$2"' _ "$rc" "$T/ygg.calls"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-env-VALUE-3 FAKE_PLANT=fake-env-VALUE-3 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "no file: a credential of the caller's environment reaches ygg and is still filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN " "$2" && ! grep -r -q fake-env-VALUE-3 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+fresh; FAKE_PLANT=fake-router-VALUE-2 FAKE_RUN_RC=0 run proof --name go --env "$T/env-router"
+check "a file without a name (a doctor that finds no fault): the run starts, and the value it did load is filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: OPENROUTER_API_KEY " "$2" && ! grep -r -q fake-router-VALUE-2 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+# What doctor says of the credentials decides whether the run starts.
+unspent() { ! grep -q -E '^(run|sandbox|approve|resume) ' "$T/ygg.calls"; }
+fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run proof --name go
+check "a file with the credentials: doctor does not say that one is not set, and the run starts" bash -c '[ "$1" -eq 0 ] && ! grep -q "_[A-Z]* is not set" "$2" && grep -q "^run " "$3"' _ "$rc" "$T/out" "$T/ygg.calls"
+fresh; FAKE_DOCTOR=1 run proof --name go --dry-run
+check "a dry run with that file: not loaded, not refused, and it says why doctor names them" bash -c '[ "$1" -eq 0 ] && grep -q "a dry run does not load the credentials file, so" "$2" && grep -q -x "doctor: " "$3"' _ "$rc" "$T/out" "$T/ygg.env"
+fresh; FAKE_DOCTOR=1 run "$SCRIPT" "${NBASE[@]}" --name go --dry-run
+check "a dry run with a credential in no source: refused" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude" "$2"' _ "$rc" "$T/out"
+fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go --build
+check "a credential in no source: refused (exit 2) before the build and the run, and each is named" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude (CLAUDE_CODE_OAUTH_TOKEN), credentials.openrouter (OPENROUTER_API_KEY); nothing was spent" "$2"' _ "$rc" "$T/out"
+check "and nothing was started" unspent
+fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run proof --name go --env "$T/env-claude"
+check "a file without one of them: refused, only that one is named, and no value is shown" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.openrouter (OPENROUTER_API_KEY);" "$2" && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
+check "and nothing was started (a file)" unspent
+fresh; FAKE_DOCTOR=1 OPENROUTER_API_KEY=fake-shell-VALUE-12 FAKE_RUN_RC=3 run proof --name go --env "$T/env-claude"
+check "the other one in the shell: the run starts, and no value is shown" bash -c '[ "$1" -eq 3 ] && grep -q "^run " "$2" && ! grep -q VALUE "$3"' _ "$rc" "$T/ygg.calls" "$T/out"
+clearlogs; FAKE_DOCTOR=1 runc "$SCRIPT" --folder "$D" --any-ygg --env "$T/env-claude" --continue RUN-1 --resume
+check "--continue with a credential in no source: refused, and the run is not taken up" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.openrouter (OPENROUTER_API_KEY);" "$2"' _ "$rc" "$T/out"
+check "and nothing was started (--continue)" unspent
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\nexit 0\n' >"$T/env-exit"
+fresh; FAKE_RUN_RC=0 run proof --name go --env "$T/env-exit"
+check "a file that leaves the shell never passes for a doctor that found nothing" bash -c '[ "$1" -eq 2 ] && grep -q "could not be loaded; nothing was spent" "$2" && ! grep -q VALUE "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/ygg.calls"
+fresh; FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run bash -x "$SCRIPT" "${BASE[@]}" --name go
+check "bash -x: no value of the file is in the trace or the output" bash -c '[ "$1" -eq 0 ] && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
+printf 'declare -x CLAUDE_CODE_OAUTH_TOKEN=fake-declared-VALUE-4\n' >"$T/env-declare"
+fresh; FAKE_PLANT=fake-declared-VALUE-4 FAKE_RUN_RC=0 run proof --name go --env "$T/env-declare"
+check "a declare line of the file reaches ygg run, and its value is filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN " "$2" && ! grep -r -q fake-declared-VALUE-4 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+# The filter stays fail-closed when there is a file (invariant 5): when, after the load, no variable with the name of a
+# secret holds a value (a misspelt name, or nothing secret at all), the output is withheld. Only with no file is there
+# nothing to require.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-known"
+fresh; FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a file with a known name: the output is shown with the value redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+printf 'CLAUDE_CODE_OAUTH_TOKN=fake-typo-VALUE-6\n' >"$T/env-typo"
+printf '# nothing secret-named\nMADE_UP_PLAIN=fake-plain-VALUE-7\n' >"$T/env-unknown"
+# A value that is no secret by its name is not enough to show the output.
+for c in typo:fake-typo-VALUE-6 unknown:fake-plain-VALUE-7; do
+  fresh; FAKE_PLANT="${c#*:}" FAKE_RUN_RC=0 run proof --name go --env "$T/env-${c%%:*}"
+  check "filter, a value under a name the pattern does not know, alone (${c%%:*}): the output is withheld" bash -c 'grep -q "nothing to redact" "$1" && grep -q "output is withheld" "$1" && ! grep -q "run saw" "$1" && ! grep -r -q -F -- "$3" "$1" "$2"' _ "$T/out" "$(RUND)" "${c#*:}"
+done
+# A command in the file that gives the credential to the run and nothing to the filter, beside a value that is no secret:
+# the filter does not know the credential, so nothing is shown.
+printf 'case " ${FUNCNAME[*]} " in *" redact "*) ;; *) CLAUDE_CODE_OAUTH_TOKEN=fake-once-VALUE-14 ;; esac\nHTTPS_PROXY=http://proxy.example:3128\n' >"$T/env-once"
+fresh; FAKE_PLANT=fake-once-VALUE-14 FAKE_RUN_RC=0 run proof --name go --env "$T/env-once"
+check "filter, a credential the filter did not get, beside a value that is no secret: withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -r -q fake-once-VALUE-14 "$1" "$2"' _ "$T/out" "$(RUND)"
+# Beside a secret, every value the file itself sets is redacted, whatever its name.
+printf 'CLAUDE_CODE_OAUTH_TOKN=fake-typo-VALUE-6\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-typo-beside"
+fresh; FAKE_PLANT='fake-typo-VALUE-6 fake-router-VALUE-2' FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo-beside"
+check "filter, a misspelt name beside a good secret: both values are redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\] \[REDACTED\]" "$2" && ! grep -r -q -e fake-typo-VALUE-6 -e fake-router-VALUE-2 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# With a file, the output is withheld only when no secret-named variable holds a value after the load.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-same"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-same"
+check "filter, the file repeats the shell's token and nothing else: shown, the value redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+: >"$T/env-nothing"
+printf '# a comment\n/bin/true fake-argument-VALUE-11\n' >"$T/env-comment"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=short\n' >"$T/env-short"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(false)\n:\n' >"$T/env-nocmd"
+for c in nothing comment short nocmd; do
+  fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-$c"
+  check "filter, a file that sets nothing and a secret in the shell ($c): shown, that value redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+  fresh; FAKE_RUN_RC=0 run proof --name go --env "$T/env-$c"
+  check "filter, a file that sets nothing and no secret in the shell ($c): the output is withheld" bash -c 'grep -q "nothing to redact" "$1" && grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1"' _ "$T/out"
+done
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT='fake-typo-VALUE-6 fake-ambient-VALUE-8' FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo"
+check "filter, a misspelt name and another secret in the shell: both are redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\] \[REDACTED\]" "$2" && ! grep -r -q -e fake-typo-VALUE-6 -e fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-shell-VALUE-12 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, the file overrides a value of the shell: shown and redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+printf 'set -x\nCLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-xtrace"
+fresh; FAKE_RUN_RC=0 run proof --name go --env "$T/env-xtrace"
+check "filter, a file that turns tracing on: no value reaches the output" bash -c '! grep -r -q fake-known-VALUE-5 "$1" "$2"' _ "$T/out" "$(RUND)"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# How often a command in the file runs: once for doctor, the stream filter, the run and the report filter each.
+printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho fake-counted-VALUE-13\n' "$T" >"$T/count-tool"; chmod +x "$T/count-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$T/env-count"
+fresh; rm -f "$T/tool.runs"; FAKE_RUN_RC=0 run proof --name go --env "$T/env-count"
+check "a command in the file runs 4 times in a proof run" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 4 ]' _ "$rc" "$T/tool.runs"
+fresh; rm -f "$T/tool.runs"; run proof --name go --env "$T/env-count" --dry-run
+check "and not at all in a dry run" bash -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$rc" "$T/tool.runs"
+fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "filter, no file: the output is shown" bash -c 'grep -q "the run runs" "$1" && grep -q "metrics output" "$1" && ! grep -q withheld "$1"' _ "$T/out"
+check "neither the example nor the filled config names a command for a credential, commented or not" bash -c '! grep -q "command:" "$1" && ! grep -q -E "^#? *credentials:|command:" "$2"' _ "$S/testdata/proof/factory.proof.example.yaml" "$(RUND)/factory.yaml"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "filter, no file: shown, and a secret of the shell is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# A command in the file that needs a secret-named variable of the shell: it answers in the filter as it does in the run.
+printf '#!/bin/sh\n[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 1\necho fake-from-tool-VALUE-9\n' >"$T/tool"; chmod +x "$T/tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' "$T/tool" >"$T/env-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/tool" >"$T/env-tool-only"
+for c in env-tool env-tool-only; do
+  fresh; OP_SERVICE_ACCOUNT_TOKEN=fake-service-VALUE-10 FAKE_PLANT=fake-from-tool-VALUE-9 FAKE_RUN_RC=0 run proof --name go --env "$T/$c"
+  check "filter, a command in the file that reads a secret of the shell ($c): its value is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-from-tool-VALUE-9 "$2" "$3" && ! grep -q withheld "$2"' _ "$rc" "$T/out" "$(RUND)"
+done
+# A file that does not load in the filter only (it looks at who is loading it): withheld, and the run writes to the end.
+for c in 'return 1' 'exit 7'; do
+  printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\ncase " ${FUNCNAME[*]} " in *" redact "*) %s ;; esac\n' "$c" >"$T/env-nofilter"
+  fresh; rm -f "$T/writer.done"; FAKE_CHATTY=1 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-nofilter"
+  check "filter, its load fails ($c): the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q chatter "$1" && ! grep -r -q fake-known-VALUE-5 "$1" "$2"' _ "$T/out" "$(RUND)"
+  check "filter, its load fails ($c): the run writes to its end and keeps its exit code" bash -c '[ "$1" -eq 0 ] && [ -e "$2" ]' _ "$rc" "$T/writer.done"
+done
+mkdir -p "$T/env-dir"; ln -sfn "$T/nowhere" "$T/env-dangling"
+for c in env-dir env-dangling; do
+  fresh; runq proof --name ok --env "$T/$c"
+  check "a credentials path that is no regular file ($c) is refused before the run" bash -c '[ "$1" -eq 2 ] && grep -q "not a regular file" "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/ygg.calls"
+done
+ln -sfn "$T/env-known" "$T/env-link"; fresh; runq proof --name ok --dry-run --env "$T/env-link"
+check "a link to a regular file is taken" test "$rc" -eq 0
 fi
 
 if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi

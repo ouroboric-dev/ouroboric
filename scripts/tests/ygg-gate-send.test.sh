@@ -99,4 +99,20 @@ rm -f "$YGG_HOME/factory.env"
 run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
 check "with no credentials file it still sends (a run that needs none), and says so" bash -c '[ "$1" -eq 0 ] && grep -q -i "no credentials file" "$2"' _ "$rc" "$T/err"
 
+check "runs with no credentials file: ygg is sent, with no credential in its environment" bash -c 'sleep 2; grep -q "no credential" "$1"' _ "$CALLS"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
+: >"$CALLS"; bash -x "$S" "${a[@]}" approve run-1 proposal-gate "$T/ok.json" >"$T/out" 2>"$T/err"; rc=$?
+sleep 2
+check "bash -x: the file is loaded and no value of it is in the trace" bash -c '[ "$1" -eq 0 ] && grep -q "credential set" "$2" && ! grep -q -F -- "$3" "$4" "$5"' _ "$rc" "$CALLS" "$SECRET" "$T/out" "$T/err"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s (\n' "$SECRET" >"$YGG_HOME/factory.env"
+: >"$CALLS"; run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
+sleep 2
+check "a file that cannot be loaded: refused (exit 2), nothing is sent, the file is named" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && grep -q -F -- "$3" "$4"' _ "$rc" "$CALLS" "$YGG_HOME/factory.env" "$T/err"
+check "and no value or line of it is shown" hasnt "$SECRET"
+
+printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho counted-made-up-VALUE-13\n' "$T" >"$T/count-tool"; chmod +x "$T/count-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$YGG_HOME/factory.env"
+: >"$CALLS"; run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
+check "a command in the file runs once in a gate send" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 1 ]' _ "$rc" "$T/tool.runs"
+
 exit "$fail"
