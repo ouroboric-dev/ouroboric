@@ -10,11 +10,8 @@
 # a task's loop that gave up, and gives no task up there.
 mode: @MODE@
 privacy: strict
-# A config can name, for a credential, a command that prints it, in place of the environment (see
-# docs/2-engineering/host-setup.md). Such a config must lie outside every git repository. The item names are made up:
-# credentials:
-#   claude: { command: [pass, show, example/claude-token] }
-#   openrouter: { command: [op, read, "op://example-vault/openrouter/credential"] }
+# No credential has a command here: the script's output filter hides only the values of the credentials file and of your
+# shell (see docs/2-engineering/host-setup.md).
 roles:
   planner: { agent: @PLANNER_AGENT@, model: @PLANNER_MODEL@ }
   designer: { agent: @DESIGNER_AGENT@, model: @DESIGNER_MODEL@@DESIGNER_REASONING@ }

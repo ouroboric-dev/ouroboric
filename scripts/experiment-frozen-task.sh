@@ -24,7 +24,9 @@
 # the first task that is not done), and writes DIR/frozen.txt (the run id, the task, the plan's tasks, the free phase's
 # active time). Exit 0 made, 1 a step failed, 2 refused before any run. The credentials file (default factory.env in
 # $YGG_HOME, else ~/.ygg) is optional: when it is there it is loaded in the subshell of the source run, whose output
-# goes through a filter that removes the values; without it ygg takes the credential from this shell's environment.
+# goes through a filter that removes the values of the file and of this shell; without the file ygg takes the credential
+# from this shell's environment. The config this script writes names no command for a credential. The filter would not
+# know one that came from a command: ygg holds it, and only `ygg run report --redact` hides it.
 # This script never prints it. --dry-run prints the plan and starts nothing (step 1 is not run; the file is not loaded).
 # Needs: DIR/../factory.yaml or --folder DIR/factory.yaml (it names sandbox.engine; never written), what ygg-engine.sh
 # checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_ENGINE_CHECK=0 as in
@@ -182,8 +184,8 @@ name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
 held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
 vals = sorted(own | held, key=len, reverse=True)
-if sys.argv[1] and not vals:  # a file was loaded and there is nothing to redact: fail closed
-    sys.exit("experiment-frozen-task: nothing to redact: the file set no value of 8 characters or more and no variable named as a secret holds one")
+if sys.argv[1] and not held:  # a file was loaded and no secret is known: fail closed
+    sys.exit("experiment-frozen-task: nothing to redact: no variable named as a secret holds a value of 8 characters or more")
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:

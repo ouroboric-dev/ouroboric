@@ -109,8 +109,10 @@ refuses a config there that names a command. A home folder that is a git reposit
    ```
 
 4. Unlock the secret tool before you start `ygg` with no terminal, for example with `scripts/ygg-gate-send.sh`.
-5. Run `ygg doctor`.
-6. Check that each credential has the line `from the command <program>`.
+5. Run `ygg doctor --project <project> --config <factory.yaml>`, with the folder of a project. Outside a project,
+   `ygg doctor` shows no credentials.
+6. Check that each credential that a role or a tracker needs has the line `from the command <program>`. A credential
+   that nothing needs has no line.
 
 ### What `ygg` does with a command
 
@@ -123,7 +125,8 @@ refuses a config there that names a command. A home folder that is a git reposit
   it there, so unlock it first.
 - A command fails when it exits with a failure, prints nothing, prints more than 64 KiB or does not end in five
   minutes. The message names the program and never shows its output.
-- `ygg doctor` shows the source of each credential. It never runs a command.
+- `ygg doctor --project <project>` shows the source of each credential that a role or a tracker needs. It never runs a
+  command.
 
 ### The fallback: a variable or the credentials file
 
@@ -133,32 +136,48 @@ command and not the variable.
 
 The credentials file `~/.ygg/factory.env` is optional. `ygg` does not read it itself. Three of the company's scripts
 load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg-proof-run.sh`), the gate send
-(`scripts/ygg-gate-send.sh`) and the frozen task (`scripts/experiment-frozen-task.sh`). Other scripts do not load it.
+(`scripts/ygg-gate-send.sh`) and the frozen task (`scripts/experiment-frozen-task.sh`). Three smoke scripts of the
+yggdrasil repository load it too: `ygg-smoke-real.sh`, `ygg-smoke-realms.sh` and `ygg-smoke-loop.sh`.
 
 The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
-which names no command. Give them the credential in the credentials file or in the environment of your shell.
+which names no command. Give them the credential in the credentials file or in the environment of your shell. The proof
+run stops before it spends anything when `ygg doctor` says that a credential is not set, or when the file does not load.
+A dry run does not load the file. With a file, `ygg doctor` can then say `is not set` for a credential that the file
+sets.
 
-These scripts load the file more than once in a run:
+Each script loads the file this number of times:
 
 | Script | Loads in each run |
 | --- | --- |
-| `scripts/ygg-proof-run.sh` | 3, or 2 when the run leaves no run folder |
+| `scripts/ygg-proof-run.sh` | 4, or 3 when the run leaves no run folder, or 0 with `--dry-run` |
 | `scripts/experiment-frozen-task.sh` | 2, or 4 when it approves the spec gate with `--spec-note` |
 | `scripts/ygg-gate-send.sh` | 1 |
 
-The proof run and the frozen task hide, in the output they keep, each value that the file sets and the value of each
-variable of your shell that has the name of a secret: its name holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or
-`CREDENTIAL`. They do not hide a value that is shorter than 8 characters or that has more than one line.
+The proof run and the frozen task load the file and then hide these values in the output they keep:
 
-**WARNING:** With no file, a credential in your shell under another name is not hidden.
+- the value of each variable that has the name of a secret, from the file or from your shell. The name holds `TOKEN`,
+  `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`.
+- the value of each other variable that the file adds or changes.
+
+They do not hide these values:
+
+- a value that is shorter than 8 characters or that has more than one line
+- a value of your shell that the file replaces or removes
+- a credential that comes from a command in the config. `ygg` holds it, and only `ygg run report --redact` hides it.
+
+**WARNING:** A credential in your shell under a name that is not the name of a secret is not hidden, also when the file
+sets the same value.
+
+**WARNING:** Do not add a command for a credential to the `factory.yaml` of a proof run before you continue the run with
+`--continue`. The script does not hide that credential in the output it keeps.
 
 **CAUTION:** A command in the file runs at each load. It must print the same value each time, and it must need no
 prompt. A value that changes is not hidden.
 
-**CAUTION:** Do not change or remove the file during a run.
+**CAUTION:** Do not create, change or remove the file during a run.
 
-**CAUTION:** With a file, the script withholds all the output when it has nothing to hide: the file sets no value of 8
-characters or more, and no variable of your shell that has the name of a secret holds one.
+**CAUTION:** With a file, the script withholds all the output when no variable that has the name of a secret holds a
+value of 8 characters or more, in the file or in your shell. Another value in the file does not count.
 
 1. Write the variables into `~/.ygg/factory.env`.
 2. Set the file's mode to `0600`.

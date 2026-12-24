@@ -78,17 +78,22 @@ check "a file is loaded in the source run, and its value is filtered, also under
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s (\n' "$SECRET" > "$T/env-broken"
 clearwork; build --out "$T/f8" --env "$T/env-broken"
 check "a file that cannot be loaded: no source run, it says so, no value is shown" bash -c '[ "$1" -eq 1 ] && grep -q "could not be read" "$2" && ! grep -q -F -- "$3" "$2" && ! grep -q "the source run runs" <<<"$4"' _ "$rc" "$T/out" "$SECRET" "$(runtxt)"
-# Every value the file itself sets is redacted, whatever its name.
+# A value that is no secret by its name is not enough to show the output.
 for c in 'typo:CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2' 'unknown:MADE_UP_PLAIN=tok-made-up-VALUE-3'; do
   v="${c##*=}"; printf '%s\n' "${c#*:}" > "$T/env-${c%%:*}"
   clearwork; FAKE_PLANT="$v" build --out "$T/f9-${c%%:*}" --env "$T/env-${c%%:*}"
-  check "filter, a value under a name the pattern does not know (${c%%:*}): redacted, not withheld" bash -c 'grep -q "saw \[REDACTED\]" <<<"$1" && ! grep -q -F -- "$2" <<<"$1" && ! grep -q -F -- "$2" "$3"' _ "$(runtxt)" "$v" "$T/out"
+  check "filter, a value under a name the pattern does not know, alone (${c%%:*}): the output is withheld" bash -c 'grep -q "nothing to redact" "$3" && grep -q "output is withheld" "$3" && ! grep -q "the source run runs" <<<"$1" && ! grep -q -F -- "$2" "$3"' _ "$(runtxt)" "$v" "$T/out"
 done
+# A command in the file that gives the credential to the run and nothing to the filter, beside a value that is no secret:
+# the filter does not know the credential, so nothing is shown.
+printf 'case " ${FUNCNAME[*]} " in *" redact "*) ;; *) CLAUDE_CODE_OAUTH_TOKEN=once-made-up-VALUE-14 ;; esac\nHTTPS_PROXY=http://proxy.example:3128\n' > "$T/env-once"
+clearwork; build --out "$T/f22" --env "$T/env-once"
+check "filter, a credential the filter did not get, beside a value that is no secret: withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q once-made-up "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
+# Beside a secret, every value the file itself sets is redacted, whatever its name.
 printf 'CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2\nOPENROUTER_API_KEY=router-made-up-VALUE-4\n' > "$T/env-typo-beside"
 clearwork; FAKE_PLANT='tok-made-up-VALUE-2 router-made-up-VALUE-4' build --out "$T/f16" --env "$T/env-typo-beside"
 check "filter, a misspelt name beside a good secret: both values are redacted" bash -c 'grep -q "saw \[REDACTED\] \[REDACTED\]" <<<"$1" && ! grep -q made-up-VALUE <<<"$1"' _ "$(runtxt)"
-# With a file, the output is withheld only when there is NOTHING to redact: no value the file set or changed, and no
-# secret-named value in the environment after the load.
+# With a file, the output is withheld only when no secret-named variable holds a value after the load.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env-same"
 clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f20" --env "$T/env-same"
 check "filter, the file repeats the shell's token and nothing else: shown, the value redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1" && ! grep -q -F -- "$2" <<<"$1"' _ "$(runtxt)" "$SECRET"
