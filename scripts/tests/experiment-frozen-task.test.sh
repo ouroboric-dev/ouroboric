@@ -79,6 +79,20 @@ for c in 'typo:CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2' 'unknown:MADE_UP_PLAI
   clearwork; build --out "$T/f9-${c%%:*}" --env "$T/env-${c%%:*}"
   check "filter, a file with no name it knows (${c%%:*}): the source run's output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
 done
+# What counts is what the FILE set: a secret-named variable the shell already held does not stand in for it.
+printf 'CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2\n' > "$T/env-typo"
+clearwork; OTHER_API_KEY=ambient-made-up-VALUE-8 build --out "$T/f10" --env "$T/env-typo"
+check "filter, a misspelt name in the file and another secret in the shell: the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env"
+clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f11" --env "$T/env"
+check "filter, the file sets a name the shell already holds: that counts, shown and redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
+clearwork; CLAUDE_CODE_OAUTH_TOKEN=ambient-made-up-VALUE-9 build --out "$T/f12"
+check "filter, no file: shown, and a secret of the shell is redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
+mkdir -p "$T/env-dir"; ln -sfn "$T/nowhere" "$T/env-dangling"
+for c in env-dir env-dangling; do
+  clearwork; build --out "$T/f13-$c" --env "$T/$c"
+  check "a credentials path that is no regular file ($c) is refused before the run" bash -c '[ "$1" -eq 2 ] && grep -q "not a regular file" "$2" && [ ! -e "$3" ] && [ -z "$4" ]' _ "$rc" "$T/out" "$T/f13-$c" "$(runtxt)"
+done
 build --out "$T/f5" --dry-run --source-outputs "$T/src"
 check "a dry run starts nothing and makes nothing (exit 0)" bash -c "[ $rc -eq 0 ] && grep -q 'nothing was started' '$T/out' && [ ! -e '$T/f5/project' ]"
 exit "$fail"

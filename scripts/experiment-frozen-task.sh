@@ -84,6 +84,8 @@ if [ -n "$source_outputs" ]; then
   source_outputs="$(cd "$source_outputs" 2>/dev/null && pwd)" || fail "no folder $source_outputs (--source-outputs)"
   [ -f "$source_outputs/plan.json" ] || fail "$source_outputs holds no plan.json"
 else
+  # Only a path that does not exist is "no file": a folder or a dangling link there is refused.
+  if { [ -e "$envfile" ] || [ -L "$envfile" ]; } && [ ! -f "$envfile" ]; then fail "the credentials file $envfile is not a regular file"; fi
   [ -f "$envfile" ] || echo "experiment-frozen-task: no credentials file at $envfile: the credential comes from this shell's environment"
 fi
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || fail "$out is not empty"
@@ -152,24 +154,36 @@ if [ -z "$source_outputs" ]; then
   printf 'steps: {}\n' >"$work/no-steps.yaml"
   new_project "$work/source/project"
   config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, options: { script: $work/no-steps.yaml } }"
+  secret_names() { # the exported variables the output filter takes for secrets: their names only
+    local v
+    while IFS= read -r v; do
+      case "${v^^}" in *TOKEN* | *KEY* | *SECRET* | *PASSWORD* | *CREDENTIAL*) printf '%s\n' "$v" ;; esac
+    done < <(compgen -e)
+  }
   redact() {
     (
       { set +x; } 2>/dev/null
+      # Which names did the FILE set? Those the shell exports are un-exported for the load (they keep their values), and
+      # `set -a` in the loader exports again each one the file assigns. Then all are exported, for the filter to redact.
+      mapfile -t _shell_secrets < <(secret_names)
+      [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
       # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
       YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
+      mapfile -t _file_secrets < <(secret_names)
+      [ "${#_shell_secrets[@]}" -eq 0 ] || export "${_shell_secrets[@]}"
       python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if not vals and sys.argv[1]:
-    sys.exit(1)  # a file was loaded and gave no value to remove: fail closed
+if sys.argv[1] and not any(len(os.environb.get(os.fsencode(n), b"")) >= 8 for n in sys.argv[2:]):
+    sys.exit(1)  # a file was loaded and set no value to remove: fail closed
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' "$([ ! -f "$envfile" ] || echo file)" || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" ${_file_secrets[@]+"${_file_secrets[@]}"} || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
     )
   }
   run_source() {

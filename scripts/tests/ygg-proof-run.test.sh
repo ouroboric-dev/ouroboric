@@ -1102,6 +1102,22 @@ done
 fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
 check "filter, no file: the output is shown" bash -c 'grep -q "the run runs" "$1" && grep -q "metrics output" "$1" && ! grep -q withheld "$1"' _ "$T/out"
 check "the example shows a commented credentials block, and the filled config names none" bash -c 'grep -q "^# credentials:" "$1" && grep -q "^# credentials:" "$2" && ! grep -q "^credentials:" "$2"' _ "$S/testdata/proof/factory.proof.example.yaml" "$(RUND)/factory.yaml"
+# What counts is what the FILE set: a secret-named variable the shell already held does not stand in for it.
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-typo-VALUE-6 FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo"
+check "filter, a misspelt name in the file and another secret in the shell: the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1" && ! grep -r -q fake-typo-VALUE-6 "$1" "$2"' _ "$T/out" "$(RUND)"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, the file sets a name the shell already holds: that counts, shown and redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "filter, no file: shown, and a secret of the shell is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+mkdir -p "$T/env-dir"; ln -sfn "$T/nowhere" "$T/env-dangling"
+for c in env-dir env-dangling; do
+  fresh; runq proof --name ok --env "$T/$c"
+  check "a credentials path that is no regular file ($c) is refused before the run" bash -c '[ "$1" -eq 2 ] && grep -q "not a regular file" "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/ygg.calls"
+done
+ln -sfn "$T/env-known" "$T/env-link"; fresh; runq proof --name ok --dry-run --env "$T/env-link"
+check "a link to a regular file is taken" test "$rc" -eq 0
 fi
 
 if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi

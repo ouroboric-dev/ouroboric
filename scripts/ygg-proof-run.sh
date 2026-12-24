@@ -407,7 +407,9 @@ if [ -n "$baseline" ]; then
   fi
 fi
 
-# 4. The credentials file is optional (R9): nothing here reads it. Saying so makes a mistyped --env visible.
+# 4. The credentials file is optional (R9): nothing here reads it. Saying so makes a mistyped --env visible. Only a path
+# that does not exist is "no file": a folder or a dangling link there is refused.
+if { [ -e "$envfile" ] || [ -L "$envfile" ]; } && [ ! -f "$envfile" ]; then fail "the credentials file $envfile is not a regular file"; fi
 [ -f "$envfile" ] || echo "proof-run: no credentials file at $envfile: the credentials come from this shell's environment"
 
 if [ -z "$cont" ]; then
@@ -519,28 +521,44 @@ fi
 # yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
 # level, so it is a file to source and never a function of this script.
 # The filter works on bytes (any byte survives) and replaces the exact values of the secret-named variables, of the file
-# and of this shell. It is fail-closed: a file that gives it no value to remove is a failure, and only with no file may
-# it have none. If it cannot run it drains its input, so the writer is never killed by SIGPIPE: the output is then
-# withheld, not shown unfiltered.
+# and of this shell. It is fail-closed: a file that itself sets no value to remove is a failure (what the shell already
+# held does not count), and only with no file may there be none. If it cannot run it drains its input, so the writer is
+# never killed by SIGPIPE: the output is then withheld, not shown unfiltered.
+secret_names() { # the exported variables the output filter takes for secrets: their names only
+  local v
+  while IFS= read -r v; do
+    case "${v^^}" in *TOKEN* | *KEY* | *SECRET* | *PASSWORD* | *CREDENTIAL*) printf '%s\n' "$v" ;; esac
+  done < <(compgen -e)
+}
 redact() {
   (
     { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
+    # Which names did the FILE set? Those the shell exports are un-exported for the load (they keep their values), and
+    # `set -a` in the loader exports again each one the file assigns. Then all are exported, for the filter to redact.
+    mapfile -t _shell_secrets < <(secret_names)
+    [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
     # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-    # shellcheck disable=SC2015 # the fallback is for both: the load failing and the filter failing
-    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" ||
-      { echo "proof-run: the credentials file could not be read" >&2; false; } && python3 -I -u -c '
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || {
+      echo "proof-run: the credentials file could not be read" >&2
+      echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2
+      cat >/dev/null
+      exit 0
+    }
+    mapfile -t _file_secrets < <(secret_names)
+    [ "${#_shell_secrets[@]}" -eq 0 ] || export "${_shell_secrets[@]}"
+    python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if not vals and sys.argv[1]:
-    sys.exit(1)  # a file was loaded and gave no value to remove: fail closed
+if sys.argv[1] and not any(len(os.environb.get(os.fsencode(n), b"")) >= 8 for n in sys.argv[2:]):
+    sys.exit(1)  # a file was loaded and set no value to remove: fail closed
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' "$([ ! -f "$envfile" ] || echo file)" || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" ${_file_secrets[@]+"${_file_secrets[@]}"} || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
   )
 }
 # The run alone has the credentials. timeout is not --foreground: it gets its own process group and, at the wall clock
