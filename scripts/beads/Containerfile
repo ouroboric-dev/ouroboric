@@ -1,0 +1,9 @@
+# The tracker's image: the dashboard's own image, which holds bd, with git, an SSH client and GitHub's pinned host key.
+# scripts/beads.sh setup builds it and gives BASE, the image of the dashboard's patched Dockerfile.
+ARG BASE
+FROM ${BASE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client && rm -rf /var/lib/apt/lists/*
+COPY known_hosts /etc/ssh/ssh_known_hosts
+COPY ssh_config /etc/ssh/ssh_config.d/00-ouroboric.conf
+USER nextjs

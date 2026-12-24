@@ -1,0 +1,155 @@
+---
+title: Use the company's task tracker
+status: accepted
+date: 2026-12-24
+related: [host-setup.md, ../../AGENTS.md]
+style: procedure
+---
+
+# Use the company's task tracker
+
+The company's tasks are in [Beads](https://github.com/gastownhall/beads) (`bd` 1.4.2). `scripts/beads.sh` runs `bd` and a
+dashboard in containers, on a database on your machine. The database syncs with one GitHub repository.
+
+## Where things live
+
+| Thing | Default | Environment variable | Config key |
+| --- | --- | --- | --- |
+| The shared copy, a GitHub repository | `ouroboric-dev/task-tracker` | `TRACKER_REPO` | `repository` |
+| Your copy, the database | `~/.local/share/ouroboric/beads/.beads` | `TRACKER_DATA` (the folder that holds `.beads`) | `data` |
+| The deploy key of this machine | `~/.ssh/task-tracker-deploy` | `TRACKER_KEY` | `key` |
+| The socket of the SSH agent that holds the key | `~/.ssh/task-tracker-agent.sock` | `TRACKER_SOCKET` | `socket` |
+| The port of the dashboard | `8930` | `TRACKER_PORT` | `port` |
+| The name that `bd` records with a change | `agent` | `BEADS_ACTOR` | `actor` |
+
+An environment variable wins over the config file, and the config file wins over the default. The config file is optional.
+Its place is [`scripts/beads/local/`](../../scripts/beads/local/README.md), which git ignores.
+
+## Set up a machine
+
+Requirements:
+
+- A Linux host that passes `scripts/ygg-engine.sh check` ([host setup](host-setup.md)).
+- `git`, `jq` and the OpenSSH client tools.
+- Administrator rights on the tracker's repository, or a person who has them.
+- Optional: `gh`, logged in to your own account.
+
+Procedure:
+
+1. Open a terminal in the umbrella's checkout.
+2. Run `scripts/beads.sh setup`.
+3. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
+4. Type the passphrase again when `ssh-add` asks for it.
+5. Read the `gh repo deploy-key add` command that the script prints.
+6. Answer `y` to run it with your own `gh` login. If you do not have the rights, answer `n` and send the command and the
+   `.pub` file to a person who has them.
+7. Wait for the image. The first build takes some minutes.
+8. Answer the question about the start at login. The default is no.
+9. Read the last lines. `setup is done` means that all steps are complete. `left to do` lists the steps that are left.
+10. If a step is left, do it, then run `scripts/beads.sh setup` again. It skips each step that is complete.
+11. Run `scripts/beads.sh status`. It shows the agent, the image, the database, the last sync and the dashboard.
+
+## Use it each day
+
+1. Find work: `scripts/beads.sh ready`.
+2. Read a task: `scripts/beads.sh show ID`.
+3. Start a task: `scripts/beads.sh update ID --claim`.
+4. Add a task: `scripts/beads.sh create "The title"`.
+5. Close a task: `scripts/beads.sh close ID`.
+6. Get the changes of other machines: `scripts/beads.sh sync`.
+
+Rules:
+
+- Each argument that the script does not use goes to `bd`. `scripts/beads.sh help` lists the commands of `bd`.
+- `setup`, `sync` and `status` are commands of the script. For the `bd` command of the same name, write `bd` first:
+  `scripts/beads.sh bd status`.
+- The script syncs after each command that can change the tracker. It does not sync after a command that only reads.
+- `bd` cannot see your files. To send a long text, use standard input:
+  `scripts/beads.sh create "The title" --body-file - < notes.md`.
+- For many changes, set `TRACKER_NO_SYNC=1`, then run `scripts/beads.sh sync` one time at the end.
+
+If a line starts with `NOT SYNCED:`, your change is safe on your machine, but it is not in the shared copy. Do what the line
+says. The next sync that succeeds sends all the changes.
+
+## Use the dashboard
+
+1. Run `scripts/beads.sh dashboard start`.
+2. Open the address that the script prints.
+3. Run `scripts/beads.sh dashboard stop` when you are finished.
+
+The dashboard is read-only by default. `dashboard start --write` lets you edit. `--port N` changes the port.
+CAUTION: read-only is a setting of the page, not a protection. A person who can open the page can switch it off.
+
+An edit in the dashboard stays on your machine until the next sync. Run `scripts/beads.sh sync` after you edit.
+
+## After a reboot
+
+The agent does not keep the key after a reboot. Until the agent holds the key, no command starts a container.
+
+1. Run `scripts/beads.sh agent start`, or answer `y` when a command asks.
+2. Type the passphrase.
+
+Without a terminal, a command does not ask. It stops with exit code 3 and prints the command to run.
+
+### Start the agent at login
+
+This is optional.
+
+1. Run `scripts/beads.sh agent autostart on`. It writes one systemd user unit.
+2. To remove it, run `scripts/beads.sh agent autostart off`.
+
+The unit starts an empty agent. **You must still type the passphrase once per login.** On a system without systemd, the
+command prints what to do by hand.
+
+There are two alternatives. The script does not set them up:
+
+- **The SSH agent of a password manager.** It unlocks the key with the password manager. Set `TRACKER_SOCKET` to its
+  socket, and let that agent offer only the deploy key. Keep the `.pub` file at the path of the key with `.pub` added.
+- **A hardware key.** Make the deploy key on it: `ssh-keygen -t ed25519-sk -f ~/.ssh/task-tracker-deploy`. You still load
+  the key once per login, and you touch the device at each sync.
+
+In both cases, the script compares the `.pub` file with the agent's key. It refuses an agent that holds a different key or
+more than one key.
+
+## Add a second machine
+
+1. Do the procedure [Set up a machine](#set-up-a-machine) on the second machine.
+2. Make a new key there. Do not copy the key of the first machine.
+
+Each machine has its own deploy key, so you can revoke one and keep the others.
+
+## If a machine is lost
+
+1. Open the settings of the tracker's repository on GitHub, then **Deploy keys**.
+2. Delete the key of that machine. Its title has the name of the machine.
+
+No other key, machine or repository is affected. The lost machine still has its copy of the tasks.
+
+## What a container can reach
+
+| Container | Network | Agent's socket | Your files |
+| --- | --- | --- | --- |
+| A `bd` command | none | no | the database folder |
+| A sync, and the first clone | yes | yes | the database folder |
+| The dashboard | an internal one with no route out; one port on `127.0.0.1` | no | the database folder |
+
+- **The key opens one repository.** A deploy key has access to the tracker's repository only.
+- **The key does not go into a container.** The script does not read it. Only `ssh-keygen` and `ssh-add` open it.
+- **The host key of GitHub is pinned.** A container refuses a server with a different key. It never accepts a key at
+  first use. To compare the pinned key with the one that GitHub publishes, run
+  `scripts/beads.sh setup --check-host-key`.
+- **Each container has limits.** A `bd` container and the dashboard have 1 CPU and 1 GB. A build has 4 CPUs and 4 GB.
+- **No usage statistics leave the containers.** The script switches them off in `bd` and in the dashboard.
+
+WARNING: any process that can reach the agent's socket can push to the tracker's repository. It does not need the
+passphrase. Never pass the socket to a factory sandbox or to any other container. The script mounts it only into the
+containers that sync.
+
+## Known limits
+
+- Two machines can change the same task before they sync. `bd` merges the two changes when it can. If it cannot,
+  you see `NOT SYNCED:`. Run `scripts/beads.sh conflicts list`, then `scripts/beads.sh conflicts resolve ID --ours` or
+  `--theirs`, then `scripts/beads.sh sync`.
+- The script does not start a new tracker in an empty repository. It clones one that exists.
+- On a host that enforces SELinux, a container cannot use the agent's socket, so a sync fails. The script does not
+  switch that protection off.

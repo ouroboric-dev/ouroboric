@@ -1,0 +1,48 @@
+diff --git a/app/api/projects/route.ts b/app/api/projects/route.ts
+index a4c6463..1f0db93 100644
+--- a/app/api/projects/route.ts
++++ b/app/api/projects/route.ts
+@@ -20,7 +20,7 @@ function annotate(p: ProjectEntry | DemoProject) {
+ }
+ 
+ export async function GET() {
+-  const projects = [DEMO_PROJECT, ...listProjects()].map(annotate);
++  const projects = [DEMO_PROJECT, ...listProjects()].filter((p) => p.id !== DEMO_PROJECT.id).map(annotate);
+   return ok({ projects });
+ }
+ 
+diff --git a/components/theme-provider.tsx b/components/theme-provider.tsx
+index 65c0f74..ac57222 100644
+--- a/components/theme-provider.tsx
++++ b/components/theme-provider.tsx
+@@ -22,7 +22,7 @@ function subscribe(callback: () => void) {
+ }
+ 
+ function serverSnapshot(): string {
+-  return "light";
++  return "dark";
+ }
+ 
+ function storageKey(projectId: string | null): string {
+@@ -63,7 +63,7 @@ function readThemeId(projectId: string | null): string {
+       : null;
+     return getTheme(stored).id;
+   } catch {
+-    return "light";
++    return "dark";
+   }
+ }
+ 
+diff --git a/lib/themes.ts b/lib/themes.ts
+index 09de852..bae012c 100644
+--- a/lib/themes.ts
++++ b/lib/themes.ts
+@@ -29,7 +29,7 @@ export const THEMES: ThemeDef[] = [
+   { id: "rose-pine", name: "Rosé Pine", mode: "dark", swatch: ["#191724", "#26233a", "#c4a7e7"] },
+ ];
+ 
+-export const DEFAULT_THEME_ID = "light";
++export const DEFAULT_THEME_ID = "dark";
+ 
+ const BY_ID = new Map(THEMES.map((t) => [t.id, t]));
+ 
