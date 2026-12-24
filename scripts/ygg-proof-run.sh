@@ -524,6 +524,7 @@ fi
 # and of this shell. It is fail-closed: a file that itself sets no value to remove is a failure (what the shell already
 # held does not count), and only with no file may there be none. If it cannot run it drains its input, so the writer is
 # never killed by SIGPIPE: the output is then withheld, not shown unfiltered.
+# Each filter loads the file twice (the names, then the values), so a command in the file runs in each.
 secret_names() { # the exported variables the output filter takes for secrets: their names only
   local v
   while IFS= read -r v; do
@@ -533,19 +534,26 @@ secret_names() { # the exported variables the output filter takes for secrets: t
 redact() {
   (
     { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
-    # Which names did the FILE set? Those the shell exports are un-exported for the load (they keep their values), and
-    # `set -a` in the loader exports again each one the file assigns. Then all are exported, for the filter to redact.
-    mapfile -t _shell_secrets < <(secret_names)
-    [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
+    # Which names does the FILE set? Loaded once in a throwaway subshell, with the shell's secret-named variables
+    # un-exported there (they keep their values): `set -a` in the loader exports again each one the file assigns. Only
+    # names leave it. A load that fails here still lists them.
+    mapfile -t _file_secrets < <(
+      mapfile -t _shell_secrets < <(secret_names)
+      [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
+      # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+      YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null >/dev/null 2>&1 || true
+      secret_names
+    )
+    # The values come from a second load, with the environment as the run has it, so that a command in the file answers
+    # as it does there. Until it is done, any way out (a failed load, an `exit` in the file) withholds the output and
+    # reads it to its end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of
+    # the load's redirections.
+    exec 3<&0 4>&2
+    trap 'echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&4; cat <&3 >/dev/null' EXIT
     # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || {
-      echo "proof-run: the credentials file could not be read" >&2
-      echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2
-      cat >/dev/null
-      exit 0
-    }
-    mapfile -t _file_secrets < <(secret_names)
-    [ "${#_shell_secrets[@]}" -eq 0 ] || export "${_shell_secrets[@]}"
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null || { echo "proof-run: the credentials file could not be read" >&2; exit 0; }
+    trap - EXIT
+    exec 3<&- 4>&-
     python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)

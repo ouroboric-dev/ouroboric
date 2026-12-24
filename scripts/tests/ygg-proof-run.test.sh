@@ -95,6 +95,10 @@ case "$1" in
     if [ -n "${FAKE_CHILD:-}" ]; then
       python3 -I -c 'import os, signal, sys, time; signal.signal(signal.SIGINT, signal.SIG_DFL); open(sys.argv[1], "w").write(str(os.getpid())); time.sleep(20)' "$FAKE_DIR/child.pid" &
     fi
+    # FAKE_CHATTY: the run writes on after a second, and leaves writer.done only if every write went through.
+    if [ -n "${FAKE_CHATTY:-}" ]; then
+      sleep 1; i=0; while [ $i -lt 200 ]; do echo "chatter $i" 2>/dev/null || exit 9; i=$((i+1)); done; : >"$FAKE_DIR/writer.done"
+    fi
     if [ -n "${FAKE_SLEEP:-}" ]; then echo $$ >"$FAKE_DIR/run.pid"; exec sleep "$FAKE_SLEEP"; fi
     # FAKE_TRAP: the run shuts down on INT, HUP or TERM as ygg does: it prints for a second, then ends stopped (3).
     if [ -n "${FAKE_TRAP:-}" ]; then
@@ -1111,6 +1115,21 @@ fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_R
 check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
 fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
 check "filter, no file: shown, and a secret of the shell is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# A command in the file that needs a secret-named variable of the shell: it answers in the filter as it does in the run.
+printf '#!/bin/sh\n[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 1\necho fake-from-tool-VALUE-9\n' >"$T/tool"; chmod +x "$T/tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' "$T/tool" >"$T/env-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/tool" >"$T/env-tool-only"
+for c in env-tool env-tool-only; do
+  fresh; OP_SERVICE_ACCOUNT_TOKEN=fake-service-VALUE-10 FAKE_PLANT=fake-from-tool-VALUE-9 FAKE_RUN_RC=0 run proof --name go --env "$T/$c"
+  check "filter, a command in the file that reads a secret of the shell ($c): its value is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-from-tool-VALUE-9 "$2" "$3" && ! grep -q withheld "$2"' _ "$rc" "$T/out" "$(RUND)"
+done
+# A file that does not load in the filter only (it looks at who is loading it): withheld, and the run writes to the end.
+for c in 'return 1' 'exit 7'; do
+  printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\ncase " ${FUNCNAME[*]} " in *" redact "*) %s ;; esac\n' "$c" >"$T/env-nofilter"
+  fresh; rm -f "$T/writer.done"; FAKE_CHATTY=1 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-nofilter"
+  check "filter, its load fails ($c): the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q chatter "$1" && ! grep -r -q fake-known-VALUE-5 "$1" "$2"' _ "$T/out" "$(RUND)"
+  check "filter, its load fails ($c): the run writes to its end and keeps its exit code" bash -c '[ "$1" -eq 0 ] && [ -e "$2" ]' _ "$rc" "$T/writer.done"
+done
 mkdir -p "$T/env-dir"; ln -sfn "$T/nowhere" "$T/env-dangling"
 for c in env-dir env-dangling; do
   fresh; runq proof --name ok --env "$T/$c"

@@ -38,7 +38,12 @@ case "$cmd" in
   run) R="$project/.factory/runs/20261217-000000-aaaaaa"; mkdir -p "$R"
     case "$project" in */source/project) # the source run: it leaves the outputs the freeze takes
       mkdir -p "$R/outputs"; cp "$FAKE_OUTPUTS"/*.json "$R/outputs/"
-      echo "the source run runs, ${CLAUDE_CODE_OAUTH_TOKEN:+with }${CLAUDE_CODE_OAUTH_TOKEN:-without} a credential"; exit 4 ;;
+      echo "the source run runs, ${CLAUDE_CODE_OAUTH_TOKEN:+with }${CLAUDE_CODE_OAUTH_TOKEN:-without} a credential"
+      # FAKE_CHATTY: the run writes on after a second, and leaves writer.done only if every write went through.
+      if [ -n "${FAKE_CHATTY:-}" ]; then
+        sleep 1; i=0; while [ $i -lt 200 ]; do echo "chatter $i" 2>/dev/null || exit 9; i=$((i+1)); done; : >"$FAKE_CHATTY"
+      fi
+      exit 4 ;;
     esac
     exit "${FAKE_FREE_RC:-4}" ;;
   metrics) echo '{"time": {"active_ms": 4200}, "usage": {"cost_usd": 0}}' ;;
@@ -88,6 +93,22 @@ clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f11" --env "$T/env"
 check "filter, the file sets a name the shell already holds: that counts, shown and redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
 clearwork; CLAUDE_CODE_OAUTH_TOKEN=ambient-made-up-VALUE-9 build --out "$T/f12"
 check "filter, no file: shown, and a secret of the shell is redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
+# A command in the file that needs a secret-named variable of the shell: it answers in the filter as it does in the run.
+TOOLED=tool-made-up-VALUE-9
+printf '#!/bin/sh\n[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 1\necho %s\n' "$TOOLED" > "$T/tool"; chmod +x "$T/tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\nOPENROUTER_API_KEY=router-made-up-VALUE-2\n' "$T/tool" > "$T/env-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/tool" > "$T/env-tool-only"
+for c in env-tool env-tool-only; do
+  clearwork; OP_SERVICE_ACCOUNT_TOKEN=service-made-up-VALUE-10 build --out "$T/f14-$c" --env "$T/$c"
+  check "filter, a command in the file that reads a secret of the shell ($c): its value is redacted" bash -c '[ "$1" -eq 0 ] && grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$2" && ! grep -q -F -- "$3" <<<"$2" && ! grep -q -F -- "$3" "$4"' _ "$rc" "$(runtxt)" "$TOOLED" "$T/out"
+done
+# A file that does not load in the filter only (it looks at who is loading it): withheld, and the run writes to the end.
+for c in 'return 1' 'exit 7'; do
+  printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\ncase " ${FUNCNAME[*]} " in *" redact "*) %s ;; esac\n' "$SECRET" "$c" > "$T/env-nofilter"
+  clearwork; rm -f "$T/writer.done"; FAKE_CHATTY="$T/writer.done" build --out "$T/f15-${c% *}" --env "$T/env-nofilter"
+  check "filter, its load fails ($c): the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q -e chatter -e "$3" <<<"$2" && ! grep -q -F -- "$3" "$1"' _ "$T/out" "$(runtxt)" "$SECRET"
+  check "filter, its load fails ($c): the source run writes to its end" bash -c '[ -e "$1" ]' _ "$T/writer.done"
+done
 mkdir -p "$T/env-dir"; ln -sfn "$T/nowhere" "$T/env-dangling"
 for c in env-dir env-dangling; do
   clearwork; build --out "$T/f13-$c" --env "$T/$c"
