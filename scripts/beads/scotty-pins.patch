@@ -1,0 +1,48 @@
+diff --git a/Dockerfile b/Dockerfile
+index a2fe1c9..8fa4f35 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -2,12 +2,16 @@
+ # bd uses embedded Dolt (CGO), so the prebuilt Linux binary is glibc-linked.
+ # All stages share Node's Debian slim base for layer reuse and glibc compatibility.
+ # Release filenames use Docker's TARGETARCH values (amd64/arm64) verbatim.
+-ARG BD_VERSION=1.1.0
+-ARG NODE_VERSION=26.4.0
+-FROM node:${NODE_VERSION}-slim AS bd
++# Pinned by the caller, with no default: the build stops without them.
++ARG NODE_IMAGE
++FROM ${NODE_IMAGE} AS bd
+ ARG BD_VERSION
++ARG BD_SHA256_AMD64
++ARG BD_SHA256_ARM64
+ ARG TARGETARCH
+ ADD https://github.com/gastownhall/beads/releases/download/v${BD_VERSION}/beads_${BD_VERSION}_linux_${TARGETARCH}.tar.gz /tmp/bd.tar.gz
++RUN case "$TARGETARCH" in amd64) sum="$BD_SHA256_AMD64" ;; arm64) sum="$BD_SHA256_ARM64" ;; *) exit 1 ;; esac \
++ && echo "$sum  /tmp/bd.tar.gz" | sha256sum -c -
+ RUN tar -xzf /tmp/bd.tar.gz -C /tmp && mv /tmp/bd /usr/local/bin/bd
+ 
+ # ── Eleventy: self-contained tree for the showcase publisher ─────────────────
+@@ -16,12 +20,12 @@ RUN tar -xzf /tmp/bd.tar.gz -C /tmp && mv /tmp/bd /usr/local/bin/bd
+ # Next's standalone output tracing does not include it. Install it with its
+ # full dependency tree here and copy it into the runner below.
+ # Keep the version in sync with package.json.
+-FROM node:${NODE_VERSION}-slim AS eleventy
++FROM ${NODE_IMAGE} AS eleventy
+ WORKDIR /eleventy
+ RUN npm install --no-save @11ty/eleventy@3.1.6
+ 
+ # ── Builder: install deps and build the Next.js app ──────────────────────────
+-FROM node:${NODE_VERSION}-slim AS builder
++FROM ${NODE_IMAGE} AS builder
+ 
+ WORKDIR /app
+ 
+@@ -49,7 +53,7 @@ RUN npm run build
+ 
+ # ── Runner: minimal image with standalone output + bd ───────────────────────
+ # Debian slim (not Alpine) because the prebuilt bd binary is glibc-linked.
+-FROM node:${NODE_VERSION}-slim AS runner
++FROM ${NODE_IMAGE} AS runner
+ 
+ WORKDIR /app
+ 

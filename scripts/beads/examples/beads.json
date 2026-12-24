@@ -1,0 +1,8 @@
+{
+  "repository": "your-org/task-tracker",
+  "key": "~/.ssh/task-tracker-deploy",
+  "socket": "~/.ssh/task-tracker-agent.sock",
+  "data": "~/.local/share/ouroboric/beads",
+  "port": 8930,
+  "actor": "your-name"
+}
