@@ -11,9 +11,10 @@ DECISIONS.json is the decisions file of `ygg run approve|reject --decisions`, wi
 or `"needs-human": true` in place of "source", for a question whose answer no accepted artifact gives (the check then
 fails, naming it: a person answers it). The quote must be in the file, read from DIR (default: the current folder;
 a file outside DIR is refused) once runs of white space are one space, so a quote may cross the line breaks of
-markdown. A quote of fewer than 12 characters proves nothing and is refused. --ids names the question ids of the
+markdown. A quote of fewer than 12 characters proves nothing and is refused. The file of a rejection may
+hold a "reason" beside "decisions": it needs a "reason-source" of the same form. --ids names the question ids of the
 gate: each must be answered. With --strip OUT, and only when every check passes, OUT gets the file that ygg takes
-(only "id" and "text" of each entry). No model runs; nothing is read but the named files.
+(only "id" and "text" of each entry, and the reason). No model runs; nothing is read but the named files.
 
 Exit 0 every answer is grounded, 1 a finding (each printed on standard error), 2 a refusal (usage, an unreadable or
 invalid file). The rule behind it: a delegated answer never leaves an accepted proposal, spec or plan.
@@ -85,6 +86,14 @@ def main():
             findings.append("%s: has no source (a quote of an accepted artifact) and no needs-human" % label)
         else:
             findings.extend(check_source(label, src, root))
+    reason = data.get("reason")
+    if reason is not None:
+        if not isinstance(reason, str) or not reason.strip():
+            findings.append("reason: no text")
+        if data.get("reason-source") is None:
+            findings.append("reason: has no source (\"reason-source\": a quote of an accepted artifact)")
+        else:
+            findings.extend(check_source("reason", data["reason-source"], root))
     if a.ids:
         for want in [x for x in a.ids.split(",") if x]:
             if want not in seen:
@@ -95,6 +104,8 @@ def main():
         sys.exit(1)
     if a.strip:
         out = {"decisions": [{"id": e["id"], "text": e["text"]} for e in entries]}
+        if reason is not None:
+            out["reason"] = reason
         try:
             with open(a.strip, "w", encoding="utf-8") as f:
                 json.dump(out, f)

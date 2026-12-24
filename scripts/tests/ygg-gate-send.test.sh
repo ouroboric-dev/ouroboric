@@ -77,6 +77,15 @@ run "${a[@]}" --cite docs/p.md --quote 'No `ygg gpu` command and no `--fix`' app
 sleep 2
 check "an approval with a note and a citation is sent" grep -q -F -e "ygg run approve --project $P run-1 loop-gate --note Go on as it is." "$CALLS"
 
+printf '%s' '{"reason":"Draw it again.","reason-source":{"file":"docs/p.md","quote":"No `ygg gpu` command and no `--fix`"},"decisions":[{"id":"q1","text":"No ygg gpu.","source":{"file":"docs/p.md","quote":"No `ygg gpu` command and no `--fix`"}}]}' >"$T/reason.json"
+: >"$CALLS"; rm -f "$T/sent.json"
+run "${a[@]}" approve run-1 ui-gate "$T/reason.json"
+check "an approval with a file that holds a reason is refused, exit 2, and nothing is sent or logged" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && ! grep -q "ui-gate" "$3"' _ "$rc" "$CALLS" "$LOG"
+run "${a[@]}" reject run-1 ui-gate "$T/reason.json"
+sleep 2
+check "a rejection with a file that holds a reason is sent with it" bash -c '[ "$1" -eq 0 ] && grep -q "\"reason\": \"Draw it again.\"" "$2"' _ "$rc" "$T/sent.json"
+check "and the log has the reason and its source" bash -c 'tail -1 "$1" | grep -q "\"reason\": {\"text\": \"Draw it again.\", \"source\""' _ "$LOG"
+
 rm -f "$T/done"; : >"$CALLS"
 run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
 check "--wait returns when ygg ends (the run stopped again), and prints where it stopped" bash -c '[ "$1" -eq 0 ] && [ -e "$3" ] && grep -q "waiting:  next-gate" "$2"' _ "$rc" "$T/out" "$T/done"
