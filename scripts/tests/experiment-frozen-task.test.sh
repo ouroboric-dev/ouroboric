@@ -38,7 +38,8 @@ case "$cmd" in
   run) R="$project/.factory/runs/20261217-000000-aaaaaa"; mkdir -p "$R"
     case "$project" in */source/project) # the source run: it leaves the outputs the freeze takes
       mkdir -p "$R/outputs"; cp "$FAKE_OUTPUTS"/*.json "$R/outputs/"
-      echo "the source run runs, ${CLAUDE_CODE_OAUTH_TOKEN:+with }${CLAUDE_CODE_OAUTH_TOKEN:-without} a credential"
+      echo "the source run runs, ${CLAUDE_CODE_OAUTH_TOKEN:+with }${CLAUDE_CODE_OAUTH_TOKEN:-without} a credential${FAKE_PLANT:+ saw $FAKE_PLANT}"
+      [ -z "${FAKE_SPEC_STOP:-}" ] || echo "stopped at approval point spec-gate"
       # FAKE_CHATTY: the run writes on after a second, and leaves writer.done only if every write went through.
       if [ -n "${FAKE_CHATTY:-}" ]; then
         sleep 1; i=0; while [ $i -lt 200 ]; do echo "chatter $i" 2>/dev/null || exit 9; i=$((i+1)); done; : >"$FAKE_CHATTY"
@@ -77,22 +78,38 @@ check "a file is loaded in the source run, and its value is filtered, also under
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s (\n' "$SECRET" > "$T/env-broken"
 clearwork; build --out "$T/f8" --env "$T/env-broken"
 check "a file that cannot be loaded: no source run, it says so, no value is shown" bash -c '[ "$1" -eq 1 ] && grep -q "could not be read" "$2" && ! grep -q -F -- "$3" "$2" && ! grep -q "the source run runs" <<<"$4"' _ "$rc" "$T/out" "$SECRET" "$(runtxt)"
-# The filter is fail-closed when there is a file: one that loads and gives it no value it knows means the source run's
-# output is withheld.
+# Every value the file itself sets is redacted, whatever its name.
 for c in 'typo:CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2' 'unknown:MADE_UP_PLAIN=tok-made-up-VALUE-3'; do
-  printf '%s\n' "${c#*:}" > "$T/env-${c%%:*}"
-  clearwork; build --out "$T/f9-${c%%:*}" --env "$T/env-${c%%:*}"
-  check "filter, a file with no name it knows (${c%%:*}): the source run's output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
+  v="${c##*=}"; printf '%s\n' "${c#*:}" > "$T/env-${c%%:*}"
+  clearwork; FAKE_PLANT="$v" build --out "$T/f9-${c%%:*}" --env "$T/env-${c%%:*}"
+  check "filter, a value under a name the pattern does not know (${c%%:*}): redacted, not withheld" bash -c 'grep -q "saw \[REDACTED\]" <<<"$1" && ! grep -q -F -- "$2" <<<"$1" && ! grep -q -F -- "$2" "$3"' _ "$(runtxt)" "$v" "$T/out"
 done
-# What counts is what the FILE set: a secret-named variable the shell already held does not stand in for it.
-printf 'CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2\n' > "$T/env-typo"
-clearwork; OTHER_API_KEY=ambient-made-up-VALUE-8 build --out "$T/f10" --env "$T/env-typo"
-check "filter, a misspelt name in the file and another secret in the shell: the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
+printf 'CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2\nOPENROUTER_API_KEY=router-made-up-VALUE-4\n' > "$T/env-typo-beside"
+clearwork; FAKE_PLANT='tok-made-up-VALUE-2 router-made-up-VALUE-4' build --out "$T/f16" --env "$T/env-typo-beside"
+check "filter, a misspelt name beside a good secret: both values are redacted" bash -c 'grep -q "saw \[REDACTED\] \[REDACTED\]" <<<"$1" && ! grep -q made-up-VALUE <<<"$1"' _ "$(runtxt)"
+# A file that sets no usable value of its own: withheld. The last one only repeats what the shell already holds.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env-same"
+printf '# a comment\n/bin/true made-up-argument-VALUE-11\n' > "$T/env-comment"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(false)\n:\n' > "$T/env-nocmd"
+for c in comment nocmd same; do
+  clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f17-$c" --env "$T/env-$c"
+  check "filter, a file that sets no value of its own ($c): the source run's output is withheld" bash -c 'grep -q "set no value" "$1" && grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2" && ! grep -q -F -- "$3" "$1"' _ "$T/out" "$(runtxt)" "$SECRET"
+done
+# What counts is what the file set: with a misspelt name, a secret of the shell is redacted too.
+clearwork; OTHER_API_KEY=ambient-made-up-VALUE-8 FAKE_PLANT='tok-made-up-VALUE-2 ambient-made-up-VALUE-8' build --out "$T/f10" --env "$T/env-typo"
+check "filter, a misspelt name and another secret in the shell: both are redacted" bash -c 'grep -q "saw \[REDACTED\] \[REDACTED\]" <<<"$1" && ! grep -q made-up-VALUE <<<"$1"' _ "$(runtxt)"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env"
-clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f11" --env "$T/env"
-check "filter, the file sets a name the shell already holds: that counts, shown and redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
+clearwork; CLAUDE_CODE_OAUTH_TOKEN=ambient-made-up-VALUE-9 build --out "$T/f11" --env "$T/env"
+check "filter, the file overrides a value of the shell: shown and redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
 clearwork; CLAUDE_CODE_OAUTH_TOKEN=ambient-made-up-VALUE-9 build --out "$T/f12"
 check "filter, no file: shown, and a secret of the shell is redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1"' _ "$(runtxt)"
+# How often a command in the file runs: once for the filter and once for each `ygg` (and its filter) after it.
+printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho counted-made-up-VALUE-13\n' "$T" > "$T/count-tool"; chmod +x "$T/count-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" > "$T/env-count"
+clearwork; rm -f "$T/tool.runs"; build --out "$T/f18" --env "$T/env-count"
+check "a command in the file runs 2 times when the source run does not stop" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 2 ]' _ "$rc" "$T/tool.runs"
+clearwork; rm -f "$T/tool.runs"; FAKE_SPEC_STOP=1 build --out "$T/f19" --env "$T/env-count" --spec-note "a made-up note"
+check "a command in the file runs 4 times when the spec gate is approved" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 4 ]' _ "$rc" "$T/tool.runs"
 # A command in the file that needs a secret-named variable of the shell: it answers in the filter as it does in the run.
 TOOLED=tool-made-up-VALUE-9
 printf '#!/bin/sh\n[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 1\necho %s\n' "$TOOLED" > "$T/tool"; chmod +x "$T/tool"

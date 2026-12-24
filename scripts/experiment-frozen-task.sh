@@ -154,48 +154,43 @@ if [ -z "$source_outputs" ]; then
   printf 'steps: {}\n' >"$work/no-steps.yaml"
   new_project "$work/source/project"
   config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, options: { script: $work/no-steps.yaml } }"
-  secret_names() { # the exported variables the output filter takes for secrets: their names only
-    local v
-    while IFS= read -r v; do
-      case "${v^^}" in *TOKEN* | *KEY* | *SECRET* | *PASSWORD* | *CREDENTIAL*) printf '%s\n' "$v" ;; esac
-    done < <(compgen -e)
-  }
   redact() {
     (
       { set +x; } 2>/dev/null
-      # Which names does the FILE set? Loaded once in a throwaway subshell, with the shell's secret-named variables
-      # un-exported there (they keep their values): `set -a` in the loader exports again each one the file assigns. Only
-      # names leave it. A load that fails here still lists them.
-      mapfile -t _file_secrets < <(
-        mapfile -t _shell_secrets < <(secret_names)
-        [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
-        # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-        YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null >/dev/null 2>&1 || true
-        secret_names
-      )
-      # The values come from a second load, with the environment as the run has it, so that a command in the file answers
-      # as it does there. Until it is done, any way out (a failed load, an `exit` in the file) withholds the output and
-      # reads it to its end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of
-      # the load's redirections.
+      # What the FILE sets is every name that is new or has another value after the load. The values before it are kept in
+      # this subshell's variables only: never an argument or a file, and tracing is off.
+      declare -A _before=()
+      while IFS= read -r _name; do _before[$_name]="${!_name-}"; done < <(compgen -e)
+      # The file is loaded once, with the environment as the run has it, so that a command in it answers as it does there.
+      # Until that is done, any way out (a failed load, an `exit` in the file) withholds the output and reads it to its
+      # end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of the load's
+      # redirections.
       exec 3<&0 4>&2
       trap 'echo "experiment-frozen-task: the output filter failed or the credentials could not be loaded; the output is withheld" >&4; cat <&3 >/dev/null' EXIT
       # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
       YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 0; }
+      { set +x; } 2>/dev/null # the file may have turned tracing on
       trap - EXIT
       exec 3<&- 4>&-
+      _file_set=()
+      while IFS= read -r _name; do
+        if [[ -z ${_before[$_name]+held} || ${_before[$_name]} != "${!_name-}" ]]; then _file_set+=("$_name"); fi
+      done < <(compgen -e)
       python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
-vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if sys.argv[1] and not any(len(os.environb.get(os.fsencode(n), b"")) >= 8 for n in sys.argv[2:]):
-    sys.exit(1)  # a file was loaded and set no value to remove: fail closed
+own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
+if sys.argv[1] and not own:  # a file was loaded and set no value to remove: fail closed
+    sys.exit("experiment-frozen-task: the credentials file set no value of 8 characters or more that this shell did not already hold")
+held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
+vals = sorted(own | held, key=len, reverse=True)
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' "$([ ! -f "$envfile" ] || echo file)" ${_file_secrets[@]+"${_file_secrets[@]}"} || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" ${_file_set[@]+"${_file_set[@]}"} || { echo "experiment-frozen-task: the output filter failed; the output is withheld" >&2; cat >/dev/null; }
     )
   }
   run_source() {

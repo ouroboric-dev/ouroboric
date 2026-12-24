@@ -1098,19 +1098,42 @@ printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-known"
 fresh; FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
 check "filter, a file with a known name: the output is shown with the value redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
 printf 'CLAUDE_CODE_OAUTH_TOKN=fake-typo-VALUE-6\n' >"$T/env-typo"
-printf '# nothing here\nMADE_UP_PLAIN=fake-plain-VALUE-7\n' >"$T/env-unknown"
+printf '# nothing secret-named\nMADE_UP_PLAIN=fake-plain-VALUE-7\n' >"$T/env-unknown"
+# Every value the file itself sets is redacted, whatever its name.
 for c in typo:fake-typo-VALUE-6 unknown:fake-plain-VALUE-7; do
   fresh; FAKE_PLANT="${c#*:}" FAKE_RUN_RC=0 run proof --name go --env "$T/env-${c%%:*}"
-  check "filter, a file with no name it knows (${c%%:*}): the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1" && ! grep -r -q -F -- "$3" "$1" "$2"' _ "$T/out" "$(RUND)" "${c#*:}"
+  check "filter, a value under a name the pattern does not know (${c%%:*}): redacted, not withheld" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q -F -- "$4" "$2" "$3"' _ "$rc" "$T/out" "$(RUND)" "${c#*:}"
 done
+printf 'CLAUDE_CODE_OAUTH_TOKN=fake-typo-VALUE-6\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-typo-beside"
+fresh; FAKE_PLANT='fake-typo-VALUE-6 fake-router-VALUE-2' FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo-beside"
+check "filter, a misspelt name beside a good secret: both values are redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\] \[REDACTED\]" "$2" && ! grep -r -q -e fake-typo-VALUE-6 -e fake-router-VALUE-2 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# A file that sets no usable value of its own: withheld. The last one only repeats what the shell already holds.
+: >"$T/env-nothing"
+printf '# a comment\n/bin/true fake-argument-VALUE-11\n' >"$T/env-comment"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=short\n' >"$T/env-short"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(false)\n:\n' >"$T/env-nocmd"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-same"
+for c in nothing comment short nocmd same; do
+  fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-$c"
+  check "filter, a file that sets no value of its own ($c): the output is withheld" bash -c 'grep -q "set no value" "$1" && grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1" && ! grep -r -q fake-known-VALUE-5 "$1" "$2"' _ "$T/out" "$(RUND)"
+done
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT='fake-typo-VALUE-6 fake-ambient-VALUE-8' FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo"
+check "filter, a misspelt name and another secret in the shell: both are redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\] \[REDACTED\]" "$2" && ! grep -r -q -e fake-typo-VALUE-6 -e fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-shell-VALUE-12 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, the file overrides a value of the shell: shown and redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+printf 'set -x\nCLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5\n' >"$T/env-xtrace"
+fresh; FAKE_RUN_RC=0 run proof --name go --env "$T/env-xtrace"
+check "filter, a file that turns tracing on: no value reaches the output" bash -c '! grep -r -q fake-known-VALUE-5 "$1" "$2"' _ "$T/out" "$(RUND)"
+fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
+check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
+# How often a command in the file runs: once for the stream filter, once for the run, once for the report filter.
+printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho fake-counted-VALUE-13\n' "$T" >"$T/count-tool"; chmod +x "$T/count-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$T/env-count"
+fresh; rm -f "$T/tool.runs"; FAKE_RUN_RC=0 run proof --name go --env "$T/env-count"
+check "a command in the file runs 3 times in a proof run" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 3 ]' _ "$rc" "$T/tool.runs"
 fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
 check "filter, no file: the output is shown" bash -c 'grep -q "the run runs" "$1" && grep -q "metrics output" "$1" && ! grep -q withheld "$1"' _ "$T/out"
 check "the example shows a commented credentials block, and the filled config names none" bash -c 'grep -q "^# credentials:" "$1" && grep -q "^# credentials:" "$2" && ! grep -q "^credentials:" "$2"' _ "$S/testdata/proof/factory.proof.example.yaml" "$(RUND)/factory.yaml"
-# What counts is what the FILE set: a secret-named variable the shell already held does not stand in for it.
-fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-typo-VALUE-6 FAKE_RUN_RC=0 run proof --name go --env "$T/env-typo"
-check "filter, a misspelt name in the file and another secret in the shell: the output is withheld" bash -c 'grep -q "output is withheld" "$1" && ! grep -q "the run runs" "$1" && ! grep -r -q fake-typo-VALUE-6 "$1" "$2"' _ "$T/out" "$(RUND)"
-fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-known-VALUE-5 FAKE_PLANT=fake-known-VALUE-5 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
-check "filter, the file sets a name the shell already holds: that counts, shown and redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-known-VALUE-5 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
 fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run proof --name go --env "$T/env-known"
 check "filter, a good file: a secret of the shell is still redacted" bash -c '[ "$1" -eq 0 ] && grep -q "run saw \[REDACTED\]" "$2" && ! grep -r -q fake-ambient-VALUE-8 "$2" "$3"' _ "$rc" "$T/out" "$(RUND)"
 fresh; OTHER_API_KEY=fake-ambient-VALUE-8 FAKE_PLANT=fake-ambient-VALUE-8 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go

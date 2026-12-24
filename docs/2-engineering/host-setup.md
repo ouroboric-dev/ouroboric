@@ -138,6 +138,28 @@ load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg
 The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
 which names no command. Give them the credential in the credentials file or in the environment of your shell.
 
+These scripts load the file more than once in a run:
+
+| Script | Loads in each run |
+| --- | --- |
+| `scripts/ygg-proof-run.sh` | 3, or 2 when the run leaves no run folder |
+| `scripts/experiment-frozen-task.sh` | 2, or 4 when it approves the spec gate with `--spec-note` |
+| `scripts/ygg-gate-send.sh` | 1 |
+
+The proof run and the frozen task hide, in the output they keep, each value that the file sets and the value of each
+variable of your shell that has the name of a secret: its name holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or
+`CREDENTIAL`. They do not hide a value that is shorter than 8 characters or that has more than one line.
+
+**WARNING:** With no file, a credential in your shell under another name is not hidden.
+
+**CAUTION:** A command in the file runs at each load. It must print the same value each time, and it must need no
+prompt. A value that changes is not hidden.
+
+**CAUTION:** Do not change or remove the file during a run.
+
+**CAUTION:** The file must set at least one value of 8 characters or more that your shell does not already hold. If it
+does not, the script withholds all the output.
+
 1. Write the variables into `~/.ygg/factory.env`.
 2. Set the file's mode to `0600`.
 3. Never commit the file.

@@ -520,53 +520,48 @@ fi
 # to remove them) gets the credentials file: each sources it in its own subshell and nothing is exported by this shell.
 # yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
 # level, so it is a file to source and never a function of this script.
-# The filter works on bytes (any byte survives) and replaces the exact values of the secret-named variables, of the file
-# and of this shell. It is fail-closed: a file that itself sets no value to remove is a failure (what the shell already
-# held does not count), and only with no file may there be none. If it cannot run it drains its input, so the writer is
-# never killed by SIGPIPE: the output is then withheld, not shown unfiltered.
-# Each filter loads the file twice (the names, then the values), so a command in the file runs in each.
-secret_names() { # the exported variables the output filter takes for secrets: their names only
-  local v
-  while IFS= read -r v; do
-    case "${v^^}" in *TOKEN* | *KEY* | *SECRET* | *PASSWORD* | *CREDENTIAL*) printf '%s\n' "$v" ;; esac
-  done < <(compgen -e)
-}
+# The filter works on bytes (any byte survives) and replaces the exact values: every value the file itself sets, whatever
+# its name, and every value of a secret-named variable of the environment. It is fail-closed: a file that sets no usable
+# value of its own is a failure (repeating what the shell already holds is not setting it), and only with no file may
+# there be none. If it cannot run it drains its input, so the writer is never killed by SIGPIPE: the output is then
+# withheld, not shown unfiltered. The file is loaded once per filter.
 redact() {
   (
     { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
-    # Which names does the FILE set? Loaded once in a throwaway subshell, with the shell's secret-named variables
-    # un-exported there (they keep their values): `set -a` in the loader exports again each one the file assigns. Only
-    # names leave it. A load that fails here still lists them.
-    mapfile -t _file_secrets < <(
-      mapfile -t _shell_secrets < <(secret_names)
-      [ "${#_shell_secrets[@]}" -eq 0 ] || export -n "${_shell_secrets[@]}"
-      # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-      YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null >/dev/null 2>&1 || true
-      secret_names
-    )
-    # The values come from a second load, with the environment as the run has it, so that a command in the file answers
-    # as it does there. Until it is done, any way out (a failed load, an `exit` in the file) withholds the output and
-    # reads it to its end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of
-    # the load's redirections.
+    # What the FILE sets is every name that is new or has another value after the load. The values before it are kept in
+    # this subshell's variables only: never an argument or a file, and tracing is off.
+    declare -A _before=()
+    while IFS= read -r _name; do _before[$_name]="${!_name-}"; done < <(compgen -e)
+    # The file is loaded once, with the environment as the run has it, so that a command in it answers as it does there.
+    # Until that is done, any way out (a failed load, an `exit` in the file) withholds the output and reads it to its
+    # end, so the writer is never ended by a closed pipe. fds 3 and 4 keep stdin and stderr out of the load's
+    # redirections.
     exec 3<&0 4>&2
     trap 'echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&4; cat <&3 >/dev/null' EXIT
     # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
     YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" </dev/null || { echo "proof-run: the credentials file could not be read" >&2; exit 0; }
+    { set +x; } 2>/dev/null # the file may have turned tracing on
     trap - EXIT
     exec 3<&- 4>&-
+    _file_set=()
+    while IFS= read -r _name; do
+      if [[ -z ${_before[$_name]+held} || ${_before[$_name]} != "${!_name-}" ]]; then _file_set+=("$_name"); fi
+    done < <(compgen -e)
     python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
-vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if sys.argv[1] and not any(len(os.environb.get(os.fsencode(n), b"")) >= 8 for n in sys.argv[2:]):
-    sys.exit(1)  # a file was loaded and set no value to remove: fail closed
+own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
+if sys.argv[1] and not own:  # a file was loaded and set no value to remove: fail closed
+    sys.exit("proof-run: the credentials file set no value of 8 characters or more that this shell did not already hold")
+held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
+vals = sorted(own | held, key=len, reverse=True)
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
         line = line.replace(v, b"[REDACTED]")
     out.write(line)
     out.flush()
-' "$([ ! -f "$envfile" ] || echo file)" ${_file_secrets[@]+"${_file_secrets[@]}"} || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
+' "$([ ! -f "$envfile" ] || echo file)" ${_file_set[@]+"${_file_set[@]}"} || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
   )
 }
 # The run alone has the credentials. timeout is not --foreground: it gets its own process group and, at the wall clock

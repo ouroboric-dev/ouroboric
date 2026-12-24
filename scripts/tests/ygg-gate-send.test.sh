@@ -110,4 +110,9 @@ sleep 2
 check "a file that cannot be loaded: refused (exit 2), nothing is sent, the file is named" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && grep -q -F -- "$3" "$4"' _ "$rc" "$CALLS" "$YGG_HOME/factory.env" "$T/err"
 check "and no value or line of it is shown" hasnt "$SECRET"
 
+printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho counted-made-up-VALUE-13\n' "$T" >"$T/count-tool"; chmod +x "$T/count-tool"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$YGG_HOME/factory.env"
+: >"$CALLS"; run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
+check "a command in the file runs once in a gate send" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 1 ]' _ "$rc" "$T/tool.runs"
+
 exit "$fail"
