@@ -157,8 +157,8 @@ prompt. A value that changes is not hidden.
 
 **CAUTION:** Do not change or remove the file during a run.
 
-**CAUTION:** The file must set at least one value of 8 characters or more that your shell does not already hold. If it
-does not, the script withholds all the output.
+**CAUTION:** With a file, the script withholds all the output when it has nothing to hide: the file sets no value of 8
+characters or more, and no variable of your shell that has the name of a secret holds one.
 
 1. Write the variables into `~/.ygg/factory.env`.
 2. Set the file's mode to `0600`.

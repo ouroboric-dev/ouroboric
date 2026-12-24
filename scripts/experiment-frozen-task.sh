@@ -180,10 +180,10 @@ if [ -z "$source_outputs" ]; then
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
-if sys.argv[1] and not own:  # a file was loaded and set no value to remove: fail closed
-    sys.exit("experiment-frozen-task: the credentials file set no value of 8 characters or more that this shell did not already hold")
 held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
 vals = sorted(own | held, key=len, reverse=True)
+if sys.argv[1] and not vals:  # a file was loaded and there is nothing to redact: fail closed
+    sys.exit("experiment-frozen-task: nothing to redact: the file set no value of 8 characters or more and no variable named as a secret holds one")
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:

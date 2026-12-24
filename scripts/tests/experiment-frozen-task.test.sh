@@ -87,13 +87,18 @@ done
 printf 'CLAUDE_CODE_OAUTH_TOKN=tok-made-up-VALUE-2\nOPENROUTER_API_KEY=router-made-up-VALUE-4\n' > "$T/env-typo-beside"
 clearwork; FAKE_PLANT='tok-made-up-VALUE-2 router-made-up-VALUE-4' build --out "$T/f16" --env "$T/env-typo-beside"
 check "filter, a misspelt name beside a good secret: both values are redacted" bash -c 'grep -q "saw \[REDACTED\] \[REDACTED\]" <<<"$1" && ! grep -q made-up-VALUE <<<"$1"' _ "$(runtxt)"
-# A file that sets no usable value of its own: withheld. The last one only repeats what the shell already holds.
+# With a file, the output is withheld only when there is NOTHING to redact: no value the file set or changed, and no
+# secret-named value in the environment after the load.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env-same"
+clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f20" --env "$T/env-same"
+check "filter, the file repeats the shell's token and nothing else: shown, the value redacted" bash -c 'grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$1" && ! grep -q -F -- "$2" <<<"$1"' _ "$(runtxt)" "$SECRET"
 printf '# a comment\n/bin/true made-up-argument-VALUE-11\n' > "$T/env-comment"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=$(false)\n:\n' > "$T/env-nocmd"
-for c in comment nocmd same; do
-  clearwork; CLAUDE_CODE_OAUTH_TOKEN="$SECRET" build --out "$T/f17-$c" --env "$T/env-$c"
-  check "filter, a file that sets no value of its own ($c): the source run's output is withheld" bash -c 'grep -q "set no value" "$1" && grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2" && ! grep -q -F -- "$3" "$1"' _ "$T/out" "$(runtxt)" "$SECRET"
+for c in comment nocmd; do
+  clearwork; OTHER_API_KEY=ambient-made-up-VALUE-8 FAKE_PLANT=ambient-made-up-VALUE-8 build --out "$T/f21-$c" --env "$T/env-$c"
+  check "filter, a file that sets nothing and a secret in the shell ($c): shown, that value redacted" bash -c 'grep -q "saw \[REDACTED\]" <<<"$1" && ! grep -q ambient-made-up <<<"$1"' _ "$(runtxt)"
+  clearwork; build --out "$T/f17-$c" --env "$T/env-$c"
+  check "filter, a file that sets nothing and no secret in the shell ($c): the source run's output is withheld" bash -c 'grep -q "nothing to redact" "$1" && grep -q "output is withheld" "$1" && ! grep -q "the source run runs" <<<"$2"' _ "$T/out" "$(runtxt)"
 done
 # What counts is what the file set: with a misspelt name, a secret of the shell is redacted too.
 clearwork; OTHER_API_KEY=ambient-made-up-VALUE-8 FAKE_PLANT='tok-made-up-VALUE-2 ambient-made-up-VALUE-8' build --out "$T/f10" --env "$T/env-typo"

@@ -521,10 +521,10 @@ fi
 # yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
 # level, so it is a file to source and never a function of this script.
 # The filter works on bytes (any byte survives) and replaces the exact values: every value the file itself sets, whatever
-# its name, and every value of a secret-named variable of the environment. It is fail-closed: a file that sets no usable
-# value of its own is a failure (repeating what the shell already holds is not setting it), and only with no file may
-# there be none. If it cannot run it drains its input, so the writer is never killed by SIGPIPE: the output is then
-# withheld, not shown unfiltered. The file is loaded once per filter.
+# its name, and every value of a secret-named variable of the environment after the load. It is fail-closed: with a file,
+# having nothing to redact is a failure; only with no file may there be nothing. If it cannot run it drains its input,
+# so the writer is never killed by SIGPIPE: the output is then withheld, not shown unfiltered. The file is loaded once
+# per filter.
 redact() {
   (
     { set +x; } 2>/dev/null # no trace of this subshell, even under bash -x or SHELLOPTS=xtrace
@@ -551,10 +551,10 @@ redact() {
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 own = {v for v in (os.environb.get(os.fsencode(n), b"") for n in sys.argv[2:]) if len(v) >= 8}  # set by the file
-if sys.argv[1] and not own:  # a file was loaded and set no value to remove: fail closed
-    sys.exit("proof-run: the credentials file set no value of 8 characters or more that this shell did not already hold")
 held = {v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}
 vals = sorted(own | held, key=len, reverse=True)
+if sys.argv[1] and not vals:  # a file was loaded and there is nothing to redact: fail closed
+    sys.exit("proof-run: nothing to redact: the file set no value of 8 characters or more and no variable named as a secret holds one")
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
