@@ -11,6 +11,17 @@ style: procedure
 The company's tasks are in [Beads](https://github.com/gastownhall/beads) (`bd` 1.4.2). `scripts/beads.sh` runs `bd` and a
 dashboard in containers, on a database on your machine. The database syncs with one GitHub repository.
 
+## What goes in the tracker
+
+The tracker is the one place for the company's tasks, for every repo of the company.
+
+- File each new task, defect and follow-up in the tracker. Do not add an item to a backlog file.
+- yggdrasil's `docs/2-engineering/backlog.md` is frozen. Its `B-nnn` items stay valid, and you still fix and close them
+  there, until they are moved to the tracker.
+- Do not put an operator's name, a host name, a home path or an unfixed security finding in an item. The repository is
+  public.
+- Close an item with the pull request that did the work, in the reason.
+
 ## Where things live
 
 | Thing | Default | Environment variable | Config key |

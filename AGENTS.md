@@ -37,6 +37,9 @@ This repo obeys these standards, merged from the top down. A lower one may add o
 - Standards: `standards/` (the docs standard, writing styles, one way in, and the wells: `urd/`,
   `hvergelmir/`). Every rule there binds the products below.
 - Ways of working: `docs/4-ways-of-working/` (spec-driven development, diagrams).
+- Tasks: the company's task tracker is Beads, one tracker for every repo of the company. File a new task, defect or
+  follow-up there with `scripts/beads.sh` ([the page](docs/2-engineering/task-tracker.md)), never in a backlog file.
+  yggdrasil's `backlog.md` is frozen: its `B-nnn` items stay valid until they are moved.
 - Research and journal: `docs/5-research/`, `docs/6-journal/`.
 - Brand: `docs/7-branding/` (story, identity, logo).
 
