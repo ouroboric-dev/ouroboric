@@ -53,9 +53,10 @@ spend can't exceed $25 a month.
 
 ## Keeping keys safe
 
-- Keys and tokens live in a password manager and in an environment file outside every repository
-  (for example `~/.config/ouroboric/factory.env`, readable only by its owner). They never go into a
-  repository, a chat, a ticket or a log.
+- Keys and tokens live in a password manager. `ygg` can take one through a command that the config
+  names ([host setup](../2-engineering/host-setup.md#credentials)). The fallback, and the weakest
+  source, is the environment, or a credentials file outside every repository that only its owner can
+  read. Keys and tokens never go into a repository, a chat, a ticket or a log.
 - A key pasted into a chat stays in its transcript. A key committed to a public repository is copied
   by scanners within minutes, even if the commit is removed right after. `gitleaks` and GitHub push
   protection are there to catch mistakes, not to replace care.

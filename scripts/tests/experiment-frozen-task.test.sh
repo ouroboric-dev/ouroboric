@@ -10,6 +10,10 @@ trap 'rm -rf -- "$T"' EXIT
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 YGG_ENGINE_CHECK=0
+# The default credentials file is looked for under YGG_HOME: an empty folder, never the operator's. No credential of
+# the caller's environment either.
+export YGG_HOME="$T/yhome"; mkdir -p "$YGG_HOME"
+unset CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY
 U="$T/umbrella"
 mkdir -p "$U/voluspa/software" "$U/midgard-react/testdata/design-input" "$U/odin"
 printf 'nodes: []\n' > "$U/voluspa/software/graph.yaml"
@@ -29,7 +33,12 @@ cmd="$1"; shift
 project=""
 while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json) shift ;; --*) shift 2 ;; *) shift ;; esac; done
 case "$cmd" in
-  run) R="$project/.factory/runs/20261217-000000-aaaaaa"; mkdir -p "$R"; exit "${FAKE_FREE_RC:-4}" ;;
+  run) R="$project/.factory/runs/20261217-000000-aaaaaa"; mkdir -p "$R"
+    case "$project" in */source/project) # the source run: it leaves the outputs the freeze takes
+      mkdir -p "$R/outputs"; cp "$FAKE_OUTPUTS"/*.json "$R/outputs/"
+      echo "the source run runs, ${CLAUDE_CODE_OAUTH_TOKEN:+with }${CLAUDE_CODE_OAUTH_TOKEN:-without} a credential"; exit 4 ;;
+    esac
+    exit "${FAKE_FREE_RC:-4}" ;;
   metrics) echo '{"time": {"active_ms": 4200}, "usage": {"cost_usd": 0}}' ;;
 esac
 EOF2
@@ -46,11 +55,21 @@ FAKE_FREE_RC=0 build --out "$T/f3" --source-outputs "$T/src"
 check "a free phase that does not pause (exit 0, not 4) fails (exit 1)" bash -c "[ $rc -eq 1 ] && grep -q 'wanted 4' '$T/out'"
 build --out "$T/f1" --source-outputs "$T/src"
 check "a folder that holds files is refused (exit 2)" bash -c "[ $rc -eq 2 ]"
-build --out "$T/f4" --env "$T/no-such-env"
-check "a real run without a credentials file is refused before anything is made (exit 2)" bash -c "[ $rc -eq 2 ] && [ ! -e '$T/f4' ]"
-printf 'CLAUDE_CODE_OAUTH_TOKEN=\n' > "$T/env"
-build --out "$T/f4" --env "$T/env"
-check "a credentials file with no value is refused (exit 2)" bash -c "[ $rc -eq 2 ] && grep -q 'CLAUDE_CODE_OAUTH_TOKEN' '$T/out'"
+export FAKE_OUTPUTS="$T/src"
+runtxt() { cat "$T"/it/frozen-task-*/source/run.txt 2>/dev/null; }
+clearwork() { rm -rf -- "$T"/it/frozen-task-*; }
+clearwork; build --out "$T/f6"
+check "runs with no credentials file" bash -c "[ $rc -eq 0 ] && [ -f '$T/f6/frozen.txt' ]"
+check "no file: the source run's output is kept, not withheld" bash -c 'grep -q "the source run runs, without a credential" <<<"$1"' _ "$(runtxt)"
+check "no file: it says where it looked" grep -q -F "no credentials file at $T/yhome/factory.env" "$T/out"
+SECRET='tok-made-up-VALUE-1'
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" > "$T/env"
+clearwork
+YGG_CMD="$T/ygg" bash -x "$S/experiment-frozen-task.sh" --folder "$T/it" --yggdrasil "$U" --any-ygg --out "$T/f7" --env "$T/env" > "$T/out" 2>&1; rc=$?
+check "a file is loaded in the source run, and its value is filtered, also under bash -x" bash -c '[ "$1" -eq 0 ] && grep -q "the source run runs, with \[REDACTED\] a credential" <<<"$2" && ! grep -q -F -- "$3" "$4" && ! grep -q -F -- "$3" <<<"$2"' _ "$rc" "$(runtxt)" "$SECRET" "$T/out"
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s (\n' "$SECRET" > "$T/env-broken"
+clearwork; build --out "$T/f8" --env "$T/env-broken"
+check "a file that cannot be loaded: no source run, it says so, no value is shown" bash -c '[ "$1" -eq 1 ] && grep -q "could not be read" "$2" && ! grep -q -F -- "$3" "$2" && ! grep -q "the source run runs" <<<"$4"' _ "$rc" "$T/out" "$SECRET" "$(runtxt)"
 build --out "$T/f5" --dry-run --source-outputs "$T/src"
 check "a dry run starts nothing and makes nothing (exit 0)" bash -c "[ $rc -eq 0 ] && grep -q 'nothing was started' '$T/out' && [ ! -e '$T/f5/project' ]"
 exit "$fail"

@@ -15,7 +15,7 @@ and `ygg` run real-engine work. It names no package manager: install each tool w
 
 | Path | Holds | Override |
 | --- | --- | --- |
-| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env`, workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
+| `~/.ygg/` | the settings `ygg` reads: `config.yaml`, `models.yaml`, `factory.env` (optional), workspaces, the dashboard key, `projects.yaml` | `YGG_HOME` |
 | `~/.local/state/ygg/spend/` | the spend journal: the record of each day's spend, which the daily caps read. It is outside `~/.ygg/` on purpose, so a run with another `YGG_HOME` counts against the same caps | `budget.journal` in `factory.yaml`, then `XDG_STATE_HOME` (`$XDG_STATE_HOME/ygg/spend`); not `YGG_HOME` |
 | `~/.ouroboric/` | the pull-request bot key, in `pr-bot/` (only the company's operators have one) | `OUROBORIC_HOME` |
 | the work folder | data: `factory.yaml`, run projects, model weights, the devcontainer CLI in `dc/`. You choose it. | `--folder`, then `YGG_FOLDER`, then `folder:` in `~/.ygg/config.yaml` |
@@ -55,7 +55,7 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
 6. Check that `ygg init` installed the devcontainer CLI: `<work folder>/dc/node_modules/.bin/devcontainer --version` prints `0.89.0`.
    If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
-8. Put the credentials a real run needs in `~/.ygg/factory.env`. Set its mode to `0600`. Never commit it.
+8. Give `ygg` the credentials a real run needs, as [Credentials](#credentials) says.
 9. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
    - `missing: toolkit`: install the NVIDIA container toolkit as the
      [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
@@ -63,6 +63,81 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
      Run it again after each driver update.
 10. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
 11. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
+
+## Credentials
+
+`ygg` takes each credential from a command that the config names. With no command, it takes the credential from an
+environment variable.
+
+| Credential | Key in `factory.yaml` | Variable without a command |
+| --- | --- | --- |
+| `claude` | `credentials.claude.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `openrouter` | `credentials.openrouter.command` | `OPENROUTER_API_KEY` |
+| a tracker's token | `token.command` in the tracker's entry | the variable that `token_env` names |
+
+A `token_env` must be the name of a secret: it holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, or it ends
+in `_PAT`, in any letter case. `ygg` refuses other names.
+
+### Name a command for each credential
+
+**WARNING:** The command must print only the credential on standard output. `ygg` removes one line end at the end.
+It takes all other output as part of the secret. With `pass`, use an entry that has one line.
+
+**CAUTION:** Keep `factory.yaml`, and each folder and link on the way to it, outside every git repository. `ygg`
+refuses a config there that names a command. A home folder that is a git repository counts.
+
+1. Put each credential in your secret tool.
+2. Add the commands to your `factory.yaml`. The item names in this example are made up:
+
+   ```yaml
+   credentials:
+     claude:
+       command: [pass, show, example/claude-token]
+     openrouter:
+       command: [op, read, "op://example-vault/openrouter/credential"]
+   ```
+
+3. If a tracker needs a token, add `token` to its entry. Remove `token_env` from that entry:
+
+   ```yaml
+   trackers:
+     - project: example-project
+       kind: command
+       command: example-tracker-adapter
+       token:
+         command: [secret-tool, lookup, service, example-tracker]
+   ```
+
+4. Unlock the secret tool before you start `ygg` with no terminal, for example with `scripts/ygg-gate-send.sh`.
+5. Run `ygg doctor`.
+6. Check that each credential has the line `from the command <program>`.
+
+### What `ygg` does with a command
+
+- It runs the command with no shell: a list of a program and its arguments. A `~`, a `$` or a pipe has no effect.
+- It runs the command at most once in each `ygg` process. A run asks for its credentials when it starts, or when you
+  take it up again.
+- It starts the command without the credential variables in its environment.
+- The command's standard error goes to your terminal.
+- A command fails when it exits with a failure, prints nothing, prints more than 64 KiB or does not end in five
+  minutes. The message names the program and never shows its output.
+- `ygg doctor` shows the source of each credential. It never runs a command.
+
+### The fallback: a variable or the credentials file
+
+The environment is the weakest source, and `ygg doctor` says so. Other processes of your user can read the
+environment of a process. Use it when you have no secret tool. When the config names a command, `ygg` uses the
+command and not the variable.
+
+The credentials file `~/.ygg/factory.env` is optional. The company's run scripts load it, when it is there, for the
+`ygg` they start. `ygg` does not read it itself.
+
+The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
+which names no command. Give them the credential in the credentials file or in the environment of your shell.
+
+1. Write the variables into `~/.ygg/factory.env`.
+2. Set the file's mode to `0600`.
+3. Never commit the file.
 
 ## Move to another host
 

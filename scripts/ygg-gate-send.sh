@@ -12,10 +12,11 @@
 # Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
 # the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"` and the answers
 # with their sources, so a person reviews every delegated answer in one place. Then `ygg run approve|reject` is
-# started detached (setsid) through ygg-engine.sh, with the credentials file (ygg_home/factory.env) loaded in the
-# subshell of that command only and never printed: the node after a gate runs inside that command, so it must not
-# depend on the caller's time limit. Its output is in the work folder (the project folder's parent):
-# gate-send-GATE-TIME.txt, beside the file given to ygg. --wait SECONDS waits for that command to end (the run is then
+# started detached (setsid) through ygg-engine.sh: the node after a gate runs inside that command, so it must not
+# depend on the caller's time limit. The credentials file (ygg_home/factory.env) is optional: when it is there it is
+# loaded in the subshell of that command only and never printed (one that does not load: exit 2, nothing sent). A
+# detached ygg has no terminal, so a secret tool that the config names as a credential's command must be unlocked.
+# Its output is in the work folder (the project folder's parent): gate-send-GATE-TIME.txt, beside the file given to ygg. --wait SECONDS waits for that command to end (the run is then
 # at its next stop, or done), at most SECONDS, then prints the `ygg view status` lines of the run.
 # YGG_CMD names ygg (default `ygg`), YGG_ENGINE_SH the engine script (default ygg-engine.sh beside this one); --folder
 # is passed to ygg-engine.sh. Exit 0 sent, 1 an answer is not grounded, 2 a refusal (usage, no project, no run).
@@ -97,16 +98,16 @@ elif [ "$action" = approve ]; then args+=(--note "$text")
 else args+=(--reason "$text"); [ -z "$overrule" ] || args+=(--overrule "$overrule")
 fi
 fenv="$(ygg_home)/factory.env"
-[ -f "$fenv" ] || echo "ygg-gate-send: no credentials file at $fenv: sent without it (a run that starts a session needs it)" >&2
+[ -f "$fenv" ] || echo "ygg-gate-send: no credentials file at $fenv: sent without it (a session takes its credential from the config's command or this shell's environment)" >&2
 eng=("$engine_sh" run)
 [ -z "$folder" ] || eng+=(--folder "$folder")
 # shellcheck disable=SC2086 # YGG_CMD may be several words
 pid="$( (
-  # shellcheck disable=SC1090 # the operator's credentials file
-  if [ -f "$fenv" ]; then set -a; . "$fenv"; set +a; fi
+  # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+  YGG_LOAD_ENV_FILE="$fenv" . "$YGG_SCRIPTS/lib/load-env.sh" || exit 2
   setsid nohup "${eng[@]}" -- ${YGG_CMD:-ygg} "${args[@]}" >"$out" 2>&1 &
   echo $!
-) )"
+) )" || die "not sent: the credentials file $fenv could not be loaded"
 echo "ygg-gate-send: sent ygg run $action of $run at $gate (pid $pid); output in $out; logged in $log"
 if [ "$wait" -gt 0 ]; then
   i=0

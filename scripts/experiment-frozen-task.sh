@@ -22,10 +22,10 @@
 #   3. the free phase: a new project, every role scripted from replay.yaml, runs to the pause (exit code 4). Its cost is 0.
 # It then prints the task a cell takes (the first task of the plan; --task ID refuses any other, since the cells resume at
 # the first task that is not done), and writes DIR/frozen.txt (the run id, the task, the plan's tasks, the free phase's
-# active time). Exit 0 made, 1 a step failed, 2 refused before any run. The credentials file (default
-# $HOME/.config/ouroboric/factory.env) is only checked by name, with grep -c, and loaded in the subshell of the source
-# run, whose output goes through a filter that removes the values; this script never prints it. --dry-run prints the plan
-# and starts nothing (step 1 is not run; the credentials are not loaded).
+# active time). Exit 0 made, 1 a step failed, 2 refused before any run. The credentials file (default factory.env in
+# $YGG_HOME, else ~/.ygg) is optional: when it is there it is loaded in the subshell of the source run, whose output
+# goes through a filter that removes the values; without it ygg takes the credential from this shell's environment.
+# This script never prints it. --dry-run prints the plan and starts nothing (step 1 is not run; the file is not loaded).
 # Needs: DIR/../factory.yaml or --folder DIR/factory.yaml (it names sandbox.engine; never written), what ygg-engine.sh
 # checks, python3, uv, git, jq, timeout. YGG_CMD, YGG_ENGINE_CHECK=0 as in
 # experiment-freeze-proof.sh.
@@ -84,9 +84,7 @@ if [ -n "$source_outputs" ]; then
   source_outputs="$(cd "$source_outputs" 2>/dev/null && pwd)" || fail "no folder $source_outputs (--source-outputs)"
   [ -f "$source_outputs/plan.json" ] || fail "$source_outputs holds no plan.json"
 else
-  [ -f "$envfile" ] || fail "the credentials file $envfile is missing (--env)"
-  n="$(grep -c -E "^(export[[:space:]]+)?CLAUDE_CODE_OAUTH_TOKEN=[^[:space:]]" "$envfile" || true)"
-  [ "$n" = 1 ] || fail "$envfile has $n line(s) that set CLAUDE_CODE_OAUTH_TOKEN with a value; the roles need exactly 1"
+  [ -f "$envfile" ] || echo "experiment-frozen-task: no credentials file at $envfile: the credential comes from this shell's environment"
 fi
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || fail "$out is not empty"
 if [ "${YGG_ENGINE_CHECK:-1}" = 1 ] && [ "$dry" -eq 0 ]; then
@@ -100,7 +98,7 @@ py() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$@"; }
 if [ "$dry" -eq 1 ]; then
   echo "experiment-frozen-task: dry run: would make $out"
   if [ -n "$source_outputs" ]; then echo "  1. no source run: the outputs of $source_outputs"
-  else echo "  1. a source run of the software graph on $brief, planner/designer/reviewer claude-code:sonnet, implementer scripted with no steps (wall $wall; the credentials are loaded in that run only)"; fi
+  else echo "  1. a source run of the software graph on $brief, planner/designer/reviewer claude-code:sonnet, implementer scripted with no steps (wall $wall; the credentials file, when there is one, is loaded in that run only)"; fi
   echo "  2. experiment-freeze.py: $out/replay.yaml"
   echo "  3. the free phase: every role scripted from the replay, run to the pause (exit 4)"
   echo "experiment-frozen-task: nothing was started"
@@ -157,16 +155,12 @@ if [ -z "$source_outputs" ]; then
   redact() {
     (
       { set +x; } 2>/dev/null
-      set -a
-      # shellcheck source=/dev/null
-      . "$envfile" 2>/dev/null || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-      set +a
+      # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+      YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
       python3 -I -u -c '
 import os, re, sys
 name = re.compile(rb"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
 vals = sorted({v for k, v in os.environb.items() if name.search(k) and len(v) >= 8}, key=len, reverse=True)
-if not vals:
-    sys.exit(1)
 out = sys.stdout.buffer
 for line in sys.stdin.buffer:
     for v in vals:
@@ -179,10 +173,8 @@ for line in sys.stdin.buffer:
   run_source() {
     (
       { set +x; } 2>/dev/null
-      set -a
-      # shellcheck source=/dev/null
-      . "$envfile" 2>/dev/null || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-      set +a
+      # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+      YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
       timeout --signal=INT --kill-after=2m "$wall" "$ygg" run --project "$work/source/project" --config "$work/source/factory.yaml" --graph software --brief "$brief" --design "$design"
     )
   }
@@ -196,10 +188,8 @@ for line in sys.stdin.buffer:
     approve_source() {
       (
         { set +x; } 2>/dev/null
-        set -a
-        # shellcheck source=/dev/null
-        . "$envfile" 2>/dev/null || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-        set +a
+        # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+        YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
         timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate --note "$spec_note" --project "$work/source/project"
       )
     }

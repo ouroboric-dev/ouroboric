@@ -7,7 +7,7 @@
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
 # Sections: refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
-# continue reject decisions score retry.
+# continue reject decisions score retry nofile.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -225,9 +225,9 @@ runq "$SCRIPT" --folder "$D" --env "$ENVF" --tasks "$TK" --suites "$D/hidden" --
 check "a missing suites folder (and so not a hidden one in the project area) is refused" refuses "tiny-task/v7"
 mkdir -p "$T/p-su/tiny-task/v7"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=\nOPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-empty"
-runq proof --name ok --env "$T/env-empty";            check "a credentials file lacking a needed name is refused" refuses "CLAUDE_CODE_OAUTH_TOKEN"
-check "the refusal does not print the other value" hasnt "fake-router-VALUE-2"
-runq proof --name ok --env "$T/missing.env";          check "a missing credentials file is refused" refuses "credentials file"
+rm -rf "$D"/proof-*; run proof --name ok --dry-run --env "$T/env-empty"
+check "a credentials file lacking a name a role uses is not refused" test "$rc" -eq 0
+check "and no value of it is printed" hasnt "fake-router-VALUE-2"
 
 # --- review round 1: physical paths, unsafe paths, a model ending in a colon
 ln -s "$TK/inside" "$T/sl-suites"
@@ -262,8 +262,8 @@ check "all-Claude does not ask for OPENROUTER_API_KEY" hasnt OPENROUTER_API_KEY
 run proof --name allopen --dry-run --env "$T/env-router" "${AO[@]}"
 check "all-OpenCode without the Claude token goes through" test "$rc" -eq 0
 check "all-OpenCode does not ask for CLAUDE_CODE_OAUTH_TOKEN" hasnt CLAUDE_CODE_OAUTH_TOKEN
-runq proof --name mixed --env "$T/env-claude"
-check "the default mix without the OpenRouter key is refused" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name mixed --dry-run --env "$T/env-claude"
+check "the default mix without the OpenRouter key in the file is planned" test "$rc" -eq 0
 
 fi
 
@@ -411,8 +411,8 @@ check "pi on openrouter: exit 0" test "$rc" -eq 0
 check "the config has the pi implementer on openrouter" grep -q -x '  implementer: { agent: pi, model: openrouter/qwen/qwen3.8-27b }' "$(made)/factory.yaml"
 check "and the pi reviewer with its reasoning" grep -q -x '  reviewer: { agent: pi, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
 check "pi on openrouter has the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
-runq proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
-check "pi on openrouter asks for OPENROUTER_API_KEY" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
+check "pi on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:sonnet
 check "pi with a Claude model is refused with the opencode message form" refuses "a pi MODEL is openrouter/<model> or local/<name>"
 runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer nopi:local/a
@@ -428,8 +428,8 @@ run proof --name localpaid --dry-run --models "$T/models.yaml" --planner opencod
 check "a role on OpenRouter beside local ones: exit 0" test "$rc" -eq 0
 check "it keeps the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
 check "and the reviewer's reasoning" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
-runq proof --name localpaid --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
-check "and asks for OPENROUTER_API_KEY" refuses "OPENROUTER_API_KEY"
+rm -rf "$D"/proof-*; run proof --name localpaid --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
+check "and the OpenRouter role there is paid: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 run proof --name alllocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a --reviewer opencode:local/a --retro-agent opencode --retro-model local/a
 check "all-local roles need no credentials: exit 0" test "$rc" -eq 0
 check "all-local asks for neither name" bash -c '! grep -q -e CLAUDE_CODE_OAUTH_TOKEN -e OPENROUTER_API_KEY "$1"' _ "$T/out"
@@ -962,7 +962,7 @@ P="$(made)"
 check "--retro-agent and --retro-model are written to the config" grep -q '^  retrospective: { agent: opencode, model: openrouter/a/b }$' "$P/factory.yaml"
 check "an opencode retrospective makes the caps count usd" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$P/factory.yaml"
 rm -rf "$D"/proof-*; run proof --name retro3 --dry-run --env "$T/env-claude" "${AC[@]}" --retro-agent opencode --retro-model openrouter/a/b
-check "an opencode retrospective needs OPENROUTER_API_KEY" bash -c '[ "$1" -eq 2 ] && grep -q OPENROUTER_API_KEY "$2"' _ "$rc" "$T/out"
+check "an opencode retrospective on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
 runq proof --name ok --retro-agent gemini;                 check "a retro agent that is not an adapter is refused" refuses "--retro"
 runq proof --name ok --retro-model 'a b';                  check "a retro model with a space is refused" refuses "--retro"
 runq proof --name ok --retro-agent opencode;               check "an opencode retro agent with the default model is refused" refuses "--retro"
@@ -1063,6 +1063,32 @@ clearlogs; runc cont --continue RUN-1 --retry;                                  
 clearlogs; runc cont --continue RUN-1;                                                       check "--continue with no action: the refusal names --retry" refusesc "--resume or --retry TASK"
 clearlogs; runc cont --continue RUN-1 --resume --escalation-stop;                            check "--continue refuses --escalation-stop as a setup flag" refusesc "keeps the config"
 
+fi
+
+if shard nofile; then
+# --- credential-source-T009 (R9): the credentials file is optional. YGG_HOME is an empty folder of the test, so the
+# default file is not there; no credential is in the environment unless a case sets a made-up one.
+export YGG_HOME="$T/yhome"; mkdir -p "$YGG_HOME"
+NBASE=(--folder "$D" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --design "$DI" --any-ygg)
+fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "runs with no credentials file" test "$rc" -eq 0
+check "no file: ygg run is called, with no credential in its environment" grep -q -x 'run: ' "$T/ygg.env"
+check "no file: the run's output is shown and kept, not withheld" bash -c 'grep -q "the run runs" "$1" && grep -q "the run runs" "$2" && ! grep -q withheld "$1"' _ "$T/out" "$(RUND)/run.txt"
+check "no file: the report is made" grep -q 'metrics output' "$(RUND)/report.txt"
+check "no file: it says where it looked" has "no credentials file at $T/yhome/factory.env"
+fresh; FAKE_RUN_RC=3 run "$SCRIPT" "${NBASE[@]}" --name go
+clearlogs; runc "$SCRIPT" --folder "$D" --any-ygg --continue RUN-1 --approve ship-gate
+check "no file: --continue runs too" bash -c '[ "$1" -eq 0 ] && grep -q "^approve " "$2"' _ "$rc" "$T/ygg.calls"
+fresh; CLAUDE_CODE_OAUTH_TOKEN=fake-env-VALUE-3 FAKE_PLANT=fake-env-VALUE-3 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
+check "no file: a credential of the caller's environment reaches ygg and is still filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN " "$2" && ! grep -r -q fake-env-VALUE-3 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+fresh; FAKE_PLANT=fake-router-VALUE-2 FAKE_RUN_RC=0 run proof --name go --env "$T/env-router"
+check "a file without a name a role uses: the run starts, and the value it did load is filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: OPENROUTER_API_KEY " "$2" && ! grep -r -q fake-router-VALUE-2 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+fresh; FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run bash -x "$SCRIPT" "${BASE[@]}" --name go
+check "bash -x: no value of the file is in the trace or the output" bash -c '[ "$1" -eq 0 ] && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
+printf 'declare -x CLAUDE_CODE_OAUTH_TOKEN=fake-declared-VALUE-4\n' >"$T/env-declare"
+fresh; FAKE_PLANT=fake-declared-VALUE-4 FAKE_RUN_RC=0 run proof --name go --env "$T/env-declare"
+check "a declare line of the file reaches ygg run, and its value is filtered" bash -c '[ "$1" -eq 0 ] && grep -q -x "run: CLAUDE_CODE_OAUTH_TOKEN " "$2" && ! grep -r -q fake-declared-VALUE-4 "$3" "$4" && grep -q REDACTED "$3"' _ "$rc" "$T/ygg.env" "$T/out" "$(RUND)"
+check "the example shows a commented credentials block, and the filled config names none" bash -c 'grep -q "^# credentials:" "$1" && grep -q "^# credentials:" "$2" && ! grep -q "^credentials:" "$2"' _ "$S/testdata/proof/factory.proof.example.yaml" "$(RUND)/factory.yaml"
 fi
 
 if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi

@@ -1,6 +1,6 @@
 # The factory.yaml of a proof run (v0-H19 to v0-H23), with the places between two at signs that
-# scripts/ygg-proof-run.sh fills from its flags. It never writes your factory.yaml. The credentials come from the
-# environment, never from this file. A "usd" line is written only when a role pays per token (an opencode role):
+# scripts/ygg-proof-run.sh fills from its flags. It never writes your factory.yaml. No credential is ever in this
+# file: ygg takes each from the environment (the script's --env file, when there is one, or your shell). A "usd" line is written only when a role pays per token (an opencode role):
 # the caps then count what the API billed, not the cost figure of a subscription's sessions. The reviewer's
 # "designer" role designs one screen of the UI (default: the planner's model, reasoning low; a local model sets none). The reviewer's
 # "reasoning" is the effort it asks for (a claude-code agent ignores it); "images: true" is written only when the operator says the
@@ -10,6 +10,11 @@
 # a task's loop that gave up, and gives no task up there.
 mode: @MODE@
 privacy: strict
+# A config can name, for a credential, a command that prints it, in place of the environment (see
+# docs/2-engineering/host-setup.md). Such a config must lie outside every git repository. The item names are made up:
+# credentials:
+#   claude: { command: [pass, show, example/claude-token] }
+#   openrouter: { command: [op, read, "op://example-vault/openrouter/credential"] }
 roles:
   planner: { agent: @PLANNER_AGENT@, model: @PLANNER_MODEL@ }
   designer: { agent: @DESIGNER_AGENT@, model: @DESIGNER_MODEL@@DESIGNER_REASONING@ }
