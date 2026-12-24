@@ -13,8 +13,8 @@
 #   beads.sh agent start|stop|status    the SSH agent that holds the deploy key and nothing else; start asks for the
 #                                       passphrase, so it needs a terminal
 #   beads.sh agent autostart on|off     write or remove one systemd user unit that starts the agent, empty, at login
-#   beads.sh sync [--ours | --theirs]   pull, then push. bd settles most conflicts itself; for one that it does not, the
-#                                       pull is undone, and the flag says which side wins every conflict of the next one
+#   beads.sh sync                       pull, then push. bd merges most conflicts itself; for one that it does not, it
+#                                       undoes the pull, nothing is pushed, and a person decides (see the page)
 #   beads.sh dashboard start [--port N] [--write] | stop | status
 #                                       the dashboard on http://127.0.0.1:N, read-only unless --write (a default of the
 #                                       page, which a browser can switch off; not an access control)
@@ -23,11 +23,13 @@
 #                                       (setup, sync, status). A command that is not in the list of reading ones
 #                                       (reads(), below) counts as changing, and a sync follows it. An argument `-`
 #                                       passes standard input. bd sees no file of the host.
-# No container starts, and no image is built, while the agent is not running, holds no key, or holds another key than the deploy key: on a
-# terminal the script asks whether to start the agent and load the key; without one it exits 3 and prints the command.
+# No container starts, and no image is built, while the agent is not running, holds no key, or holds another key than
+# the deploy key: on a terminal the script asks whether to start the agent and load the key; without one it exits 3 and
+# prints the command.
 # This script never reads, prints, copies or mounts the private key: ssh-keygen and ssh-add get its path, gh the .pub.
 # The agent's socket is mounted only into the containers that sync (pull, push, the first clone), which are also the only
-# ones of bd with a network. Any process that reaches the socket can push to the repository: never give it to another container.
+# ones of bd with a network. Any process that reaches the socket can push to the repository: never give it to another
+# container.
 # Settings, each from the environment, else from the config file, else the default:
 #   TRACKER_REPO    repository   ouroboric-dev/task-tracker
 #   TRACKER_KEY     key          ~/.ssh/task-tracker-deploy
@@ -38,8 +40,11 @@
 # The config file is JSON: TRACKER_CONFIG, else scripts/beads/local/beads.json of this checkout, else of the umbrella's
 # main checkout (a worktree has none). Git ignores it; the example is scripts/beads/examples/beads.json.
 # TRACKER_NO_SYNC=1 skips the sync after a changing command (for a batch: run `beads.sh sync` after it).
-# Exit codes: bd's own for a bd command, also when the sync after it fails (one line `NOT SYNCED:` on standard error). When
-# bd did not run, one line says so, nothing is synced, and the code is 2 (engine) or podman's 125 to 127. Else 0 done; 1 failed; 2 bad usage or config, or the engine does not answer; 3 blocked, or a step is left to you.
+# TRACKER_LOCK_WAIT (60) is how many seconds a sync waits for changing commands that still run, and they for a sync.
+# Exit codes: bd's own for a bd command, also when the sync after it fails (one line `NOT SYNCED:` on standard error).
+# When bd could not be started, or the engine was lost, one line says so, nothing is synced, and the code is that of the
+# failure (2 from ygg-engine.sh, 125 to 127 from podman). Else 0 done; 1 failed; 2 bad usage or config, or the engine
+# does not answer; 3 blocked, or a step is left to you.
 # Limits: each bd container and the dashboard 1 CPU and 1 GB, a build 4 CPUs and 4 GB. Every engine call goes through
 # ygg-engine.sh (YGG_ENGINE_SH replaces it); this script never sets CONTAINER_HOST and never starts or stops the engine.
 set -euo pipefail
@@ -65,8 +70,7 @@ usage() {
 usage: beads.sh setup [--autostart | --check-host-key]
        beads.sh agent start|stop|status|autostart on|autostart off
        beads.sh dashboard start [--port N] [--write] | stop | status
-       beads.sh sync [--ours | --theirs]
-       beads.sh status
+       beads.sh sync | status
        beads.sh [bd] <bd arguments>
 EOT
 }
@@ -268,29 +272,41 @@ bd_run() { # DATA offline|online BD-ARGS...: HOME is a folder that exists, since
 }
 need_database() { [ -d "$DATA/.beads" ] || die "there is no database in $DATA; run: $(self) setup" 3; }
 
-sync_now() { # [ours|theirs]: pull, then push; on a failure one line that starts NOT SYNCED: and 1
-  local out reason step pull=(dolt pull)
-  [ -z "${1:-}" ] || pull+=(--strategy "$1")
+# The lock keeps a sync apart from the changing commands: they share it, a sync has it alone. So a good sync, which removes
+# the mark `not-sent`, never removes the mark of a change that it did not send.
+lock() { # -s|-x: false when it is not free in time
+  exec 9>"$DATA/lock"
+  flock "$1" -w "${TRACKER_LOCK_WAIT:-60}" 9
+}
+unlock() { exec 9>&-; }
+not_synced() { echo "NOT SYNCED: $1" >&2; }
+sync_now() { # pull, then push; on a failure one line that starts NOT SYNCED: and 1
+  local out reason step rc safe="your changes are safe on this machine"
   touch "$DATA/not-sent"
+  if ! lock -x; then unlock; not_synced "another command of the tracker is still running; $safe; run: $(self) sync"; return 1; fi
   out="$(mktemp)"
   for step in pull push; do
-    [ "$step" = pull ] || pull=(dolt push)
-    if ! bd_run "$DATA" online "${pull[@]}" </dev/null >"$out" 2>&1; then
-      reason="$(tr -cd '[:print:]\n' <"$out" | grep '[^[:space:]]' | tail -n 1 || true)"
-      reason="${reason:-the $step failed}; your changes are safe on this machine"
-      # bd undoes a pull that conflicts, so nothing is left to resolve by hand: the next pull must say which side wins.
-      if [ "$step" = pull ] && grep -qi conflict "$out"; then
-        reason="$reason; for every conflict, keep this machine's side with: $(self) sync --ours, or the repository's with: $(self) sync --theirs"
-      else reason="$reason; run: $(self) sync"; fi
-      rm -f -- "$out"
-      echo "NOT SYNCED: $reason" >&2
-      return 1
+    rc=0; bd_run "$DATA" online dolt "$step" </dev/null >"$out" 2>&1 || rc=$?
+    # bd also exits 0 when it has nowhere to pull from or push to, so only its own "complete" counts.
+    if [ "$rc" -eq 0 ] && grep -qix "$step complete\." "$out"; then
+      grep '^Notice:' "$out" >&2 || true # what bd merged by itself
+      continue
     fi
-    grep '^Notice:' "$out" >&2 || true # what bd merged by itself
+    tr -cd '[:print:]\n' <"$out" | grep '[^[:space:]]' >"$out.text" || true
+    # The error line: bd may print a long guide after it.
+    if [ "$rc" -eq 0 ]; then reason="$(grep -m 1 -iE 'no remote|disabled|skipping' "$out.text" || echo "bd did not say that the $step is complete")"
+    else reason="$(grep -m 1 '^Error:' "$out.text" || tail -n 1 "$out.text")"; fi
+    rm -f -- "$out" "$out.text"; unlock
+    reason="${reason#Error: }"; reason="${reason:-the $step failed}"
+    if [ "$rc" -eq 0 ]; then not_synced "$reason; $safe, but this database does not sync with a repository: correct that, then run: $(self) sync"
+    elif [ "$step" = pull ] && grep -qi 'merge conflict' <<<"$reason"; then
+      not_synced "this machine's copy and the repository's disagree ($reason); nothing was changed on either side; a person must decide: see 'If two copies disagree' in docs/2-engineering/task-tracker.md"
+    else not_synced "$reason; $safe; run: $(self) sync"; fi
+    return 1
   done
-  rm -f -- "$out" "$DATA/not-sent"
+  rm -f -- "$out" "$DATA/not-sent"; unlock
   date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
-  warn "synced with $REPO"
+  say "synced: pulled, then pushed" >&2
 }
 
 # reads ARGS...: true only when the whole command line is known to read (bd 1.4.2's command reference). What is not known
@@ -325,25 +341,31 @@ reads() {
   esac
 }
 bd_command() {
-  local rc=0 changes="" marked="" why=""
+  local rc=0 changes="" lost=""
   case "${1:-} ${2:-}" in
     "dolt push" | "dolt pull") die "a bd command has no network here; run: $(self) sync" 2 ;;
   esac
   need_agent
   need_database
   reads "$@" || changes=yes
-  # Marked before it runs, so that a command that is interrupted before its sync shows in `status`.
-  if [ -n "$changes" ] && [ ! -e "$DATA/not-sent" ]; then touch "$DATA/not-sent"; marked=yes; fi
+  # Marked before it runs, so that a command that is interrupted before its sync shows in `status`. Only a good sync removes
+  # the mark. When the lock is not free in time, the command goes on: a person's work does not wait for a sync that hangs.
+  if [ -n "$changes" ]; then lock -s || true; touch "$DATA/not-sent"; fi
   bd_run "$DATA" offline "$@" || rc=$?
-  # bd did not run: ygg-engine.sh exits 2 when the engine does not answer (2 may also be bd's own), podman 125 to 127.
+  [ -z "$changes" ] || unlock
   case "$rc" in
-    2) engine_ok || why="the engine does not answer" ;;
-    125 | 126 | 127) why="the container did not start (podman exit $rc)" ;;
+    0) ;;
+    126 | 127) die "the command did not run: bd could not be started (podman exit $rc)" "$rc" ;;
+    *) # podman's 125, or an engine that is gone: whether bd ran before that is not known
+      if ! engine_ok; then lost="the engine does not answer"
+      elif [ "$rc" -eq 125 ]; then
+        if ! pm image exists "$IMAGE" >/dev/null 2>&1; then die "the command did not run: the image $IMAGE is missing; run: $(self) setup" 3; fi
+        lost="podman failed (exit 125)"
+      fi ;;
   esac
-  if [ -n "$why" ]; then
-    [ -z "$marked" ] || rm -f -- "$DATA/not-sent"
-    if [ "$rc" -eq 125 ] && engine_ok && ! pm image exists "$IMAGE" >/dev/null 2>&1; then die "the command did not run: the image $IMAGE is missing; run: $(self) setup" 3; fi
-    die "the command did not run: $why. Run it again when that is fixed" "$rc"
+  if [ -n "$lost" ]; then
+    [ -n "$changes" ] || die "the command did not finish: $lost" "$rc"
+    die "the command may not have run: $lost. When that is fixed, look with $(self) list or show before you repeat it" "$rc"
   fi
   if [ -n "$changes" ] && [ -z "${TRACKER_NO_SYNC:-}" ]; then sync_now || true; fi
   exit "$rc"
@@ -531,10 +553,10 @@ case "$cmd" in
       *) bad_usage ;;
     esac ;;
   sync)
-    case "$#:${2:-}" in 1:) side="" ;; 2:--ours) side=ours ;; 2:--theirs) side=theirs ;; *) bad_usage ;; esac
+    [ $# -eq 1 ] || bad_usage
     need_agent; need_database
     engine_ok || die "the engine does not answer; nothing was synced" 2
-    sync_now "$side" ;;
+    sync_now ;;
   status) [ $# -eq 1 ] || bad_usage; show_status ;;
   dashboard)
     sub="${2:-}" write=""

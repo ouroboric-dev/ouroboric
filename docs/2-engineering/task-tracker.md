@@ -74,8 +74,26 @@ Rules:
 If a line starts with `NOT SYNCED:`, your change is safe on your machine, but it is not in the shared copy. Do what the line
 says. The next sync that succeeds sends all the changes.
 
-If a line says `the command did not run`, `bd` did not start and your change was not made. Correct the cause, then run the
-command again.
+If a line says `the command did not run`, your change was not made. Correct the cause, then run the command again.
+
+If a line says `the command may not have run`, the connection to the engine was lost, and the script cannot know. Look with
+`scripts/beads.sh list` or `scripts/beads.sh show ID` before you run the command again, or you can make a task twice.
+
+## If two copies disagree
+
+Two machines can change the same task before they sync. `bd` merges most of these changes. For some it cannot, for example
+when one machine deleted a task that the other machine changed. Then you see `NOT SYNCED:` with the words
+`a person must decide`.
+
+- `bd` undid the pull, and the script did not push. The copy on your machine and the copy in the repository are both intact.
+- Your machine cannot sync until a person resolves this. Your later changes stay on your machine. Other machines still sync.
+- `scripts/beads.sh conflicts list` shows nothing, because `bd` undid the pull.
+
+To resolve it is a manual step with `bd` for now. The script has no command for it. One case was tested with `bd` 1.4.2 on two
+test databases: one machine deleted a task, and the other machine changed it. After the task was deleted on the other
+machine too, the next pull and push succeeded, and the changes of both machines to a different task were kept. That
+deletion gives up the changes to the deleted task, so read it first with `scripts/beads.sh show ID`. No other case was
+tested.
 
 ## Use the dashboard
 
@@ -158,9 +176,7 @@ containers that sync.
 - `status` cannot see an edit that you make in the dashboard after a sync, or after you switch read-only off in the page.
 - Two machines can change the same task before they sync. `bd` merges the changes when it can. If both changed the same
   field, the later change replaces the earlier one, and the sync prints a line that starts with `Notice:`.
-- If `bd` cannot merge, for example when one machine deleted the task, you see `NOT SYNCED:` and nothing is merged. Run
-  `scripts/beads.sh sync --ours` to keep the side of your machine, or `scripts/beads.sh sync --theirs` to keep the side of
-  the repository. The choice applies to all the conflicts of that sync.
+- A conflict that `bd` cannot merge needs a person: see [If two copies disagree](#if-two-copies-disagree).
 - The script does not start a new tracker in an empty repository. It clones one that exists.
 - On a host that enforces SELinux, a container cannot use the agent's socket, so a sync fails. The script does not
   switch that protection off.

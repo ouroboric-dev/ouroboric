@@ -91,10 +91,15 @@ case "$1 $2" in
     case "$*" in
       *" bootstrap --yes") [ -z "$FAKE_BOOT_FAILS" ] || { echo "clone failed" >&2; exit 1; }
         cp "$data/.beads/config.yaml" "$FAKE_T/log/bootstrap.yaml"; touch "$data/.beads/metadata.json" "$data/.beads.gate.lock" ;; # bd 1.4.2 leaves this lock beside .beads
-      *" dolt pull" | *" dolt pull --strategy "*) echo "${FAKE_NOTICE:-Pull complete.}"; [ -z "$FAKE_PULL" ] || { echo "$FAKE_PULL" >&2; exit 1; } ;;
-      *" dolt push") [ -z "$FAKE_PUSH" ] || { echo "$FAKE_PUSH" >&2; exit 1; } ;;
-      *) [ -z "$FAKE_START_FAILS" ] || { echo "Error: no container" >&2; exit "$FAKE_START_FAILS"; }
+      *" dolt pull") flock -n -s "$data/lock" true || touch "$st/sync-locked"
+        [ -z "$FAKE_PULL" ] || { echo "$FAKE_PULL" >&2; exit 1; }
+        [ -z "$FAKE_NOTICE" ] || echo "$FAKE_NOTICE"
+        echo "${FAKE_PULL_SAYS:-Pull complete.}" ;;
+      *" dolt push") [ -z "$FAKE_PUSH" ] || { echo "$FAKE_PUSH" >&2; exit 1; }; echo "${FAKE_PUSH_SAYS:-Push complete.}" ;;
+      *) [ -z "$FAKE_DROPS" ] || { touch "$st/engine-down"; echo "Error: unexpected EOF" >&2; exit "$FAKE_DROPS"; }
+        [ -z "$FAKE_START_FAILS" ] || { echo "Error: no container" >&2; exit "$FAKE_START_FAILS"; }
         [ ! -e "$FAKE_T/data/not-sent" ] || touch "$st/marked"
+        [ ! -e "$data/lock" ] || flock -n -x "$data/lock" true || touch "$st/change-locked"
         echo "bd says hello"; [ "${FAKE_READ_STDIN:-}" = "" ] || cat; exit "${FAKE_BD_RC:-0}" ;;
     esac ;;
   *) echo "fake podman: unexpected $*" >&2; exit 65 ;;
@@ -245,14 +250,26 @@ fresh; FAKE_PULL="no route to host" run "$B" create x
 check "a failed pull: exit 0 of the command, one NOT SYNCED line with the reason and what to do, and no push" '[ $rc -eq 0 ] && grep -q "^NOT SYNCED: no route to host; your changes are safe on this machine; run: .*beads.sh sync$" "$T/err" && ! logged "dolt push"'
 fresh; FAKE_PUSH=denied run "$B" sync
 check "sync itself fails with exit 1 when the push fails" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: denied" "$T/err"'
-fresh; FAKE_PULL="merge conflicts in issues require operator resolution" run "$B" sync
-check "a conflict names the two ways to settle it, and is one line" '[ $rc -eq 1 ] && has "beads.sh sync --ours" && has "sync --theirs" && [ "$(grep -c "" "$T/err")" -eq 1 ]'
-for w in ours theirs; do
-  fresh; run "$B" sync --$w
-  check "sync --$w settles the conflicts with that side, then pushes" '[ $rc -eq 0 ] && nth 1 | grep -q " dolt pull --strategy $w$" && nth 2 | grep -q " dolt push$"'
+fresh; FAKE_PULL="Error: merge origin/main: merge conflicts in issues require operator resolution; merge aborted and working set restored" run "$B" sync
+check "a conflict: one line, the copies disagree, nothing was changed on either side, a person decides; no push" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: .*disagree.*nothing was changed on either side.*a person" "$T/err" && [ "$(runs)" -eq 1 ]'
+check "it offers no command, so none that discards a side" '! has "run:" && ! has -- "--ours" && ! has -- "--theirs" && ! has strategy && ! has "beads.sh"'
+for w in --ours --theirs --mine; do
+  fresh; run "$B" sync $w
+  check "sync takes no flag ($w)" '[ $rc -eq 2 ] && [ "$(runs)" -eq 0 ]'
 done
-fresh; run "$B" sync --mine
-check "sync with another flag is usage" '[ $rc -eq 2 ] && [ "$(runs)" -eq 0 ]'
+fresh; FAKE_PULL=$'Error: no common ancestor\n\nA guide:\n  1. do this\n  https://example.org/guide' run "$B" sync
+check "the reason is the error line, not the end of a guide" 'grep -q "^NOT SYNCED: no common ancestor; " "$T/err" && ! grep -q example.org "$T/err"'
+fresh; FAKE_PULL_SAYS=$'Pulling from Dolt remote...\nNo remote is configured — skipping.\n\nFor solo use, pushing is optional' run "$B" sync
+check "a database with no remote is NOT SYNCED, with that reason" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: No remote is configured" "$T/err" && ! has "beads: synced" && [ -e "$T/data/not-sent" ] && [ ! -e "$T/data/last-sync" ]'
+fresh; FAKE_PULL_SAYS="Remote sync is disabled for this project (dolt.local-only=true)." run "$B" create x
+check "a local-only database is NOT SYNCED, and the command keeps its exit code" '[ $rc -eq 0 ] && grep -q "^NOT SYNCED: Remote sync is disabled" "$T/err" && ! has "beads: synced"'
+fresh; FAKE_PUSH_SAYS="skipping push: rig is local-only (no-push: true)" run "$B" sync
+check "a push that bd skips is NOT SYNCED" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: skipping push" "$T/err" && [ -e "$T/data/not-sent" ]'
+fresh; run "$B" create x
+check "a change and a sync hold the lock, so a sync never clears the mark of a change that still runs" '[ -e "$T/st/change-locked" ] && [ -e "$T/st/sync-locked" ]'
+fresh; touch "$T/data/not-sent"; flock -s "$T/data/lock" sleep 3 & sleep 0.5; TRACKER_LOCK_WAIT=1 run "$B" sync
+check "a sync waits for a running change, then gives up and says so" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: another" "$T/err" && [ "$(runs)" -eq 0 ] && [ -e "$T/data/not-sent" ]'
+wait
 fresh; FAKE_NOTICE="Notice: auto-merged issue x; title settled last-write-wins" run "$B" sync
 check "what bd merged by itself is shown" '[ $rc -eq 0 ] && has "Notice: auto-merged issue x"'
 fresh; run "$B" sync
@@ -260,18 +277,20 @@ check "sync: only pull then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 2 ] && nth 1
 fresh; TRACKER_NO_SYNC=1 run "$B" create x
 check "TRACKER_NO_SYNC=1 leaves the sync to you, and status says so" '[ "$(runs)" -eq 1 ] && [ $rc -eq 0 ] && run "$B" status && has "not sent"'
 echo "== bd did not run"
-for c in "create x" "list"; do
-  fresh; touch "$T/st/engine-down"
-  # shellcheck disable=SC2086 # the words of the command
-  run "$B" $c
-  check "engine down: '$c' did not run, exit 2, no sync, nothing called safe or unsent" '[ $rc -eq 2 ] && has "did not run" && ! has "NOT SYNCED" && ! has safe && [ ! -e "$T/data/not-sent" ]'
-  for n in 125 126 127; do
-    fresh
-    # shellcheck disable=SC2086 # the words of the command
-    FAKE_START_FAILS=$n run "$B" $c
-    check "the container did not start ($n): '$c' says so, keeps the code, no sync" '[ $rc -eq $n ] && has "did not run" && ! has "NOT SYNCED" && ! has safe && [ "$(runs)" -eq 1 ] && [ ! -e "$T/data/not-sent" ]'
-  done
+fresh; touch "$T/st/engine-down"; run "$B" create x
+check "engine down: a change may not have run; exit 2, no sync, marked, not called safe" '[ $rc -eq 2 ] && has "may not have run" && has "list" && ! has "did not run" && ! has "NOT SYNCED" && ! has safe && [ -e "$T/data/not-sent" ]'
+for n in 1 125; do
+  fresh; FAKE_DROPS=$n run "$B" create x
+  check "the connection drops ($n): a change may have been made, so look first; no sync, marked" '[ $rc -eq $n ] && has "may not have run" && has "before you repeat" && ! has "NOT SYNCED" && ! has safe && [ "$(runs)" -eq 1 ] && [ -e "$T/data/not-sent" ]'
 done
+fresh; FAKE_START_FAILS=125 run "$B" create x
+check "podman's 125 with the engine up is not known either" '[ $rc -eq 125 ] && has "may not have run" && ! has "did not run" && [ "$(runs)" -eq 1 ] && [ -e "$T/data/not-sent" ]'
+for n in 126 127; do
+  fresh; FAKE_START_FAILS=$n run "$B" create x
+  check "bd could not be started ($n): that is known, and no sync follows" '[ $rc -eq $n ] && has "did not run" && ! has "NOT SYNCED" && [ "$(runs)" -eq 1 ]'
+done
+fresh; touch "$T/st/engine-down"; run "$B" list
+check "engine down: a reading command did not finish, exit 2, no mark" '[ $rc -eq 2 ] && has "did not finish" && [ ! -e "$T/data/not-sent" ]'
 fresh; touch "$T/data/not-sent"; FAKE_START_FAILS=125 run "$B" create x
 check "an earlier change stays marked as not sent" '[ -e "$T/data/not-sent" ]'
 fresh; FAKE_BD_RC=2 run "$B" create x
