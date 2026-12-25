@@ -21,29 +21,37 @@ that setting; never write the setting yourself.
 | Exit | You |
 | --- | --- |
 | 0 | Stack: the steps below. |
-| 3 | No stack. Open only the bottom one with `pr-open.sh`; the next one after it has merged. Tell the person the script's line and what waits. |
+| 3 | No stack. A pull request that needs no other goes out with `pr-open.sh` as ever; one that needs another waits until that one has merged. Tell the person the script's line and what waits. |
 | 2 | Stop and tell the person the line. |
 
 ## 2. Build it
 
 1. Work sits on a development branch. One branch per pull request, each from the branch below, the bottom one from the
    default branch; cherry-pick its commits. Each one builds and passes its tests alone.
-2. Push each, then open each with `pr-open.sh REPO`: the bottom one `--base main`, each further one
+2. Push each as the bot, `scripts/as-bot.sh REPO git push -u origin BRANCH`: a push with the person's login makes
+   them the last pusher. Then open each with `pr-open.sh REPO`: the bottom one `--base main`, each further one
    `--base <the branch below>`.
 3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns off the auto-merge the bot armed, on the
-   bottom one too, leaves one a person armed (never turn that off), and makes the stack. More later: run it again with every open number of the stack, then the new ones.
+   bottom one too, leaves one a person armed (never turn that off), and makes the stack. More later: run it again
+   with every open number of the stack, then the new ones.
+   Exit 1: a step failed, and it says what holds now; run it again. Exit 2: refused, nothing changed; mend what the
+   line names, or tell the person.
 
 ## 3. Tell the person
 
-A table, bottom to top: number, what it does, `scripts/pr-stack.sh status REPO`'s checks and approval. They approve
-each and merge the **top** one. Say when the checks have passed. Where the ruleset wants an approval by someone other
-than the last pusher, a branch they pushed themselves may not count their approval: say so before.
+A table, bottom to top: number, what it does, and the checks and approval that `scripts/pr-stack.sh status REPO`
+shows. They approve **all** of them first, then merge the **top** one, once. Say when the checks have passed. Where the
+ruleset wants an approval by someone other than the last pusher, a branch they pushed themselves may not count their
+approval: say so before.
 
 ## While it is open
 
 - When the bottom one merges, GitHub rebases the branches of those left by itself. Before more work on one:
-  `git fetch`, then `git rebase --onto origin/<branch> <the tip you had> <your local commits' branch>`. Never push or
-  build on the old local branch.
+  `git fetch`, then `git rebase --onto origin/<branch> 'origin/<branch>@{1}' <local branch>`. Never push or build on
+  the old local branch.
+- That rebase seems to count as a push of whoever merged. Where another approver than the last pusher is required,
+  their later approval then does not count: "approved", yet "review required". So it is all approved first and merged
+  once. If it has happened, tell the person; never push only to get around it.
 - Behind main is fine. Never `gh pr update-branch`, on any pull request of a stack or one that is going into one: it
   adds a merge commit, and a stack is linear.
 - An open pull request that has to stand elsewhere: a new branch and a new pull request, and close the old one with a
@@ -62,6 +70,7 @@ the stack, never a plain `--force`. The script pushes nothing; you do, through `
    not know what you pushed, someone else may have pushed there: change nothing, and tell the person.
 2. Commit the fix on the lower branch, on top of its `origin/` commit, and push it, an ordinary push.
 3. Each branch above, bottom to top: rebase it onto the new one below, and push it with a lease on the commit of step 1.
+   Move a local branch that holds nothing unpushed to what you pushed: the next check compares with it.
 4. Run the tests of each rebuilt branch, and `status` again. Tell the person which approvals GitHub took away.
 
 A stack `one`, `two`, `three`, a fix in `one`, the clone in `$C`, and `ONE`, `TWO`, `THREE` the commits of step 1:
