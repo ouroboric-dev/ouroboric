@@ -16,6 +16,9 @@
 #     process, that process's open files are looked at too. The list is read with a 64 KiB buffer.
 #   * A lock file that any process has open also speaks for a live run. When nothing else does, the script looks again
 #     after a moment, since a reader has the file open for a moment too.
+#   * The project's runs lock is looked at again, on fresh readings, before the answer: every run that starts or
+#     resumes takes it, so one that started while the script looked at the project is seen. A run that was started in
+#     another process id namespace, such as inside a container, is not seen.
 #     The checks never take a lock and never signal a process. When the locks file or /proc cannot be read at the
 #     start, the script refuses (exit 2) before any doctor runs; when the list cannot be read later, it skips the
 #     project.
@@ -139,7 +142,7 @@ has_open() {
     [ ! "$e" -ef "$2" ] || return 0
     [ ! -e "$e" ] || continue
     # one that was closed meanwhile says nothing; any other failure to look does
-    out="$(stat -L -c '' -- "$e" 2>&1)" || [[ $out == *'No such file or directory'* ]] || bad=2
+    out="$(LC_ALL=C stat -L -c '' -- "$e" 2>&1)" || [[ $out == *'No such file or directory'* ]] || bad=2
   done
   [ "$bad" -eq 0 ] && return 1
   return 2
@@ -150,7 +153,7 @@ signal() {
   local f="$1" out d ino maj min id list type pid lid r unsure=0 lives sure
   local -a pids
   why=""
-  if ! out="$(stat -c '%d %i' -- "$f" 2>&1)"; then
+  if ! out="$(LC_ALL=C stat -c '%d %i' -- "$f" 2>&1)"; then
     case "$out" in *'No such file or directory'* | *'Not a directory'*) return 1 ;; esac
     why="$f cannot be looked at"; return 2
   fi
@@ -161,13 +164,16 @@ signal() {
   read_entry "$f"
   for list in "${lists[@]}"; do
     pids=() sure=$(( ${#list} <= short_list ))
-    while read -r _ type _ _ pid lid _; do
-      [ "$type" = FLOCK ] || continue
-      [ "$lid" != "$id" ] || return 0
-      [ "${lid##*:}" = "$ino" ] || continue
-      if [[ $pid =~ ^[1-9][0-9]*$ ]]; then pids+=("$pid")
-      else unsure=1 why="a line of the list of locks names no process"; fi
-    done <<<"$list"
+    # most lists hold no line of this inode, and reading each line of each takes long
+    if [[ $list == *":$ino "* ]]; then
+      while read -r _ type _ _ pid lid _; do
+        [ "$type" = FLOCK ] || continue
+        [ "$lid" != "$id" ] || return 0
+        [ "${lid##*:}" = "$ino" ] || continue
+        if [[ $pid =~ ^[1-9][0-9]*$ ]]; then pids+=("$pid")
+        else unsure=1 why="a line of the list of locks names no process"; fi
+      done <<<"$list"
+    fi
     lives=0
     if [ -n "$epid" ]; then proc_stat "$epid"; [ "$pstart" != "$estart" ] || lives=1; fi
     if [ "$lives" = 1 ]; then
@@ -211,35 +217,47 @@ still_open_by() {
   open_now="$(opened)"
   open_by "$1"
 }
+# lock_of LOCKFILE: judge one lock. It sets live when a process holds it or has it open (0), and else unsure, when it
+# is the first that cannot tell (1).
+lock_of() {
+  local f="$1" r=0 pid run
+  run="$(basename "${f%/lock}")"
+  signal "$f" || r=$?
+  if [ "$r" -eq 0 ]; then
+    if [ "${f##*/}" = runs.lock ]; then live="a ygg process holds the project's runs lock"
+    else live="run $run is live (a process holds its lock)"; fi
+    return 0
+  fi
+  if pid="$(still_open_by "$f")"; then
+    if [ "${f##*/}" = runs.lock ]; then live="a ygg process ($pid) has the project's runs lock open"
+    else live="run $run is live (process $pid has its lock open)"; fi
+    return 0
+  fi
+  if [ "$r" -eq 2 ] && [ -z "$unsure" ]; then
+    if [ "${f##*/}" = runs.lock ]; then unsure="cannot tell whether a ygg holds the project's runs lock: $why"
+    else unsure="cannot tell whether run $run is live: $why"; fi
+  fi
+  return 1
+}
 # live_of PROJECT: sets live, why a doctor must not run on it: a run of it is live, or it cannot tell. Empty when no
 # run is. A lock that is held outweighs one that it cannot tell of.
 live_of() {
-  local p="$1" f r pid who unsure=""
+  local p="$1" d runs_lock="$1/.factory/locks/runs.lock" unsure=""
   live=""
   open_now="$(opened)"
   read_lists
   if [ ! -r "$p/.factory/runs" ] || [ ! -x "$p/.factory/runs" ]; then
     live="cannot tell whether a run is live: $p/.factory/runs cannot be read"; return 0
   fi
-  for f in "$p/.factory/locks/runs.lock" "$p"/.factory/runs/*/lock; do
-    [ -e "${f%/lock}" ] || [ "${f##*/}" != lock ] || continue # the pattern itself, when there is no run
-    r=0; signal "$f" || r=$?
-    if [ "${f##*/}" = runs.lock ]; then
-      who="a ygg process holds the project's runs lock"
-    else
-      who="run $(basename "${f%/lock}") is live (a process holds its lock)"
-    fi
-    if [ "$r" -eq 0 ]; then live="$who"; return 0; fi
-    if pid="$(still_open_by "$f")"; then
-      if [ "${f##*/}" = runs.lock ]; then live="a ygg process ($pid) has the project's runs lock open"
-      else live="run $(basename "${f%/lock}") is live (process $pid has its lock open)"; fi
-      return 0
-    fi
-    if [ "$r" -eq 2 ] && [ -z "$unsure" ]; then
-      if [ "${f##*/}" = runs.lock ]; then unsure="cannot tell whether a ygg holds the project's runs lock: $why"
-      else unsure="cannot tell whether run $(basename "${f%/lock}") is live: $why"; fi
-    fi
+  ! lock_of "$runs_lock" || return 0
+  for d in "$p"/.factory/runs/*/; do
+    [ -d "$d" ] || continue # the pattern itself, when there is no run
+    ! lock_of "${d}lock" || return 0
   done
+  # What was read above is from before the runs were looked at. A run that has started since holds the runs lock.
+  open_now="$(opened)"
+  read_lists
+  ! lock_of "$runs_lock" || return 0
   live="$unsure"
 }
 

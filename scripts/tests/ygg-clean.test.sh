@@ -250,7 +250,24 @@ cat >"$FB/sleep" <<'EOF2'
 [ -z "${SLEEP_CLOSES:-}" ] || { rm -f -- "$SLEEP_CLOSES"; echo "$*" >>"$SLEEP_LOG"; }
 exec /usr/bin/sleep "$@"
 EOF2
-chmod +x "$FB/dd" "$FB/sleep"
+# A fake stat: it starts a holder when the script first looks at START_AT (the holder's lines go into the list, its
+# entry into its lock file, its open file into the fake proc), and with FAKE_LANG it says that a file is not there in
+# another language, unless the caller asks for the C locale.
+cat >"$FB/stat" <<'EOF2'
+#!/usr/bin/env bash
+last="${*: -1}"
+if [ -n "${START_AT:-}" ] && [ "$last" = "$START_AT" ] && [ ! -e "$STARTED" ]; then
+  : >"$STARTED"
+  cat -- "$START_LINES" >>"$YGG_LOCKS_FILE"
+  [ -z "${START_ENTRY:-}" ] || printf '%s\n' "$START_ENTRY" >"$START_LOCK"
+  [ -z "${START_FD:-}" ] || ln -s "$START_LOCK" "$START_FD"
+fi
+if [ -n "${FAKE_LANG:-}" ] && [ "${LC_ALL:-}" != C ] && [ ! -e "$last" ]; then
+  echo "stat: '$last': Datei oder Verzeichnis nicht gefunden" >&2; exit 1
+fi
+exec /usr/bin/stat "$@"
+EOF2
+chmod +x "$FB/dd" "$FB/sleep" "$FB/stat"
 export DD_LOG="$T/dd.log" SLEEP_LOG="$T/sleep.log"
 : >"$DD_LOG"
 R=20261225-000001-abcdef
@@ -339,7 +356,7 @@ if [ ! -r "$T/noread" ]; then
   check "a process that ended and was not reaped is not asked" was_cleaned
   sig sig-long-free; filler >"$YGG_LOCKS_FILE"
   clean "$P"
-  check "a long list that never shows the lock is read 20 times" test "$(readings)" -eq 20
+  check "a long list that never shows the lock is read 20 times, and 20 times again before the answer" test "$(readings)" -eq 40
   check "and then the project is cleaned" was_cleaned
   sig sig-long-stays; { filler; line "$LOCK" 500; } >"$T/series.1"; filler >"$T/series.rest"; proc_pid 500 77; closed 500
   DD_SERIES="$T/series" clean "$P"
@@ -348,6 +365,56 @@ if [ ! -r "$T/noread" ]; then
 else
   echo "skip the cases with an fd folder that cannot be read: this user reads every folder"
 fi
+
+# A run that starts while the script looks at the project: it takes the project's runs lock after the script judged
+# that one quiet, and before it answers.
+late() { # NAME short|long: a quiet project with a runs lock that an earlier run left; START_* describe no holder yet
+  sig "$1"; mkdir -p "$P/.factory/locks"; RL="$P/.factory/locks/runs.lock"; : >"$RL"
+  [ "$2" = short ] || filler >"$YGG_LOCKS_FILE"
+  : >"$T/start-lines"; rm -f "$T/started"
+  START_ENTRY="" START_FD=""
+}
+clean_late() {
+  START_AT="$LOCK" STARTED="$T/started" START_LINES="$T/start-lines" START_LOCK="$RL" START_ENTRY="$START_ENTRY" START_FD="$START_FD" clean "$P"
+}
+late_skipped() { [ -e "$T/started" ] && [ ! -s "$FAKE_LOG" ] && has "skipped: $P: a ygg process holds the project's runs lock"; }
+exact_line() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(f"1: FLOCK  ADVISORY  WRITE 4242 {os.major(s.st_dev):02x}:{os.minor(s.st_dev):02x}:{s.st_ino} 0 EOF")' "$1"; }
+for len in short long; do
+  late "late-$len" "$len"; exact_line "$RL" >"$T/start-lines"
+  clean_late
+  check "a run that starts meanwhile is seen ($len list, no entry)" late_skipped
+done
+late late-entry-short short; line "$RL" 500 >"$T/start-lines"; proc_pid 500 77; closed 500; START_ENTRY="500 77"
+if [ ! -r "$YGG_PROC_DIR/500/fd" ]; then
+  clean_late
+  check "a run that starts meanwhile is seen (short list, with an entry)" late_skipped
+fi
+late late-entry-long long; proc_pid 500 77; START_ENTRY="500 77" START_FD="$YGG_PROC_DIR/500/fd/7"
+clean_late
+check "a run that starts meanwhile is seen (long list that lacks it, with an entry)" late_skipped
+late late-unsure short; line "$RL" 500 >"$T/start-lines"; proc_pid 500 77; closed 500
+if [ ! -r "$YGG_PROC_DIR/500/fd" ]; then
+  clean_late
+  check "when the second look cannot tell, the project is skipped and the summary says so" \
+    has "skipped: $P: cannot tell whether a ygg holds the project's runs lock: the open files of process 500 cannot be read"
+  check "and no doctor ran" test ! -s "$FAKE_LOG"
+fi
+
+# What stat says is read in the C locale, whatever the caller's language.
+sig lang-quiet
+FAKE_LANG=1 clean "$P"
+check "under another language a quiet project is still cleaned" was_cleaned
+sig lang-fd; filler >"$YGG_LOCKS_FILE"; entry "$LOCK" 500 77; proc_pid 500 77; opens 500 "$T/nothing-there"
+FAKE_LANG=1 clean "$P"
+check "and an fd that was closed meanwhile is still none" was_cleaned
+
+# A run folder that cannot be entered.
+sig sig-noenter; chmod 000 "$P/.factory/runs/$R"
+if [ ! -x "$P/.factory/runs/$R" ]; then
+  clean "$P"
+  check "a run folder that cannot be entered: cannot tell" bash -c "[ ! -s '$FAKE_LOG' ] && grep -q -F 'skipped: $P: cannot tell whether run $R is live' '$T/out'"
+fi
+chmod 755 "$P/.factory/runs/$R"
 
 # An open lock file alone: a reader of the entry has it open for a moment too.
 sig sig-moment; proc_pid 600 88; opens 600 "$LOCK"
