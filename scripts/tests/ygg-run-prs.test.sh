@@ -373,13 +373,13 @@ done
 again() { rm -rf "$PROJ"; cp -a "$H/clean-project" "$PROJ"; hrun odin; fresh; }
 modules() { git -C "$PROJ" config -f .gitmodules "$@"; g -C "$PROJ" commit -q -m "the leaf's entry" .gitmodules; }
 refused() { [ "$rc" -eq 2 ] && [ ! -s "$T/calls" ] && errs "$1"; }
-for a in "http://host.example/odin.git" "git://host.example/odin.git" "ext::sh -c true /odin.git" "file://$R/odin.git" "--upload-pack=true/odin.git" "-x:y/odin.git" "ssh://-x/odin.git" "-u@host.example:odin.git" "odin.git"; do
+for a in "http://host.example/odin.git" "git://host.example/odin.git" "ext::sh -c true /odin.git" "file://$R/odin.git" "--upload-pack=true/odin.git" "-x:y/odin.git" "ssh://-x/odin.git" "ssh://a@-x/odin.git" "a@-x:odin.git" "-u@host.example:odin.git" "odin.git"; do
   again; modules submodule.odin.url "$a"; prs "$W"
   check "the address '${a/#file:*/file://...}' is refused before the bot is asked" refused address
 done
 again; modules --add submodule.odin.url "$OTHER"; prs "$W"
 check "two addresses for one leaf: refused" refused address
-for a in https://host.example/o/odin.git ssh://git@host.example/o/odin.git git@host.example:o/odin.git; do
+for a in https://host.example/o/odin.git ssh://git@host.example/o/odin.git ssh://git@host.example:22/o/odin.git ssh://host.example/odin.git git@host.example:o/odin.git; do
   again; modules submodule.odin.url "$a"; prs --dry-run "$W"
   check "the address '$a' is taken" bash -c '[ "$1" -eq 0 ] && grep -q "dry run: odin:" "$2"' _ "$rc" "$T/out"
 done
@@ -405,10 +405,43 @@ rm -rf "$H/moved"
 again; mv "$PROJ/.git/modules/odin/objects" "$H/borrowed"; mkdir -p "$PROJ/.git/modules/odin/objects/info"; echo "$H/borrowed" >"$PROJ/.git/modules/odin/objects/info/alternates"; prs "$W"
 check "objects that the leaf's git folder borrows are not read: exit 2" refused "no commit of the leaf"
 rm -rf "$H/borrowed"
-again; echo "$PROJ/.git/modules/odin/objects" >"$PROJ/.git/modules/gungnir/objects/info/alternates"; cp "$PROJ/.git/modules/odin/HEAD" "$H/head"; ln -sf "$H/head" "$PROJ/.git/HEAD"; prs "$W"
+again; cp "$PROJ/.git/HEAD" "$H/head"; ln -sf "$H/head" "$PROJ/.git/HEAD"; prs "$W"
 check "a HEAD of the umbrella that is a link is not read: exit 2" refused "umbrella"
 again; jq '.leaves["engine/odin"].landed="--all"' "$RUN/run.json" >"$H/j" && cp "$H/j" "$RUN/run.json"; prs "$W"
 check "a landed id that is not an object id: exit 2" refused "no commit of the leaf"
+
+again; git -C "$PROJ" refs migrate --ref-format=reftable; prs "$W"
+check "an umbrella with refs in the reftable form: exit 2, it says so" refused reftable
+
+# --- the modes of the folders in the run's clone
+OBJ="$PROJ/.git/modules/odin/objects"
+again; find "$OBJ" -type d -exec chmod u-w {} +; prs "$W"; find "$OBJ" -type d -exec chmod u+w {} +
+check "object folders without write permission: the right remote gets the commit" [ "$(tip "$R/odin.git" "$HB")" = "$(landed_of odin)" ]
+check "object folders without write permission: no repository of a push is left" pushed_from_work_and_none_left
+if [ "$(id -u)" -ne 0 ]; then # root reads every folder
+  again; mkdir -p "$OBJ/aa"; chmod 000 "$OBJ/aa"; prs "$W"; chmod 700 "$OBJ/aa"
+  check "an object folder that cannot be read: exit 2, it says so" refused "cannot read the git folder"
+  check "an object folder that cannot be read: nothing is left" [ -z "$(left)" ]
+fi
+printf '#!/bin/sh\nmkdir ro && touch ro/file && chmod 500 ro\n' >"$T/pre-commit-ro"; chmod +x "$T/pre-commit-ro"
+again; PRE_COMMIT="$T/pre-commit-ro" prs --dry-run "$W"
+check "a check of the lint that leaves a folder without write permission: exit 0, nothing is left" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$(left)"
+find "$TMPDIR" "$W" -type d -name ro -exec chmod 700 {} + 2>/dev/null
+
+# --- variables of the operator's environment that change what git reads or prints
+again; run env GIT_ALLOW_PROTOCOL=https "$S" --dry-run "$W"
+check "an operator who allows https alone: the run's own folders are still read" [ "$rc" -eq 0 ]
+for v in GIT_EXTERNAL_DIFF=true GIT_DEFAULT_HASH=sha256 GIT_DEFAULT_REF_FORMAT=reftable GIT_ICASE_PATHSPECS=1 GIT_GLOB_PATHSPECS=1 GIT_DIFF_OPTS=-u0; do
+  again; cp "$H/prs.txt" "$W/prs.txt"; run env "$v" "$S" --after-merge "$W"
+  check "phase 2 with ${v%%=*} set: the branch holds the document" bash -c '[ "$1" -eq 0 ] && [ "$(git --git-dir="$2" show "$3:docs/change.md")" = "a document" ]' _ "$rc" "$UG" "$HB"
+done
+
+# --- a document's name is a name, not a pattern. This case moves the umbrella's main, so it is the last with this project.
+again; cp "$H/prs.txt" "$W/prs.txt"; echo keep >"$PROJ/docs/keep.md"; g -C "$PROJ" add docs; g -C "$PROJ" commit -q -m "a document of main"; git -C "$PROJ" push -q origin main
+git -C "$PROJ" rm -q docs/keep.md; echo star >"$PROJ/docs/*"; g -C "$PROJ" add -A docs; g -C "$PROJ" commit -q -m "Publish a document named like a pattern"
+prs --after-merge "$W"
+check "a document named like a pattern: it is published" bash -c '[ "$1" -eq 0 ] && [ "$(git --git-dir="$2" cat-file blob "$3:docs/*")" = star ]' _ "$rc" "$UG" "$HB"
+check "a document named like a pattern: no other document changes" bash -c '[ "$(git --git-dir="$1" cat-file blob "$2:docs/keep.md")" = keep ]' _ "$UG" "$HB"
 
 if [ "$fail" -ne 0 ]; then echo "ygg-run-prs.test: FAILED"; exit 1; fi
 echo "ygg-run-prs.test: ok"

@@ -25,8 +25,9 @@
 # WORKFOLDER, which is read, pushed from and removed in every case (SIGKILL excepted). A leaf's address is the one in
 # .gitmodules at the HEAD of the project, the umbrella's is remote.origin.url of the project's .git/config, read as a
 # plain file: no sandbox mounts either. An address is https, ssh or a path; another kind is refused before the bot
-# is asked. The operator's own git settings count for the lint's pre-commit and for the author and the signature of
-# phase 2's commit, and for nothing else.
+# is asked. The operator's own git settings count for the author and the signature of phase 2's commit alone.
+# The rule is about the script's own commands. The lint step runs pre-commit with the config that the commit holds, as
+# the operator and with their settings, so what its checks do is outside the rule; --no-lint leaves the step out.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AS_BOT="${AS_BOT:-$HERE/as-bot.sh}" PR_OPEN="${PR_OPEN:-$HERE/pr-open.sh}"
@@ -73,7 +74,8 @@ item="${head_line%%$'\t'*}" title="${head_line#*$'\t'}"
 branch="backlog/$item-$rid"
 
 scratch="" lint_tmp=""
-cleanup() { [ -z "$lint_tmp" ] || rm -rf -- "$lint_tmp"; [ -z "$scratch" ] || rm -rf -- "$scratch"; }
+remove() { chmod -R u+rwx -- "$1" 2>/dev/null; rm -rf -- "$1"; } # a folder may have come without write permission
+cleanup() { [ -z "$lint_tmp" ] || remove "$lint_tmp"; [ -z "$scratch" ] || remove "$scratch"; }
 trap cleanup EXIT
 for sig in INT TERM HUP; do
   # shellcheck disable=SC2064 # the name of the signal is set now
@@ -82,8 +84,11 @@ done
 scratch="$(mktemp -d "$work/.push-XXXXXX")" || fail "cannot make a folder in $work"
 
 # Git without the operator's settings, hooks or replaced objects. Every call names a repository or a file that this
-# script made. SAFE holds what goes before the command, FLAGS what follows it: the bot's commands take both.
-SAFE=(env -u GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1)
+# script made, and a path is a name, never a pattern. The variables taken out would change what git reads or prints.
+# SAFE holds what goes before the command, FLAGS what follows it: the bot's commands take both.
+SAFE=(env -u GIT_CONFIG_PARAMETERS -u GIT_EXTERNAL_DIFF -u GIT_DIFF_OPTS -u GIT_DEFAULT_HASH -u GIT_DEFAULT_REF_FORMAT
+  -u GIT_ATTR_SOURCE -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS GIT_LITERAL_PATHSPECS=1 GIT_CONFIG_COUNT=0
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1)
 FLAGS=(-c core.hooksPath=/dev/null -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c protocol.version=2)
 g() { "${SAFE[@]}" git "${FLAGS[@]}" "$@"; }
 # bot_git [--read] REPO ARGS...: the same git, as the bot
@@ -95,33 +100,40 @@ bot_git() {
 }
 FETCH=(fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head)
 
-is_id() { [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; }
+is_id() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+
+# copy_files FROM TO FIND-ARGS...: copies the plain files that find names in FROM to TO. The folders get modes of their
+# own, not those of FROM.
+copy_files() {
+  local from="$1" to="$2"; shift 2
+  (set -o pipefail; cd "$from" && find "$@" -type f -print0 | tar --null --no-recursion -T - -cf - | tar -C "$to" -xf -)
+}
 
 # copy_data GIT_DIR DEST: a new bare repository DEST with the objects of GIT_DIR, as plain files. Its settings, hooks,
 # attributes, borrowed object folders and links do not come along.
 copy_data() {
-  g init -q --bare --template= "$2" || return 1
-  [ -d "$1/objects" ] && [ ! -L "$1/objects" ] || return 1
-  (set -o pipefail; cd "$1/objects" && find . -type f \( -path './[0-9a-f][0-9a-f]/*' -o -path './pack/*.pack' -o -path './pack/*.idx' \) -print0 |
-    xargs -0 -r cp -P --parents --reflink=auto -t "$2/objects" --)
+  g init -q --bare --template= "$2" && [ -d "$1/objects" ] && [ ! -L "$1/objects" ] || return 1
+  copy_files "$1/objects" "$2/objects" . \( -path './[0-9a-f][0-9a-f]/*' -o -path './pack/*.pack' -o -path './pack/*.idx' \)
 }
 
 # take GIT_DIR ID DEST: a new bare repository DEST that has fetched ID, as refs/run/head, from the data of GIT_DIR; the
-# fetch computes the id of each object again. ID is an object id, or HEAD for the umbrella's.
+# fetch computes the id of each object again. ID is an object id, or HEAD for the umbrella's. It fails with 3 when
+# GIT_DIR cannot be read, and with 1 when its objects do not hold ID.
 take() {
   local src="$3.src" f
-  copy_data "$1" "$src" || return 1
+  copy_data "$1" "$src" || return 3
   if [ "$2" = HEAD ]; then
     for f in HEAD packed-refs; do
-      [ ! -L "$1/$f" ] || return 1
-      [ ! -f "$1/$f" ] || cp -- "$1/$f" "$src/$f" || return 1
+      [ ! -L "$1/$f" ] || return 3
+      [ ! -f "$1/$f" ] || cp -- "$1/$f" "$src/$f" || return 3
     done
-    [ ! -L "$1/refs" ] || return 1
-    (set -o pipefail; cd "$1" && find refs/heads -type f -print0 | xargs -0 -r cp -P --parents -t "$src" --) || return 1
+    [ ! -L "$1/refs" ] || return 3
+    copy_files "$1" "$src" refs/heads || return 3
   fi
   g --git-dir="$src" update-ref --no-deref refs/run/head "$2" 2>/dev/null || return 1
-  g init -q --bare --template= "$3" && g --git-dir="$3" "${FETCH[@]}" "$src" refs/run/head:refs/run/head || return 1
-  rm -rf -- "$src"
+  # this fetch reads a folder, also when the operator allows other protocols alone
+  g init -q --bare --template= "$3" && GIT_ALLOW_PROTOCOL="file" g --git-dir="$3" "${FETCH[@]}" "$src" refs/run/head:refs/run/head || return 1
+  remove "$src"
 }
 
 # push_clean DIR COMMIT ADDRESS REPO: the one push of this script, from DIR, a repository that take made
@@ -132,8 +144,8 @@ push_clean() {
 # address_ok ADDRESS: https, ssh (the short form host:path too) or an absolute path
 address_ok() {
   [[ $1 != -* && $1 != *[[:cntrl:]]* ]] || return 1
-  [[ $1 =~ ^https://[A-Za-z0-9] || $1 =~ ^ssh://([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9] || $1 == /* ||
-    $1 =~ ^([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*:(/?[^:/]) ]]
+  local at='([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*' # [user@]host, the whole of it
+  [[ $1 =~ ^https://[A-Za-z0-9] || $1 =~ ^ssh://$at(:[0-9]+)?/ || $1 == /* || $1 =~ ^$at:/?[^:/] ]]
 }
 # repo_of ADDRESS: the repo name of an address (its last part, without .git)
 repo_of() {
@@ -152,6 +164,7 @@ if [ "${#urls[@]}" -ne 1 ] || ! address_ok "${urls[0]}" || ! urepo="$(repo_of "$
   fail "the umbrella $proj has no usable address (one remote.origin.url: https, ssh or a path)"
 fi
 uaddr="${urls[0]}" U="$scratch/umbrella.git"
+[ ! -d "$ugit/reftable" ] || fail "the umbrella $proj keeps its refs in the reftable form, which this script does not read"
 take "$ugit" HEAD "$U" || fail "cannot read the HEAD of the umbrella $proj"
 g --git-dir="$U" cat-file blob refs/run/head:.gitmodules >"$scratch/gitmodules" 2>/dev/null || fail "the umbrella $proj has no .gitmodules at its HEAD"
 
@@ -190,8 +203,8 @@ no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home fold
   if grep -q -F -e "${HOME:-/nonexistent-home}" -e "/home/" -- "$1"; then rm -f -- "$1"; fail "the body of the pull request for $2 holds a path of a home folder; nothing was pushed"; fi
 }
 
-# lint DIR REV BASE WHAT ADDRESS: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in DIR, in a
-# copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
+# lint DIR REV BASE WHAT ADDRESS: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in
+# DIR, in a copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
 # at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit). The copy gets ADDRESS
 # as its origin, and REV's pins: the tree's standards check reads them to know which repo it checks and what its children are.
 lint() {
@@ -214,7 +227,7 @@ lint() {
       fail "pre-commit fails on the change for $4; nothing was pushed (fix it, or pass --no-lint)"
     fi
   fi
-  rm -rf -- "$tmp"; lint_tmp=""
+  remove "$tmp"; lint_tmp=""
 }
 
 if [ "$after" = 1 ]; then
@@ -308,7 +321,10 @@ for row in "${rows[@]}"; do
   [ "$lbase" != "$landed" ] || continue
   leaf_of "$path"
   dir="$scratch/leaf-${#todo[@]}.git"
-  is_id "$landed" && take "$lgit" "$landed" "$dir" && [ "$(g --git-dir="$dir" cat-file -t "$landed" 2>/dev/null)" = commit ] || fail "$path: the landed id $landed is no commit of the leaf"
+  is_id "$landed" || fail "$path: the landed id $landed is no commit of the leaf"
+  take "$lgit" "$landed" "$dir"
+  [ $? -ne 3 ] || fail "$path: cannot read the git folder $lgit (are all its files and folders readable?)"
+  [ "$(g --git-dir="$dir" cat-file -t "$landed" 2>/dev/null)" = commit ] || fail "$path: the landed id $landed is no commit of the leaf"
   if ! is_id "$lbase" || ! g --git-dir="$dir" merge-base --is-ancestor "$lbase" "$landed" 2>/dev/null; then
     fail "$path: the landed commit does not descend from the leaf's base $lbase"
   fi
