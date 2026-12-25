@@ -74,6 +74,8 @@ Procedure:
 
 Rules:
 
+- When a change to the image's recipe reaches your checkout, the image of before is no longer used. A command then says
+  that the image is missing. Run `scripts/beads.sh setup` to build the new one.
 - Each argument that the script does not use goes to `bd`. `scripts/beads.sh help` lists the commands of `bd`.
 - `setup`, `sync` and `status` are commands of the script. For the `bd` command of the same name, write `bd` first:
   `scripts/beads.sh bd status`.
@@ -173,6 +175,9 @@ No other key, machine or repository is affected. The lost machine still has its 
 
 - **The key opens one repository.** A deploy key has access to the tracker's repository only.
 - **The key does not go into a container.** The script does not read it. Only `ssh-keygen` and `ssh-add` open it.
+- **A sync shares one SSH connection.** The git calls of one sync container use one connection to GitHub, which makes
+  a push much faster. A pull and a push are two containers, so each has its own. The connection ends with its container.
+  Its socket is in the container only: not on your machine, and not in another container.
 - **The host key of GitHub is pinned.** A container refuses a server with a different key. It never accepts a key at
   first use. To compare the pinned key with the one that GitHub publishes, run
   `scripts/beads.sh setup --check-host-key`.

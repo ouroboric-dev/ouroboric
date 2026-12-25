@@ -6,3 +6,9 @@ Host *
   UserKnownHostsFile /dev/null
   UpdateHostKeys no
   BatchMode yes
+  # One connection for the git calls of one container: a push makes 8, at about 1.5 s for each new one. The socket lies in
+  # the container's own /tmp, on no mount, and the connection ends with the container. beads.sh switches this off where it
+  # reads this file on the host.
+  ControlMaster auto
+  ControlPath /tmp/cm-%C
+  ControlPersist 60
