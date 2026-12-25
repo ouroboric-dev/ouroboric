@@ -405,7 +405,8 @@ check "a network problem is not taken for a missing key" '[ $rc -eq 3 ] && has "
 fresh; FAKE_LS="Host key verification failed." run "$B" setup
 check "another host key is named, never accepted" '[ $rc -eq 3 ] && has "check-host-key"'
 fresh; run "$B" setup
-check "the host's git asks GitHub with the pinned key, the agent and no other key" 'grep -q "ls-remote.*sock=$T/ssh/agent.sock ssh=ssh -F .*GlobalKnownHostsFile=.*known_hosts.*IdentityFile=none" "$T/log/git"'
+check "the host's git asks GitHub with the pinned key, the agent and no other key" 'grep -q "ls-remote.*sock=$T/ssh/agent.sock ssh=ssh .*-F .*GlobalKnownHostsFile=.*known_hosts.*IdentityFile=none" "$T/log/git"'
+check "the host's git, with the same ssh_config, shares no connection, so no control socket is made on the host" 'grep -q "ls-remote.* ssh=ssh -o ControlMaster=no -o ControlPath=none -F " "$T/log/git"'
 fresh; rm -r "$T/data/.beads"; FAKE_NO_TRACKER=1 run "$B" setup
 check "a repository with no tracker in it: no new, unrelated one is made" '[ $rc -eq 3 ] && has "holds no tracker" && [ "$(runs)" -eq 0 ]'
 fresh; rm -r "$T/data/.beads"; FAKE_BOOT_FAILS=1 run "$B" setup
@@ -430,6 +431,7 @@ fresh; rm "$T/st/image"; FAKE_BUILD_FAILS=1 run "$B" setup
 check "a build that fails is exit 1" '[ $rc -eq 1 ]'
 check "the pins patch takes every FROM from the pinned image and checks bd's checksum" '[ "$(grep -c "^+FROM \${NODE_IMAGE}" "$RECIPE/scotty-pins.patch")" -eq 4 ] && grep -q "^+.*sha256sum -c" "$RECIPE/scotty-pins.patch"'
 check "ssh in the image: only the pinned host key, never one accepted at first use" 'grep -qE "^ *StrictHostKeyChecking yes$" "$RECIPE/ssh_config" && grep -qE "^ *UserKnownHostsFile /dev/null$" "$RECIPE/ssh_config" && grep -qE "^ *UpdateHostKeys no$" "$RECIPE/ssh_config" && ! grep -rqiE "accept-new|StrictHostKeyChecking[ =]no|ssh-keyscan" "$RECIPE" "$B" && grep -q "^COPY known_hosts /etc/ssh/ssh_known_hosts$" "$RECIPE/Containerfile" && grep -q "^COPY ssh_config /etc/ssh/ssh_config.d/" "$RECIPE/Containerfile"'
+check "ssh in the image: a sync shares one connection, whose socket is in the container's own /tmp" '[ "$(grep -E "^ *Control" "$RECIPE/ssh_config" | sed "s/^ *//")" = "$(printf "ControlMaster auto\nControlPath /tmp/cm-%%C\nControlPersist 60")" ]'
 check "the pinned host key is one ed25519 line of github.com" '[ "$(wc -l <"$RECIPE/known_hosts")" -eq 1 ] && grep -q "^github.com ssh-ed25519 " "$RECIPE/known_hosts"'
 before="$(cat "$RECIPE/known_hosts")"
 printf '{"ssh_keys": ["ssh-rsa AAAA", "%s"]}' "$(cut -d' ' -f2- "$RECIPE/known_hosts")" >"$T/meta.json"

@@ -410,11 +410,12 @@ host_key_check() {
   die "GitHub does not publish the pinned host key ($RECIPE/known_hosts). Nothing was changed: check GitHub's page on its SSH key fingerprints, then change the file in a pull request"
 }
 # ask_github: set GH to tracker (GitHub takes the key, and the repository holds a tracker), none (it holds no tracker),
-# denied, or unknown (with GH_WHY). It uses the host's git, the agent's key alone and the pinned host key.
+# denied, or unknown (with GH_WHY). It uses the host's git, the agent's key alone and the pinned host key, and shares no
+# connection as the image does, so that no control socket is made on the host.
 GH="" GH_WHY=""
 ask_github() {
   local out rc=0 ssh
-  ssh="ssh -F $(printf '%q' "$RECIPE/ssh_config") -o GlobalKnownHostsFile=$(printf '%q' "\"$RECIPE/known_hosts\"") -o IdentityFile=none -o ConnectTimeout=20"
+  ssh="ssh -o ControlMaster=no -o ControlPath=none -F $(printf '%q' "$RECIPE/ssh_config") -o GlobalKnownHostsFile=$(printf '%q' "\"$RECIPE/known_hosts\"") -o IdentityFile=none -o ConnectTimeout=20"
   out="$(SSH_AUTH_SOCK="$SOCK" GIT_SSH_COMMAND="$ssh" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
     git ls-remote "ssh://git@github.com/$REPO.git" refs/dolt/data 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then
