@@ -2,7 +2,7 @@
 # The pull requests of a finished run (backlog-run-flow BR-T03, BR-T04). Agent-run.
 #   scripts/ygg-run-prs.sh [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER                 phase 1: the leaf's
 #   scripts/ygg-run-prs.sh --after-merge [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER   phase 2: the umbrella's
-# WORKFOLDER is the folder ygg-backlog-run.sh made (clone/, brief.md). For each leaf where the run landed a change it
+# WORKFOLDER is the folder ygg-backlog-run.sh made (project/, brief.md). For each leaf where the run landed a change it
 # pushes the landed commit as the branch backlog/B-nnn-RUNID of the leaf's own repo and opens a pull request there
 # as ouroboric-pr-bot (scripts/as-bot.sh and scripts/pr-open.sh; AS_BOT and PR_OPEN replace them, as a test does).
 # The pull request's body is written to WORKFOLDER/pr-REPO.md first: the item, the commits, the checks that ran at the
@@ -13,18 +13,26 @@
 # --base BRANCH (default main) is the base of the pull request: another open branch of the repo stacks this one on it
 # (the founder's rule); pr-open.sh then arms no auto-merge. --dry-run writes the bodies and prints the plan; it pushes
 # and opens nothing. It never merges, never approves, and refuses (exit 2, before any push) a run that is not done,
-# one where nothing landed, a landed id that does not descend from the leaf's base, a leaf with no origin, and a
+# one where nothing landed, a landed id that does not descend from the leaf's base, a leaf with no address, and a
 # folder that already has pull requests (prs.txt). The umbrella's pull request, the pointer move, is phase 2: it waits
 # for the merge of these, because a squash merge gives the leaf's main other commit ids than the run's.
 # Phase 2 publishes only what the run itself changed under docs/ (after ygg-backlog-run.sh's commit, so not what the
 # ref it started from holds beyond main), applied on the umbrella's main three ways: what merged meanwhile stays, and
 # a clash is refused (exit 2, nothing pushed).
+# The rule on git: no git command of this script, with the bot's token or without it, runs in WORKFOLDER/project or
+# takes a setting from it. Of the run's repositories only data is read: the objects of a git folder in .git/modules
+# (never a leaf's .git file), and HEAD and the refs of the umbrella. Git fetches them into a new repository in
+# WORKFOLDER, which is read, pushed from and removed in every case (SIGKILL excepted). A leaf's address is the one in
+# .gitmodules at the HEAD of the project, the umbrella's is remote.origin.url of the project's .git/config, read as a
+# plain file: no sandbox mounts either. An address is https, ssh or a path; another kind is refused before the bot
+# is asked. The operator's own git settings count for the author and the signature of phase 2's commit alone.
+# No program that the change holds or names is started here: the lint of a change runs in its repo's CI. --no-lint, a
+# flag from when the script ran it, is still taken and changes nothing.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AS_BOT="${AS_BOT:-$HERE/as-bot.sh}" PR_OPEN="${PR_OPEN:-$HERE/pr-open.sh}"
-PRE_COMMIT="${PRE_COMMIT:-pre-commit}"
-base=main dry=0 run_id="" work="" after=0 nolint=0
-usage() { echo "usage: ygg-run-prs.sh [--after-merge] [--run ID] [--base BRANCH] [--dry-run] [--no-lint] WORKFOLDER" >&2; exit 2; }
+base=main dry=0 run_id="" work="" after=0
+usage() { echo "usage: ygg-run-prs.sh [--after-merge] [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER" >&2; exit 2; }
 fail() { echo "run-prs: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,14 +40,21 @@ while [ $# -gt 0 ]; do
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
     --after-merge) after=1; shift ;;
-    --no-lint) nolint=1; shift ;;
+    --no-lint) echo "run-prs: --no-lint changes nothing: this script no longer lints, CI does" >&2; shift ;;
     -*) usage ;;
     *) [ -z "$work" ] || usage; work="$1"; shift ;;
   esac
 done
 [ -n "$work" ] || usage
-for tool in git jq; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
+for tool in git jq realpath; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 work="$(cd "$work" 2>/dev/null && pwd)" || fail "no folder $work"
+# A command given with a relative path keeps its meaning, and then every command starts in the work folder: git and gh
+# look for a repository in the folder they start in, which must not be one of the run's.
+absolute() { if [[ $1 == */* && $1 != /* ]]; then printf '%s/%s\n' "$PWD" "$1"; else printf '%s\n' "$1"; fi; }
+AS_BOT="$(absolute "$AS_BOT")" PR_OPEN="$(absolute "$PR_OPEN")"
+cd "$work" || fail "no folder $work"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+  GIT_NAMESPACE GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_CONFIG
 proj="$work/project"
 [ -d "$proj/.factory/runs" ] && [ -f "$work/brief.md" ] || fail "$work is not a folder of ygg-backlog-run.sh (no project/.factory/runs and brief.md)"
 if [ -z "$run_id" ]; then
@@ -57,69 +72,161 @@ head_line="$(sed -n '1s/^# Change request from backlog item \(B-[0-9]*\): \(.*\)
 item="${head_line%%$'\t'*}" title="${head_line#*$'\t'}"
 branch="backlog/$item-$rid"
 
-# repo_of DIR: the repo name of the origin of DIR (the last part of its URL, without .git)
+scratch=""
+cleanup() { [ -z "$scratch" ] || rm -rf -- "$scratch"; }
+trap cleanup EXIT
+for sig in INT TERM HUP; do
+  # shellcheck disable=SC2064 # the name of the signal is set now
+  trap "cleanup; trap - EXIT $sig; kill -s $sig \$\$" "$sig"
+done
+scratch="$(mktemp -d "$work/.push-XXXXXX")" || fail "cannot make a folder in $work"
+
+# Git without the operator's settings, hooks or replaced objects. Every call names a repository or a file that this
+# script made, and a path is a name, never a pattern. The variables taken out would change what git reads or prints.
+# SAFE holds what goes before the command, FLAGS what follows it: the bot's commands take both.
+SAFE=(env -u GIT_CONFIG_PARAMETERS -u GIT_EXTERNAL_DIFF -u GIT_DIFF_OPTS -u GIT_DEFAULT_HASH -u GIT_DEFAULT_REF_FORMAT
+  -u GIT_ATTR_SOURCE -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS GIT_LITERAL_PATHSPECS=1 GIT_CONFIG_COUNT=0
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1)
+FLAGS=(-c core.hooksPath=/dev/null -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c protocol.version=2)
+g() { "${SAFE[@]}" git "${FLAGS[@]}" "$@"; }
+# bot_git [--read] REPO ARGS...: the same git, as the bot
+bot_git() {
+  local who=()
+  [ "$1" != --read ] || { who=(--read); shift; }
+  who+=("$1"); shift
+  "${SAFE[@]}" "$AS_BOT" "${who[@]}" git "${FLAGS[@]}" "$@"
+}
+FETCH=(fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head)
+
+is_id() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+
+# copy_files FROM TO FIND-ARGS...: copies the plain files that find names in FROM to TO. The folders get modes of their
+# own, not those of FROM.
+copy_files() {
+  local from="$1" to="$2"; shift 2
+  (set -o pipefail; cd "$from" && find "$@" -type f -print0 | tar --null --no-recursion -T - -cf - | tar -C "$to" -xf -)
+}
+
+# copy_data GIT_DIR DEST: a new bare repository DEST with the objects of GIT_DIR, as plain files. Its settings, hooks,
+# attributes, borrowed object folders and links do not come along.
+copy_data() {
+  g init -q --bare --template= "$2" && [ -d "$1/objects" ] && [ ! -L "$1/objects" ] || return 1
+  copy_files "$1/objects" "$2/objects" . \( -path './[0-9a-f][0-9a-f]/*' -o -path './pack/*.pack' -o -path './pack/*.idx' \)
+}
+
+# take GIT_DIR ID DEST: a new bare repository DEST that has fetched ID, as refs/run/head, from the data of GIT_DIR; the
+# fetch computes the id of each object again. ID is an object id, or HEAD for the umbrella's. It fails with 3 when
+# GIT_DIR cannot be read, and with 1 when its objects do not hold ID.
+take() {
+  local src="$3.src" f
+  copy_data "$1" "$src" || return 3
+  if [ "$2" = HEAD ]; then
+    for f in HEAD packed-refs; do
+      [ ! -L "$1/$f" ] || return 3
+      [ ! -f "$1/$f" ] || cp -- "$1/$f" "$src/$f" || return 3
+    done
+    [ ! -L "$1/refs" ] || return 3
+    copy_files "$1" "$src" refs/heads || return 3
+  fi
+  g --git-dir="$src" update-ref --no-deref refs/run/head "$2" 2>/dev/null || return 1
+  # this fetch reads a folder, also when the operator allows other protocols alone
+  g init -q --bare --template= "$3" && GIT_ALLOW_PROTOCOL="file" g --git-dir="$3" "${FETCH[@]}" "$src" refs/run/head:refs/run/head || return 1
+  rm -rf -- "$src"
+}
+
+# push_clean DIR COMMIT ADDRESS REPO: the one push of this script, from DIR, a repository that take made
+push_clean() {
+  bot_git "$4" --git-dir="$1" push -q --no-verify --no-recurse-submodules --no-follow-tags -- "$3" "$2:refs/heads/$branch"
+}
+
+# address_ok ADDRESS: https, ssh (the short form host:path too) or an absolute path
+address_ok() {
+  [[ $1 != -* && $1 != *[[:cntrl:]]* ]] || return 1
+  local at='([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*' # [user@]host, the whole of it
+  [[ $1 =~ ^https://[A-Za-z0-9] || $1 =~ ^ssh://$at(:[0-9]+)?/ || $1 == /* || $1 =~ ^$at:/?[^:/] ]]
+}
+# repo_of ADDRESS: the repo name of an address (its last part, without .git)
 repo_of() {
-  local url r
-  url="$(git -C "$1" remote get-url origin 2>/dev/null)" || return 1
-  r="$(basename "${url%/}")"; r="${r%.git}"
-  [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  local r="${1%/}"
+  r="${r##*[/:]}"; r="${r%.git}"
+  [[ $r =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ && $r != . && $r != .. ]] || return 1
   printf '%s\n' "$r"
+}
+
+# The umbrella's git folder, its address and its .gitmodules, all as data
+ugit="$(realpath -e -- "$proj")/.git"
+[ -d "$ugit" ] && [ ! -L "$ugit" ] && [ -f "$ugit/config" ] || fail "the umbrella $proj has no git folder of its own"
+cp -- "$ugit/config" "$scratch/umbrella.config" || fail "cannot read the address of the umbrella"
+mapfile -t urls < <(g config --file "$scratch/umbrella.config" --no-includes --get-all remote.origin.url)
+if [ "${#urls[@]}" -ne 1 ] || ! address_ok "${urls[0]}" || ! urepo="$(repo_of "${urls[0]}")"; then
+  fail "the umbrella $proj has no usable address (one remote.origin.url: https, ssh or a path)"
+fi
+uaddr="${urls[0]}" U="$scratch/umbrella.git"
+[ ! -d "$ugit/reftable" ] || fail "the umbrella $proj keeps its refs in the reftable form, which this script does not read"
+take "$ugit" HEAD "$U" || fail "cannot read the HEAD of the umbrella $proj"
+g --git-dir="$U" cat-file blob refs/run/head:.gitmodules >"$scratch/gitmodules" 2>/dev/null || fail "the umbrella $proj has no .gitmodules at its HEAD"
+
+# leaf_of PATH: sets lgit, the git folder of the leaf at PATH, laddr, its address, and lrepo, its repo name
+leaf_of() {
+  local key value name="" n=0 urls rest
+  while IFS= read -r -d '' key; do
+    value="${key#*$'\n'}" key="${key%%$'\n'*}"
+    [ "$value" != "$1" ] || { name="${key#submodule.}"; name="${name%.path}"; n=$((n + 1)); }
+  done < <(g config --file "$scratch/gitmodules" --no-includes -z --get-regexp '^submodule\..*\.path$')
+  [ "$n" -eq 1 ] || fail "$1 is not one submodule in the umbrella's .gitmodules"
+  # a name is a path below .git/modules: plain parts, none of them . or .., and no link on the way
+  [[ $name =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*(/[A-Za-z0-9._][A-Za-z0-9._-]*)*$ && ! "/$name/" =~ /\.\.?/ ]] ||
+    fail "$1: the submodule name in .gitmodules is not a plain path below .git/modules"
+  lgit="$ugit/modules/$name"
+  [ -d "$lgit" ] && [ "$(realpath -e -- "$lgit")" = "$lgit" ] || fail "$1 has no git folder at .git/modules/$name of the umbrella"
+  mapfile -t urls < <(g config --file "$scratch/gitmodules" --no-includes --get-all "submodule.$name.url")
+  [ "${#urls[@]}" -eq 1 ] || fail "$1 has no usable origin: .gitmodules must hold one address for it"
+  laddr="${urls[0]}"
+  if [[ $laddr == ./* || $laddr == ../* ]]; then # relative to the umbrella's address, as git takes it
+    rest="$laddr" laddr="${uaddr%/}"
+    while :; do
+      case "$rest" in
+        ./*) rest="${rest#./}" ;;
+        ../*) rest="${rest#../}"; [[ $laddr == */* ]] || fail "$1: the relative address in .gitmodules leaves the umbrella's"; laddr="${laddr%/*}" ;;
+        *) break ;;
+      esac
+    done
+    laddr="$laddr/$rest"
+  fi
+  address_ok "$laddr" || fail "$1: the address in .gitmodules is not https, ssh or a path"
+  lrepo="$(repo_of "$laddr")" || fail "$1: the address in .gitmodules names no repository"
 }
 
 no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home folder
   if grep -q -F -e "${HOME:-/nonexistent-home}" -e "/home/" -- "$1"; then rm -f -- "$1"; fail "the body of the pull request for $2 holds a path of a home folder; nothing was pushed"; fi
 }
 
-# lint DIR REV BASE WHAT: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in DIR, in a
-# copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
-# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit). The copy gets DIR's
-# origin and pins: the tree's standards check reads them to know which repo it checks and what its children are.
-lint() {
-  [ "$nolint" = 1 ] && return 0
-  git -C "$1" cat-file -e "$2:.pre-commit-config.yaml" 2>/dev/null || return 0
-  command -v "$PRE_COMMIT" >/dev/null 2>&1 || fail "pre-commit is not installed, and CI runs it on this change: install it, or pass --no-lint; nothing was pushed"
-  local tmp f url links files=()
-  tmp="$(mktemp -d)" || fail "no temporary folder"
-  git -C "$1" archive "$2" | tar -x -C "$tmp" || { rm -rf -- "$tmp"; fail "cannot copy $2 of $4"; }
-  while IFS= read -r f; do [ -f "$tmp/$f" ] && files+=("$f"); done < <(git -C "$1" diff --name-only --diff-filter=d "$3" "$2")
-  url="$(git -C "$1" remote get-url origin 2>/dev/null)"
-  # an archive drops the submodules' pins, and an umbrella's standards check reads each one from the index
-  links="$(git -C "$1" ls-tree -r "$2" | sed -n 's/^160000 commit \([0-9a-f]*\)\t/160000,\1,/p')"
-  if [ "${#files[@]}" -gt 0 ]; then
-    if ! (cd "$tmp" && git init -q && { [ -z "$url" ] || git remote add origin "$url"; } && git add -A &&
-      while IFS= read -r f; do [ -z "$f" ] || git update-index --add --cacheinfo "$f" || exit 1; done <<<"$links" &&
-      "$PRE_COMMIT" run --files "${files[@]}") >"$tmp.log" 2>&1; then
-      tail -n 40 "$tmp.log" >&2; rm -rf -- "$tmp" "$tmp.log"
-      fail "pre-commit fails on the change for $4; nothing was pushed (fix it, or pass --no-lint)"
-    fi
-  fi
-  rm -rf -- "$tmp" "$tmp.log"
-}
-
 if [ "$after" = 1 ]; then
   [ -s "$work/prs.txt" ] || fail "no pull requests of phase 1 in $work (prs.txt): run phase 1 first, and merge them"
   [ ! -s "$work/umbrella-pr.txt" ] || fail "the umbrella's pull request was already opened (see $work/umbrella-pr.txt)"
-  urepo="$(repo_of "$proj")" || fail "the umbrella $proj has no usable origin remote"
   merges=()
   while read -r path repo url _; do
     [ -n "$path" ] || continue
+    leaf_of "$path"
     info="$("$AS_BOT" --read "$repo" gh pr view "$url" --json state,mergeCommit)" || fail "cannot read the pull request $url"
     state="$(jq -r '.state // "unknown"' <<<"$info")"
     [ "$state" = MERGED ] || fail "the pull request $url is $state, not merged: the pointer moves after the merge"
     mc="$(jq -r '.mergeCommit.oid // empty' <<<"$info")"
-    [ -n "$mc" ] || fail "the pull request $url is merged but names no merge commit"
-    "$AS_BOT" --read "$repo" git -C "$proj/$path" fetch -q origin main || fail "cannot fetch the main of $repo"
-    git -C "$proj/$path" merge-base --is-ancestor "$mc" refs/remotes/origin/main 2>/dev/null || fail "the merge commit $mc of $url is not on the main of $repo"
+    is_id "$mc" || fail "the pull request $url is merged but names no merge commit"
+    dir="$scratch/merged-${#merges[@]}.git"
+    g init -q --bare --template= "$dir" || fail "cannot make a repository in $work"
+    bot_git --read "$repo" --git-dir="$dir" "${FETCH[@]}" -- "$laddr" refs/heads/main:refs/run/main || fail "cannot fetch the main of $repo"
+    g --git-dir="$dir" merge-base --is-ancestor "$mc" refs/run/main 2>/dev/null || fail "the merge commit $mc of $url is not on the main of $repo"
     merges+=("$path"$'\t'"$repo"$'\t'"$url"$'\t'"$mc")
   done <"$work/prs.txt"
-  "$AS_BOT" --read "$urepo" git -C "$proj" fetch -q origin main || fail "cannot fetch the main of $urepo"
-  mb="$(git -C "$proj" merge-base HEAD refs/remotes/origin/main)" || fail "the clone's umbrella shares no history with $urepo's main"
-  runhead="$(git -C "$proj" rev-parse HEAD)"
+  bot_git --read "$urepo" --git-dir="$U" "${FETCH[@]}" -- "$uaddr" refs/heads/main:refs/run/main || fail "cannot fetch the main of $urepo"
+  mb="$(g --git-dir="$U" merge-base refs/run/head refs/run/main)" || fail "the clone's umbrella shares no history with $urepo's main"
+  runhead="$(g --git-dir="$U" rev-parse refs/run/head)"
   # the run's own changes start after ygg-backlog-run.sh's commit: what the ref it started from holds beyond main is
   # not the run's. A project made another way has no such commit, and its changes start at the merge base.
-  start="$(git -C "$proj" log -n 1 --format=%H --grep='^ygg-backlog-run: run this project as the root of its own tree$' "$mb..$runhead")"
+  start="$(g --git-dir="$U" log -n 1 --format=%H --grep='^ygg-backlog-run: run this project as the root of its own tree$' "$mb..$runhead")"
   start="${start:-$mb}"
-  mapfile -d '' docs < <(git -C "$proj" diff -z --no-renames --name-only --diff-filter=AM "$start" "$runhead" -- docs/)
+  mapfile -d '' docs < <(g --git-dir="$U" diff -z --no-renames --name-only --diff-filter=AM "$start" "$runhead" -- docs/)
   f="$work/pr-$urepo.md"
   {
     echo "## Summary"
@@ -143,32 +250,30 @@ if [ "$after" = 1 ]; then
     for m in "${merges[@]}"; do IFS=$'\t' read -r path repo url mc <<<"$m"; echo "  pointer $path -> $mc"; done
     exit 0
   fi
-  prev="$(git -C "$proj" symbolic-ref -q --short HEAD)" || prev="$runhead"
-  git -C "$proj" checkout -q -b "$branch" refs/remotes/origin/main || fail "cannot make the branch $branch in the clone's umbrella"
+  # the branch is made in the index of the new repository: no file is checked out, of the umbrella or of a leaf
+  g --git-dir="$U" read-tree refs/run/main || fail "cannot read the main of $urepo"
   # apply what the run changed, three ways, so that what was merged into main meanwhile stays
-  if [ "${#docs[@]}" -gt 0 ] && ! git -C "$proj" diff --binary --no-renames "$start" "$runhead" -- "${docs[@]}" |
-    git -C "$proj" apply --3way --index 2>/dev/null; then
-    clashes="$(git -C "$proj" diff --name-only --diff-filter=U | tr '\n' ' ')"
-    git -C "$proj" reset -q --hard && git -C "$proj" checkout -q "$prev" && git -C "$proj" branch -q -D "$branch"
+  if [ "${#docs[@]}" -gt 0 ] && ! g --git-dir="$U" diff --binary --full-index --no-renames "$start" "$runhead" -- "${docs[@]}" |
+    g --git-dir="$U" apply --3way --cached >/dev/null 2>&1; then
+    clashes="$(g --git-dir="$U" ls-files -u | cut -f 2 | sort -u | tr '\n' ' ')"
     fail "the run's documents clash with what main of $urepo holds now: ${clashes:-git could not apply them}; nothing was pushed: make this pull request by hand"
   fi
   for m in "${merges[@]}"; do
     IFS=$'\t' read -r path repo url mc <<<"$m"
-    git -C "$proj/$path" checkout -q --detach "$mc" || fail "cannot check out $mc in $path"
-    git -C "$proj" add -- "$path" || fail "cannot stage the pointer of $path"
+    [[ "$(g --git-dir="$U" ls-files -s -- "$path")" == "160000 "* ]] || fail "$path is not a leaf on the main of $urepo"
+    g --git-dir="$U" update-index --cacheinfo "160000,$mc,$path" || fail "cannot write the pointer of $path"
   done
-  # the operator's own git identity; a machine with none (a fresh one, a test) gets the one Odin's commits have
-  ident=()
-  [ -n "$(git -C "$proj" config user.email 2>/dev/null)" ] || ident=(-c user.name=ygg -c user.email=ygg@example.invalid)
-  git -C "$proj" "${ident[@]}" commit -q -m "$title ($item): the change's documents and the pointers to its merged pull requests
+  tree="$(g --git-dir="$U" write-tree)" || fail "cannot write the tree of $branch"
+  [ "$tree" != "$(g --git-dir="$U" rev-parse 'refs/run/main^{tree}')" ] || fail "nothing to commit: the documents and the pointers are already on the main of $urepo"
+  # the operator's own git identity and signature, from their settings and not the clone's; a machine with no identity
+  # (a fresh one, a test) gets the one Odin's commits have
+  ident=() sign=()
+  [ -n "$(git --git-dir="$U" config user.email 2>/dev/null)" ] || ident=(-c user.name=ygg -c user.email=ygg@example.invalid)
+  [ "$(git --git-dir="$U" config --type=bool commit.gpgSign 2>/dev/null)" != true ] || sign=(-S)
+  commit="$(git --git-dir="$U" "${ident[@]}" commit-tree "${sign[@]}" -p refs/run/main -m "$title ($item): the change's documents and the pointers to its merged pull requests
 
-Opened by ygg-run-prs.sh from the run $rid." || fail "nothing to commit: the documents and the pointers are already on the main of $urepo"
-  # a lint that fails must not leave the branch behind: the next call makes it again
-  if ! (lint "$proj" HEAD refs/remotes/origin/main "$urepo"); then
-    git -C "$proj" checkout -q "$prev" && git -C "$proj" branch -q -D "$branch"
-    exit 2
-  fi
-  "$AS_BOT" "$urepo" git -C "$proj" push -q origin "$branch" || fail "the push to $urepo failed; nothing was opened"
+Opened by ygg-run-prs.sh from the run $rid." "$tree")" || fail "cannot make the commit of $branch"
+  push_clean "$U" "$commit" "$uaddr" "$urepo" || fail "the push to $urepo failed; nothing was opened"
   if ! url="$("$PR_OPEN" "$urepo" --base "$base" --head "$branch" --title "$title ($item): the change's documents and pointers" --body-file "$f")"; then
     echo "run-prs: the branch $branch is pushed to $urepo, but no pull request was opened; open it by hand, or run pr-open.sh with $f" >&2; exit 1
   fi
@@ -184,16 +289,21 @@ todo=()
 for row in "${rows[@]}"; do
   IFS=$'\t' read -r path lbase landed <<<"$row"
   [ "$lbase" != "$landed" ] || continue
-  dir="$proj/$path"
-  [ "$(git -C "$dir" cat-file -t "$landed" 2>/dev/null)" = commit ] || fail "$path: the landed id $landed is no commit of the leaf"
-  git -C "$dir" merge-base --is-ancestor "$lbase" "$landed" 2>/dev/null || fail "$path: the landed commit does not descend from the leaf's base $lbase"
-  repo="$(repo_of "$dir")" || fail "$path has no usable origin remote to push to"
-  todo+=("$path"$'\t'"$lbase"$'\t'"$landed"$'\t'"$repo")
+  leaf_of "$path"
+  dir="$scratch/leaf-${#todo[@]}.git"
+  is_id "$landed" || fail "$path: the landed id $landed is no commit of the leaf"
+  take "$lgit" "$landed" "$dir"
+  [ $? -ne 3 ] || fail "$path: cannot read the git folder $lgit (are all its files and folders readable?)"
+  [ "$(g --git-dir="$dir" cat-file -t "$landed" 2>/dev/null)" = commit ] || fail "$path: the landed id $landed is no commit of the leaf"
+  if ! is_id "$lbase" || ! g --git-dir="$dir" merge-base --is-ancestor "$lbase" "$landed" 2>/dev/null; then
+    fail "$path: the landed commit does not descend from the leaf's base $lbase"
+  fi
+  todo+=("$path"$'\t'"$lbase"$'\t'"$landed"$'\t'"$lrepo"$'\t'"$dir"$'\t'"$laddr")
 done
 [ "${#todo[@]}" -gt 0 ] || fail "nothing landed in the run $rid: no leaf has a landed commit beyond its base"
 
-body() { # body PATH BASE LANDED REPO > file
-  local path="$1" lbase="$2" landed="$3" dir="$proj/$1" checks
+body() { # body PATH BASE LANDED DIR > file
+  local path="$1" lbase="$2" landed="$3" dir="$4" checks
   checks="$(jq -r --arg p "$path" --arg c "$landed" '[.leaves[$p].checked[]?|select(.commit==$c)|.check]|unique|join(", ")' "$run/run.json")"
   echo "## Summary"
   echo
@@ -201,9 +311,9 @@ body() { # body PATH BASE LANDED REPO > file
   echo
   echo "## The change"
   echo
-  git -C "$dir" log --reverse --format='- %h %s' "$lbase..$landed"
+  g --git-dir="$dir" log --reverse --format='- %h %s' "$lbase..$landed"
   echo
-  git -C "$dir" diff --shortstat "$lbase" "$landed"
+  g --git-dir="$dir" diff --shortstat "$lbase" "$landed"
   echo
   echo "## What the factory checked"
   echo
@@ -230,21 +340,20 @@ body() { # body PATH BASE LANDED REPO > file
 }
 
 for t in "${todo[@]}"; do
-  IFS=$'\t' read -r path lbase landed repo <<<"$t"
+  IFS=$'\t' read -r path lbase landed repo dir addr <<<"$t"
   f="$work/pr-$repo.md"
-  body "$path" "$lbase" "$landed" "$repo" >"$f"
+  body "$path" "$lbase" "$landed" "$dir" >"$f"
   no_home "$f" "$repo"
-  lint "$proj/$path" "$landed" "$lbase" "$repo"
 done
 
 for t in "${todo[@]}"; do
-  IFS=$'\t' read -r path lbase landed repo <<<"$t"
+  IFS=$'\t' read -r path lbase landed repo dir addr <<<"$t"
   f="$work/pr-$repo.md"
   if [ "$dry" = 1 ]; then
     echo "run-prs: dry run: $repo: would push $landed as $branch and open a pull request on $base: \"$title ($item)\" (body: $f)"
     continue
   fi
-  "$AS_BOT" "$repo" git -C "$proj/$path" push -q origin "$landed:refs/heads/$branch" || fail "the push to $repo failed; nothing was opened"
+  push_clean "$dir" "$landed" "$addr" "$repo" || fail "the push to $repo failed; nothing was opened"
   if ! url="$("$PR_OPEN" "$repo" --base "$base" --head "$branch" --title "$title ($item)" --body-file "$f")"; then
     echo "run-prs: the branch $branch is pushed to $repo, but no pull request was opened; open it by hand, or run pr-open.sh with $f" >&2; exit 1
   fi
