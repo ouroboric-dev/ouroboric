@@ -33,7 +33,7 @@ case "${1:-} ${2:-}" in
 esac
 cmd="$1"; shift
 project=""
-while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json) shift ;; --*) shift 2 ;; *) shift ;; esac; done
+while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json | --disposable-clone) shift ;; --*) shift 2 ;; *) shift ;; esac; done
 case "$cmd" in
   run) R="$project/.factory/runs/20261217-000000-aaaaaa"; mkdir -p "$R"
     case "$project" in */source/project) # the source run: it leaves the outputs the freeze takes
