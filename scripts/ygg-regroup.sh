@@ -31,7 +31,8 @@
 #        repo lives there (the refusal names `git worktree move`); and no process has its cwd in the old folder, or,
 #        for a full clone, in one of its live worktrees outside it, whose git dir moves (/proc/*/cwd; unreadable
 #        entries are skipped; the PIDs and the worktree are named; checked again just before the first move).
-#        --force-cwd skips only the cwd check.
+#        --force-cwd skips only the cwd checks. The second of them: no process named ygg runs whose cwd cannot be read,
+#        since its run may be in a folder that moves (a process that has ended and was not reaped runs nothing).
 #      * When a run or its rollback was killed half way, it refuses, names each leaf's state, and prints the commands
 #        that bring each leaf back to its old path, indented and ready to paste: for a leaf whose old folder is missing
 #        and whose new path holds it, and for a leaf at its old path whose .git file, core.worktree or nested admin
@@ -243,6 +244,25 @@ cwd_holders() { # the processes whose cwd is in a folder that moves, or in a wor
       fi
     done
   done
+}
+unread_yggs() { # the running processes named ygg whose cwd cannot be read: nothing says where their runs are
+  local d comm stat
+  for d in /proc/[0-9]*; do
+    comm=""
+    { read -r comm <"$d/comm"; } 2>/dev/null || continue
+    [ "$comm" = ygg ] || continue
+    ! readlink -- "$d/cwd" >/dev/null 2>&1 || continue
+    stat="$(cat -- "$d/stat" 2>/dev/null)" || continue # it ended since
+    stat="${stat##*) }"
+    case "${stat%% *}" in Z | X | x) continue ;; esac
+    echo "${d#/proc/} (ygg, cwd unreadable)"
+  done
+}
+refuse_unread_yggs() {
+  local held
+  held="$(unread_yggs)"
+  [ -z "$held" ] || refuse "these ygg processes run, whose cwd cannot be read, so they may work in a folder that moves; wait for their end or stop them (--force-cwd skips this check):
+$(printf '%s\n' "$held" | indent)"
 }
 is_full_at() { [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; } # DIR: the leaf at DIR is a full clone (its .git a folder)
 # stray_files NAME DIR: the temp files (FILE.ygg-regroup) a run stopped between a write and its rename may have left
@@ -505,6 +525,7 @@ if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
   held="$(cwd_holders)"
   [ -z "$held" ] || refuse "these processes have their cwd in a folder that moves, or in a worktree of a full clone that moves (its git dir moves); stop them or cd them away (--force-cwd skips this check):
 $(printf '%s\n' "$held" | indent)"
+  refuse_unread_yggs
 fi
 
 # --- 2. The plan ---------------------------------------------------------------------------------------------------
@@ -546,6 +567,7 @@ if [ "$force_cwd" = 0 ] && [ "${#moves[@]}" -gt 0 ]; then
   held="$(cwd_holders)"
   [ -z "$held" ] || refuse "these processes now have their cwd in a folder that moves, or in a worktree of a full clone that moves (--force-cwd skips this check):
 $(printf '%s\n' "$held" | indent)"
+  refuse_unread_yggs
 fi
 for f in "${strays[@]}"; do
   if [ -f "$f" ] && [ ! -L "$f" ]; then rm -f -- "$f" && say "removed the stray temp file $f"; fi
