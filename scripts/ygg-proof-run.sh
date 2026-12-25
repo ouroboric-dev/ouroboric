@@ -499,7 +499,7 @@ q() { printf '%q ' "$@"; }
 qt() { local t; t="$(q "$@")"; printf '%s' "${t% }"; } # q without its last space
 cont_what="" # for --continue: what the continuation does
 if [ -z "$cont" ]; then
-  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode")
+  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone)
 elif [ -n "$gate_in" ]; then
   run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" --project "$project")
   [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")

@@ -123,7 +123,8 @@ def main() -> int:
         make_project(d / "proj")
         (d / "brief.md").write_text(brief(k, out / "copy"))
         cmd = ["timeout", "--signal=INT", a.wall, a.ygg, "run", "--graph", f"retrolab/retro-{k}", "--project",
-               str(d / "proj"), "--config", str(out / "config.yaml"), "--brief", str(d / "brief.md")]
+               str(d / "proj"), "--config", str(out / "config.yaml"), "--brief", str(d / "brief.md"),
+               "--disposable-clone"]
         if a.dry_run:
             print(" ".join(cmd))
             continue

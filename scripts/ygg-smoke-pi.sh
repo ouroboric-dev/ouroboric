@@ -214,7 +214,7 @@ if [ "$build" -eq 1 ]; then
 fi
 
 set +e
-eval "$ygg run --project '$project' --config '$work/factory.yaml' --graph '$work/graph' --brief '$data/brief.md'" 2>&1 | tee "$work/run.txt"
+eval "$ygg run --project '$project' --config '$work/factory.yaml' --graph '$work/graph' --brief '$data/brief.md' --disposable-clone" 2>&1 | tee "$work/run.txt"
 run_rc="${PIPESTATUS[0]}"
 set -e
 R="$(find "$project/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1 || true)"
