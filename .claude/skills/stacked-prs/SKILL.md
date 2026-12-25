@@ -44,9 +44,33 @@ than the last pusher, a branch they pushed themselves may not count their approv
 - When the bottom one merges, GitHub rebases the branches of those left by itself. Before more work on one:
   `git fetch`, then `git rebase --onto origin/<branch> <the tip you had> <your local commits' branch>`. Never push or
   build on the old local branch.
-<!-- A fix to a lower pull request of a stack: with the founder, not written yet. -->
 - Behind main is fine. Never `gh pr update-branch`, on any pull request of a stack or one that is going into one: it
   adds a merge commit, and a stack is linear.
 - An open pull request that has to stand elsewhere: a new branch and a new pull request, and close the old one with a
-  comment that names the new one. No force push.
+  comment that names the new one.
+- No force push, with the one exception below.
 - Never merge, approve or enqueue, and never arm auto-merge on a pull request of a stack.
+
+## A fix in a lower pull request
+
+The bot may rewrite its own open branches of a stack, and only those: never the default branch, never a branch outside
+the stack, never a plain `--force`. The script pushes nothing; you do, through `as-bot.sh`.
+
+1. `git fetch`. Note `pr-stack.sh status REPO STACK` and the commit of each `origin/<branch>`. For each branch, check
+   that all on it is yours or GitHub's rebase of it: `git cherry <the tip you pushed> origin/<branch> origin/<below>`
+   prints no `+`, and `git rev-list --merges origin/<below>..origin/<branch>` prints nothing. Otherwise, or when you do
+   not know what you pushed, someone else may have pushed there: change nothing, and tell the person.
+2. Commit the fix on the lower branch, on top of its `origin/` commit, and push it, an ordinary push.
+3. Each branch above, bottom to top: rebase it onto the new one below, and push it with a lease on the commit of step 1.
+4. Run the tests of each rebuilt branch, and `status` again. Tell the person which approvals GitHub took away.
+
+A stack `one`, `two`, `three`, a fix in `one`, the clone in `$C`, and `ONE`, `TWO`, `THREE` the commits of step 1:
+
+```sh
+git -C "$C" switch --detach "$ONE"            # make the fix, test, commit
+scripts/as-bot.sh REPO git -C "$C" push origin HEAD:one
+git -C "$C" rebase --onto HEAD "$ONE" "$TWO"  # two, rebuilt on the new one; test
+scripts/as-bot.sh REPO git -C "$C" push --force-with-lease=two:"$TWO" origin HEAD:two
+git -C "$C" rebase --onto HEAD "$TWO" "$THREE"
+scripts/as-bot.sh REPO git -C "$C" push --force-with-lease=three:"$THREE" origin HEAD:three
+```
