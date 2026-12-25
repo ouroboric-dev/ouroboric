@@ -1,0 +1,48 @@
+---
+name: stacked-prs
+description: Use when a repository has, or is about to get, more than one open pull request, when one pull request needs another to merge first, when an open pull request is behind main, or before making a GitHub stack or turning auto-merge off on one.
+---
+
+# Stacked pull requests
+
+A stack lets the person approve each pull request and merge the top one, which lands all of them, each as its own
+squash commit, with no branch to update in between. One pull request with nothing beside it is not a stack:
+`scripts/pr-open.sh`, as ever.
+
+## 1. Ask first, every time
+
+```sh
+scripts/pr-stack.sh check REPO
+```
+
+Stacks are on only where the project or the operator said so. Being told about stacks, or GitHub having them, is not
+that setting; never write the setting yourself.
+
+| Exit | You |
+| --- | --- |
+| 0 | Stack: the steps below. |
+| 3 | No stack. Open only the bottom one with `pr-open.sh`; the next one after it has merged. Tell the person the script's line and what waits. |
+| 2 | Stop and tell the person the line. |
+
+## 2. Build it
+
+1. Work sits on a development branch. One branch per pull request, each from the branch below, the bottom one from the
+   default branch; cherry-pick its commits. Each one builds and passes its tests alone.
+2. Push each, then open each with `pr-open.sh REPO`: the bottom one `--base main`, each further one
+   `--base <the branch below>`.
+3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns auto-merge off, on the bottom one too,
+   and makes the stack. More later: run it again with every open number of the stack, then the new ones.
+
+## 3. Tell the person
+
+A table, bottom to top: number, what it does, `scripts/pr-stack.sh status REPO`'s checks and approval. They approve
+each and merge the **top** one. Say when the checks have passed. Where the ruleset wants an approval by someone other
+than the last pusher, a branch they pushed themselves may not count their approval: say so before.
+
+## While it is open
+
+- Behind main is fine. Never `gh pr update-branch`, on any pull request of a stack or one that is going into one: it
+  adds a merge commit, and a stack is linear.
+- An open pull request that has to stand elsewhere: a new branch and a new pull request, and close the old one with a
+  comment that names the new one. No force push.
+- Never merge, approve or enqueue, and never arm auto-merge on a pull request of a stack.
