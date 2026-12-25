@@ -3,8 +3,9 @@
 # The person approves each and merges the top one, which lands those below it too, each as its own squash commit.
 # This script never merges, approves or enqueues. Everything runs through as-bot.sh. Agent-run.
 #   pr-stack.sh check REPO              exit 0 on, 3 off or not supported, 2 cannot tell or wrong use; one line says why
-#   pr-stack.sh link REPO PR PR...      numbers, bottom to top: auto-merge off on each, then the stack is made, or
-#                                       extended when the first ones are one already. Safe to run again. Exit 0 done,
+#   pr-stack.sh link REPO PR PR...      numbers, bottom to top: auto-merge that a bot armed goes off on each (a
+#                                       person's stays, and its line says so), then the stack is made, or extended
+#                                       when the first ones are one already. Safe to run again. Exit 0 done,
 #                                       3 off, 2 refused with nothing changed, 1 a step failed (it says what holds now)
 #   pr-stack.sh status REPO [STACK]     each open stack, or STACK: state, approval and checks, bottom to top
 # The setting is {"stacked": true} or false in .github/pull-requests.json on the repository's default branch, else in
@@ -84,7 +85,7 @@ print_stack() { # NUMBER, then one "PR<TAB>head<TAB>base<TAB>title" line per arg
 }
 
 link() {
-  local default pr json rows=() prev="" stack="" k=0 i=0 s armed=() off=() held new=() fields=() out n
+  local default pr json rows=() prev="" stack="" k=0 i=0 s armed=() off=() kept=() now held new=() fields=() out n note
   [ $# -ge 2 ] || usage
   for pr in "$@"; do [[ "$pr" =~ ^[0-9]+$ ]] || usage; done
   check_on
@@ -116,8 +117,13 @@ link() {
       [ "$k" = $((i - 1)) ] || die "#$pr is in stack $s, and one below it is not"
       stack="$s" k="$i"
     fi
-    [ "$(jq -r '.auto_merge != null' <<<"$json")" = false ] || armed+=("$pr")
-    rows+=("$(jq -r --arg n "$pr" '[$n, .head.ref, .base.ref, .title] | @tsv' <<<"$json")")
+    note=""
+    case "$(jq -r 'if .auto_merge == null then "off" else .auto_merge.enabled_by.type // "unknown" end' <<<"$json")" in
+      off) ;;
+      Bot) armed+=("$pr") ;;
+      *) kept+=("#$pr") note=" (auto-merge left on: a person armed it)" ;;
+    esac
+    rows+=("$(jq -r --arg n "$pr" --arg note "$note" '[$n, .head.ref, .base.ref, .title + $note] | @tsv' <<<"$json")")
     prev="$(jq -r .head.ref <<<"$json")"
   done
   if [ -n "$stack" ]; then
@@ -131,19 +137,21 @@ link() {
     pr="${armed[$i]}"
     if ! write_gh pr merge "$pr" --repo "$ORG/$repo" --disable-auto >/dev/null; then
       echo "pr-stack: turning auto-merge off failed on #$pr: $(why)" >&2
-      echo "pr-stack: now: auto-merge is off on ${off[*]:-none}, still armed on $(printf '#%s ' "${armed[@]:$i}")," >&2
+      echo "pr-stack: now: auto-merge is off on ${off[*]:-none}, still armed on $(printf '#%s ' "${armed[@]:$i}")${kept[*]:+ ${kept[*]}}," >&2
       echo "pr-stack: and no stack was made or changed. Run this again." >&2
       exit 1
     fi
     off+=("#$pr")
   done
 
+  now="auto-merge is off on all of them"
+  [ "${#kept[@]}" = 0 ] || now="the bot's auto-merge is off, a person's is left on ${kept[*]}"
   new=("${@:k+1}")
   for pr in "${new[@]}"; do fields+=(-F "pull_requests[]=$pr"); done
   if [ -z "$stack" ]; then
     if ! out="$(write_gh api "${API[@]}" -X POST "$BASE/stacks" "${fields[@]}")"; then
       echo "pr-stack: GitHub refused the stack: $(why)" >&2
-      echo "pr-stack: now: auto-merge is off on all of them, and no stack was made. Run this again." >&2
+      echo "pr-stack: now: $now, and no stack was made. Run this again." >&2
       exit 1
     fi
     n="$(jq -r .number <<<"$out")"
@@ -151,7 +159,7 @@ link() {
     n="$stack"
     if [ "${#new[@]}" -gt 0 ] && ! write_gh api "${API[@]}" -X POST "$BASE/stacks/$n/add" "${fields[@]}" >/dev/null; then
       echo "pr-stack: GitHub refused to add $(printf '#%s ' "${new[@]}"): $(why)" >&2
-      echo "pr-stack: now: auto-merge is off on all of them, and stack $n is as it was. Run this again." >&2
+      echo "pr-stack: now: $now, and stack $n is as it was. Run this again." >&2
       exit 1
     fi
   fi

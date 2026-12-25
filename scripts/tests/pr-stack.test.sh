@@ -39,12 +39,14 @@ chmod +x "$T/s/pr-stack.sh" "$T/s/as-bot.sh"
 export FAKE_LOG="$T/log" G="$T/g" OUROBORIC_HOME="$T/home"
 export YGG_SCRIPTS_FROM="$HERE/.."
 
-# pr N BASE HEAD [STATE] [AUTO: true|false] [STACK] [HEADREPO]
+# pr N BASE HEAD [STATE] [AUTO: true (the bot armed it) | person | false] [STACK] [HEADREPO]
 pr() {
-  jq -n --argjson n "$1" --arg b "$2" --arg h "$3" --arg s "${4:-open}" --argjson a "${5:-false}" \
+  jq -n --argjson n "$1" --arg b "$2" --arg h "$3" --arg s "${4:-open}" --arg a "${5:-false}" \
     --arg st "${6:-}" --arg hr "${7:-ouroboric-dev/odin}" \
     '{number: $n, title: "title \($n)", state: $s, base: {ref: $b}, head: {ref: $h, repo: {full_name: $hr}},
-      auto_merge: (if $a then {merge_method: "squash"} else null end)}
+      auto_merge: (if $a == "false" then null else {merge_method: "squash",
+        enabled_by: (if $a == "person" then {login: "someone", type: "User"}
+                     else {login: "ouroboric-pr-bot[bot]", type: "Bot"} end)} end)}
      + (if $st == "" then {} else {stack: {number: ($st | tonumber)}} end)' > "$G/pr-$1.json"
 }
 # stack N NUMBER:STATE...
@@ -118,6 +120,16 @@ check "extend: only the new one is added" logged '-X POST repos/ouroboric-dev/od
 fresh; pr 2 main b open false 9; pr 3 b c open false 9; pr 4 c d; stack 9 1:closed 2:open 3:open; run link odin 2 3 4
 check "extend a stack whose bottom has merged: the new one only" logged '/stacks/9/add -F pull_requests\[\]=4$'
 
+# link: a person's auto-merge is theirs
+fresh; pr 2 a b open person; run link odin 1 2 3
+check "a person's auto-merge: exit 0" bash -c '[ "$1" = 0 ]' _ "$rc"
+check "a person's auto-merge is left: only the bot's goes off" bash -c '[ "$(grep "pr merge" "$1" | grep -o "pr merge [0-9]*" | tr "\n" " ")" = "pr merge 1 " ]' _ "$FAKE_LOG"
+check "its line of the stack says so" bash -c 'grep -q "#2 .*auto-merge left on: a person armed it" <<<"$1" && [ "$(grep -c "left on" <<<"$1")" = 1 ]' _ "$out"
+fresh; pr 1 main a open person 9; pr 2 a b open person 9; stack 9 1:open 2:open; run link odin 1 2 3
+check "extending keeps a person's auto-merge" bash -c '[ "$1" = 0 ] && ! grep -q "pr merge" "$2"' _ "$rc" "$FAKE_LOG"
+fresh; pr 2 a b open person; echo x > "$G/fail/create"; run link odin 1 2 3
+check "making fails with a person's auto-merge on: it is named as left" bash -c 'grep -q "left on #2" "$1" && ! grep -q "off on all" "$1"' _ "$T/err"
+
 # link: refuses before it changes anything
 refused() { # DESCRIPTION WORDS PR...
   local d="$1" w="$2"; shift 2; run link odin "$@"
@@ -146,7 +158,7 @@ check "disabling fails: says what holds" bash -c 'grep -q "off on #1" "$1" && gr
 check "disabling fails: no stack is made" bash -c "! grep -q -e '-X POST' '$FAKE_LOG'"
 fresh; echo "gh: Validation Failed (HTTP 422)" > "$G/fail/create"; run link odin 1 2 3
 check "making fails: exit 1" bash -c '[ "$1" = 1 ]' _ "$rc"
-check "making fails: says what holds" bash -c 'grep -q "auto-merge is off" "$1" && grep -q "no stack was made" "$1" && grep -q 422 "$1"' _ "$T/err"
+check "making fails: says what holds" bash -c 'grep -q "auto-merge is off on all" "$1" && grep -q "no stack was made" "$1" && grep -q 422 "$1"' _ "$T/err"
 fresh; pr 1 main a open false 9; pr 2 a b open false 9; stack 9 1:open 2:open; echo x > "$G/fail/add"; run link odin 1 2 3
 check "adding fails: exit 1, the stack is as it was" bash -c '[ "$1" = 1 ] && grep -q "stack 9 is as it was" "$2"' _ "$rc" "$T/err"
 

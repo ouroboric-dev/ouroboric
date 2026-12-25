@@ -30,8 +30,8 @@ that setting; never write the setting yourself.
    default branch; cherry-pick its commits. Each one builds and passes its tests alone.
 2. Push each, then open each with `pr-open.sh REPO`: the bottom one `--base main`, each further one
    `--base <the branch below>`.
-3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns auto-merge off, on the bottom one too,
-   and makes the stack. More later: run it again with every open number of the stack, then the new ones.
+3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns off the auto-merge the bot armed, on the
+   bottom one too, leaves one a person armed (never turn that off), and makes the stack. More later: run it again with every open number of the stack, then the new ones.
 
 ## 3. Tell the person
 
@@ -41,6 +41,10 @@ than the last pusher, a branch they pushed themselves may not count their approv
 
 ## While it is open
 
+- When the bottom one merges, GitHub rebases the branches of those left by itself. Before more work on one:
+  `git fetch`, then `git rebase --onto origin/<branch> <the tip you had> <your local commits' branch>`. Never push or
+  build on the old local branch.
+<!-- A fix to a lower pull request of a stack: with the founder, not written yet. -->
 - Behind main is fine. Never `gh pr update-branch`, on any pull request of a stack or one that is going into one: it
   adds a merge commit, and a stack is linear.
 - An open pull request that has to stand elsewhere: a new branch and a new pull request, and close the old one with a
