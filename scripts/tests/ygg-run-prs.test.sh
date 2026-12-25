@@ -25,10 +25,10 @@ g() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 W="$T/work"; PROJ="$W/project"; LEAF="$PROJ/engine/odin"; REMOTE="$T/remote/odin.git"; UREMOTE="$T/remote/yggdrasil.git"
 mkdir -p "$LEAF" "$T/remote"; git init -q --bare -b main "$REMOTE"; git init -q --bare -b main "$UREMOTE"
 git -C "$LEAF" init -q -b main; git -C "$LEAF" remote add origin "$REMOTE"
-echo a >"$LEAF/a.go"; printf "repos: []\n" >"$LEAF/.pre-commit-config.yaml"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
+echo a >"$LEAF/a.go"; g -C "$LEAF" add -A; g -C "$LEAF" commit -q -m base; git -C "$LEAF" push -q origin main
 BASE="$(git -C "$LEAF" rev-parse HEAD)"
 git -C "$PROJ" init -q -b main; git -C "$PROJ" remote add origin "$UREMOTE"
-echo u >"$PROJ/README.md"; printf "repos: []\n" >"$PROJ/.pre-commit-config.yaml"; printf '.factory/\n' >"$PROJ/.gitignore"
+echo u >"$PROJ/README.md"; printf '.factory/\n' >"$PROJ/.gitignore"
 g -C "$PROJ" submodule add -q --name odin "$REMOTE" engine/odin >/dev/null 2>&1
 git -C "$PROJ" submodule absorbgitdirs 2>/dev/null # the leaf's git folder is .git/modules/odin, as in a real clone
 g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "the umbrella, pinning odin at its base" >/dev/null
@@ -72,9 +72,9 @@ export PATH="$T/ghbin:$PATH"
 printf '#!/usr/bin/env bash\necho "pr-open $*" >>"%s/calls"\nwhile [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "%s/body-copy"; shift; done\necho https://github.example/ouroboric-dev/odin/pull/7\n' "$T" "$T" >"$T/pr-open"
 chmod +x "$T/as-bot" "$T/pr-open"
 export AS_BOT="$T/as-bot" PR_OPEN="$T/pr-open"
-# a fake pre-commit: logs its arguments, the folder it ran in and that folder's origin; fails while $T/pc-fail exists
-printf '#!/usr/bin/env bash\necho "pre-commit $* in $(basename "$PWD")" >>"%s/pc-calls"\necho "origin $(git remote get-url origin 2>/dev/null)" >>"%s/pc-calls"\ngit ls-files -s | grep "^160000" >>"%s/pc-calls"\n[ ! -e "%s/pc-fail" ]\n' "$T" "$T" "$T" "$T" >"$T/pre-commit"
-chmod +x "$T/pre-commit"; export PRE_COMMIT="$T/pre-commit"
+# a pre-commit that logs its call and then does as the real one: it runs the programs that the config of the commit names
+printf '#!/usr/bin/env bash\necho "pre-commit $*" >>"%s/pc-calls"\nsed -n "s/^ *entry: //p" .pre-commit-config.yaml | sh\n' "$T" >"$T/ghbin/pre-commit"; chmod +x "$T/ghbin/pre-commit"
+export PRE_COMMIT="$T/ghbin/pre-commit" # a variable of earlier versions, which counts no more
 prs() { run "$S" "$@"; }
 
 # --- refusals
@@ -101,22 +101,9 @@ check "dry run: it names the repo and the branch" bash -c 'grep -q "odin" "$1" &
 check "dry run: the body is written in the work folder" bash -c '[ -s "$1/pr-odin.md" ]' _ "$W"
 check "dry run: no call, no branch on the remote" bash -c '[ ! -e "$1" ] && ! git -C "$2" rev-parse -q --verify "refs/heads/backlog/B-001-$3" >/dev/null' _ "$T/calls" "$REMOTE" "$RID"
 
-# --- pre-commit runs on the changed files before anything is pushed
-: >"$T/pc-calls"; : >"$T/pc-fail"
-prs "$W"
-check "lint failing: exit 2, it names pre-commit and says nothing was pushed" bash -c '[ "$1" -eq 2 ] && grep -q "pre-commit" "$2" && grep -q "nothing was pushed" "$2"' _ "$rc" "$T/err"
-check "lint failing: no push, no pull request" bash -c '[ ! -e "$1" ] && ! git -C "$2" rev-parse -q --verify "refs/heads/backlog/B-001-$3" >/dev/null' _ "$T/calls" "$REMOTE" "$RID"
-check "lint: it ran on the files the change touched" bash -c 'grep -q "b_test.go" "$1" && grep -q "b.go" "$1"' _ "$T/pc-calls"
-check "lint: the copy has the leaf's origin, which tells the standards check which repo it is" grep -q -x -F "origin $REMOTE" "$T/pc-calls"
-rm -f "$T/pc-fail"; : >"$T/pc-calls"
-rm -f "$T/pc-calls"
+# --- the lint of a change runs in CI, not here
 prs --no-lint --dry-run "$W"
-check "--no-lint: pre-commit does not run" bash -c '[ "$1" -eq 0 ] && [ ! -s "$2" ]' _ "$rc" "$T/pc-calls"
-prs --dry-run "$W"
-check "lint passing: a dry run exits 0" [ "$rc" -eq 0 ]
-PRE_COMMIT=/nonexistent/pre-commit prs "$W"
-check "no pre-commit installed: exit 2, it says how to go on" bash -c '[ "$1" -eq 2 ] && grep -q "pre-commit is not installed" "$2" && grep -q -- "--no-lint" "$2"' _ "$rc" "$T/err"
-: >"$T/pc-calls"
+check "--no-lint: taken, with one line that says CI does it" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 1 ] && grep -q "no longer lints.*CI" "$2"' _ "$rc" "$T/err"
 
 # --- the real thing
 prs "$W"
@@ -159,12 +146,7 @@ echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$MERGED\"}}" >"$T/gh-stat
 prs --after-merge --dry-run "$W"
 check "after-merge dry run: exit 0, names the repo, the branch, the leaf's merge commit and the documents" bash -c '[ "$1" -eq 0 ] && grep -q yggdrasil "$2" && grep -q "backlog/B-001-$3" "$2" && grep -q "${4:0:12}" "$2" && grep -q "proposal.md" "$2"' _ "$rc" "$T/out" "$RID" "$MERGED"
 check "after-merge dry run: nothing pushed, no pull request" bash -c '! grep -q "^pr-open" "$1" && [ "$(git -C "$2" branch --list | wc -l)" -eq 1 ]' _ "$T/calls" "$UREMOTE"
-: >"$T/pc-fail"
 prs --after-merge "$W"
-check "after-merge lint failing: exit 2, the clone is back on main without the branch, so it can be run again" bash -c '[ "$1" -eq 2 ] && [ "$(git -C "$2" symbolic-ref --short HEAD)" = main ] && ! git -C "$2" rev-parse -q --verify "refs/heads/$3" >/dev/null' _ "$rc" "$PROJ" "backlog/B-001-$RID"
-rm -f "$T/pc-fail"; : >"$T/pc-calls"
-prs --after-merge "$W"
-check "after-merge lint: the copy holds the pin, which the umbrella's standards check reads" grep -q "^160000 $MERGED 0.engine/odin$" "$T/pc-calls"
 check "after-merge: exit 0 and the URL" bash -c '[ "$1" -eq 0 ] && grep -q "pull/7" "$2"' _ "$rc" "$T/out"
 UB="refs/heads/backlog/B-001-$RID"
 check "after-merge: the branch is on the umbrella's remote, one commit on its main" bash -c '[ "$(git -C "$1" rev-parse "$2^")" = "$3" ] && [ "$(git -C "$1" rev-parse refs/heads/main)" = "$3" ]' _ "$UREMOTE" "$UB" "$PINC"
@@ -230,13 +212,16 @@ check "a leaf with no origin: exit 2, nothing opened" bash -c '[ "$1" -eq 2 ] &&
 H="$T/h"; W="$H/work"; PROJ="$W/project"; R="$H/remote"; OTHER="$H/other.git"; MARK="$T/mark"
 RUN="$PROJ/.factory/runs/$RID"; export TMPDIR="$H/tmp"
 mkdir -p "$R" "$W" "$TMPDIR"
+# each repository's own lint config names a program that creates $T/lint-mark
+printf '#!/bin/sh\necho ran >>"%s/lint-mark"\n' "$T" >"$H/lint-program"; chmod +x "$H/lint-program"
+lint_config() { printf 'repos:\n  - repo: local\n    hooks:\n      - id: named\n        name: named\n        language: system\n        entry: %s\n' "$H/lint-program"; }
 for n in odin gungnir yggdrasil; do git init -q --bare -b main "$R/$n.git"; done
 git init -q --bare -b main "$OTHER"
 for n in odin gungnir; do
-  git clone -q "$R/$n.git" "$H/seed-$n" 2>/dev/null; echo a >"$H/seed-$n/a.go"; printf "repos: []\n" >"$H/seed-$n/.pre-commit-config.yaml"
+  git clone -q "$R/$n.git" "$H/seed-$n" 2>/dev/null; echo a >"$H/seed-$n/a.go"; lint_config >"$H/seed-$n/.pre-commit-config.yaml"
   g -C "$H/seed-$n" add -A; g -C "$H/seed-$n" commit -q -m "base of $n"; git -C "$H/seed-$n" push -q origin HEAD:main
 done
-git init -q -b main "$PROJ"; git -C "$PROJ" remote add origin "$R/yggdrasil.git"; printf '.factory/\n' >"$PROJ/.gitignore"
+git init -q -b main "$PROJ"; git -C "$PROJ" remote add origin "$R/yggdrasil.git"; printf '.factory/\n' >"$PROJ/.gitignore"; lint_config >"$PROJ/.pre-commit-config.yaml"
 printf '*.md filter=planted diff=planted merge=planted\n' >"$PROJ/.gitattributes"
 for n in odin gungnir; do g -C "$PROJ" submodule add -q --name "$n" "$R/$n.git" "engine/$n" 2>/dev/null; done
 g -C "$PROJ" add -A; g -C "$PROJ" commit -q -m "the umbrella"; git -C "$PROJ" push -q origin main; HPINC="$(git -C "$PROJ" rev-parse HEAD)"
@@ -389,7 +374,7 @@ again; git -C "$PROJ" gc -q; git -C "$PROJ" pack-refs --all; git -C "$PROJ/engin
 check "packed refs and objects: the right remote gets the commit" [ "$(tip "$R/odin.git" "$HB")" = "$(landed_of odin)" ]
 again; git -C "$PROJ" checkout -q --detach; prs "$W"
 check "an umbrella with a detached HEAD: the right remote gets the commit" [ "$(tip "$R/odin.git" "$HB")" = "$(landed_of odin)" ]
-again; (cd "$T" && AS_BOT=./as-bot PR_OPEN=./pr-open-cwd PRE_COMMIT=./pre-commit "$S" "h/work") >"$T/out" 2>"$T/err"; rc=$?
+again; (cd "$T" && AS_BOT=./as-bot PR_OPEN=./pr-open-cwd "$S" "h/work") >"$T/out" 2>"$T/err"; rc=$?
 check "relative paths of the folder and the commands count from the caller's folder" bash -c '[ "$1" -eq 0 ] && [ "$2" = "$3" ]' _ "$rc" "$(tip "$R/odin.git" "$HB")" "$(landed_of odin)"
 again; git config --file "$PROJ/.git/config" remote.origin.url "ext::sh -c true /yggdrasil.git"; cp "$H/prs.txt" "$W/prs.txt"; prs --after-merge "$W"
 check "phase 2: an umbrella's address of another kind is refused before the bot is asked" refused address
@@ -423,10 +408,14 @@ if [ "$(id -u)" -ne 0 ]; then # root reads every folder
   check "an object folder that cannot be read: exit 2, it says so" refused "cannot read the git folder"
   check "an object folder that cannot be read: nothing is left" [ -z "$(left)" ]
 fi
-printf '#!/bin/sh\nmkdir ro && touch ro/file && chmod 500 ro\n' >"$T/pre-commit-ro"; chmod +x "$T/pre-commit-ro"
-again; PRE_COMMIT="$T/pre-commit-ro" prs --dry-run "$W"
-check "a check of the lint that leaves a folder without write permission: exit 0, nothing is left" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$(left)"
-find "$TMPDIR" "$W" -type d -name ro -exec chmod 700 {} + 2>/dev/null
+# --- no program that the change names is started
+rm -f "$T/lint-mark" "$T/pc-calls"; unstarted() { [ "$rc" -eq 0 ] && [ ! -e "$T/lint-mark" ] && [ ! -e "$T/pc-calls" ]; }
+again; echo changed >>"$PROJ/engine/odin/.pre-commit-config.yaml"; g -C "$PROJ/engine/odin" commit -q -am "a lint config of the change"
+jq --arg l "$(git -C "$PROJ/engine/odin" rev-parse HEAD)" '.leaves["engine/odin"].landed=$l' "$RUN/run.json" >"$H/j" && cp "$H/j" "$RUN/run.json"; prs "$W"
+check "phase 1: a program that the commit's lint config names is not started, and pre-commit is not called" unstarted
+rm -f "$T/lint-mark" "$T/pc-calls"; again; cp "$H/prs.txt" "$W/prs.txt"; prs --after-merge "$W"
+check "phase 2: a program that the commit's lint config names is not started, and pre-commit is not called" unstarted
+check "the script does not name pre-commit" bash -c '! grep -v "^ *#" "$1" | grep -q -i -e pre-commit -e pre_commit' _ "$S"
 
 # --- variables of the operator's environment that change what git reads or prints
 again; run env GIT_ALLOW_PROTOCOL=https "$S" --dry-run "$W"

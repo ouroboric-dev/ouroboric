@@ -26,14 +26,13 @@
 # .gitmodules at the HEAD of the project, the umbrella's is remote.origin.url of the project's .git/config, read as a
 # plain file: no sandbox mounts either. An address is https, ssh or a path; another kind is refused before the bot
 # is asked. The operator's own git settings count for the author and the signature of phase 2's commit alone.
-# The rule is about the script's own commands. The lint step runs pre-commit with the config that the commit holds, as
-# the operator and with their settings, so what its checks do is outside the rule; --no-lint leaves the step out.
+# No program that the change holds or names is started here: the lint of a change runs in its repo's CI. --no-lint, a
+# flag from when the script ran it, is still taken and changes nothing.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AS_BOT="${AS_BOT:-$HERE/as-bot.sh}" PR_OPEN="${PR_OPEN:-$HERE/pr-open.sh}"
-PRE_COMMIT="${PRE_COMMIT:-pre-commit}"
-base=main dry=0 run_id="" work="" after=0 nolint=0
-usage() { echo "usage: ygg-run-prs.sh [--after-merge] [--run ID] [--base BRANCH] [--dry-run] [--no-lint] WORKFOLDER" >&2; exit 2; }
+base=main dry=0 run_id="" work="" after=0
+usage() { echo "usage: ygg-run-prs.sh [--after-merge] [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER" >&2; exit 2; }
 fail() { echo "run-prs: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,7 +40,7 @@ while [ $# -gt 0 ]; do
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
     --after-merge) after=1; shift ;;
-    --no-lint) nolint=1; shift ;;
+    --no-lint) echo "run-prs: --no-lint changes nothing: this script no longer lints, CI does" >&2; shift ;;
     -*) usage ;;
     *) [ -z "$work" ] || usage; work="$1"; shift ;;
   esac
@@ -52,7 +51,7 @@ work="$(cd "$work" 2>/dev/null && pwd)" || fail "no folder $work"
 # A command given with a relative path keeps its meaning, and then every command starts in the work folder: git and gh
 # look for a repository in the folder they start in, which must not be one of the run's.
 absolute() { if [[ $1 == */* && $1 != /* ]]; then printf '%s/%s\n' "$PWD" "$1"; else printf '%s\n' "$1"; fi; }
-AS_BOT="$(absolute "$AS_BOT")" PR_OPEN="$(absolute "$PR_OPEN")" PRE_COMMIT="$(absolute "$PRE_COMMIT")"
+AS_BOT="$(absolute "$AS_BOT")" PR_OPEN="$(absolute "$PR_OPEN")"
 cd "$work" || fail "no folder $work"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_NAMESPACE GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_CONFIG
@@ -73,9 +72,8 @@ head_line="$(sed -n '1s/^# Change request from backlog item \(B-[0-9]*\): \(.*\)
 item="${head_line%%$'\t'*}" title="${head_line#*$'\t'}"
 branch="backlog/$item-$rid"
 
-scratch="" lint_tmp=""
-remove() { chmod -R u+rwx -- "$1" 2>/dev/null; rm -rf -- "$1"; } # a folder may have come without write permission
-cleanup() { [ -z "$lint_tmp" ] || remove "$lint_tmp"; [ -z "$scratch" ] || remove "$scratch"; }
+scratch=""
+cleanup() { [ -z "$scratch" ] || rm -rf -- "$scratch"; }
 trap cleanup EXIT
 for sig in INT TERM HUP; do
   # shellcheck disable=SC2064 # the name of the signal is set now
@@ -133,7 +131,7 @@ take() {
   g --git-dir="$src" update-ref --no-deref refs/run/head "$2" 2>/dev/null || return 1
   # this fetch reads a folder, also when the operator allows other protocols alone
   g init -q --bare --template= "$3" && GIT_ALLOW_PROTOCOL="file" g --git-dir="$3" "${FETCH[@]}" "$src" refs/run/head:refs/run/head || return 1
-  remove "$src"
+  rm -rf -- "$src"
 }
 
 # push_clean DIR COMMIT ADDRESS REPO: the one push of this script, from DIR, a repository that take made
@@ -201,33 +199,6 @@ leaf_of() {
 
 no_home() { # no_home FILE WHAT: refuses a body that holds a path of a home folder
   if grep -q -F -e "${HOME:-/nonexistent-home}" -e "/home/" -- "$1"; then rm -f -- "$1"; fail "the body of the pull request for $2 holds a path of a home folder; nothing was pushed"; fi
-}
-
-# lint DIR REV BASE WHAT ADDRESS: runs pre-commit, as the repo's CI does, on the files that REV changes from BASE in
-# DIR, in a copy of REV (the checkout is never touched). Nothing is pushed when it fails. A repo with no .pre-commit-config.yaml
-# at REV has nothing to run; --no-lint skips it. PRE_COMMIT names the command (default pre-commit). The copy gets ADDRESS
-# as its origin, and REV's pins: the tree's standards check reads them to know which repo it checks and what its children are.
-lint() {
-  [ "$nolint" = 1 ] && return 0
-  g --git-dir="$1" cat-file -e "$2:.pre-commit-config.yaml" 2>/dev/null || return 0
-  command -v "$PRE_COMMIT" >/dev/null 2>&1 || fail "pre-commit is not installed, and CI runs it on this change: install it, or pass --no-lint; nothing was pushed"
-  local tmp f links log="$scratch/lint.log" files=()
-  tmp="$(mktemp -d)" || fail "no temporary folder"
-  lint_tmp="$tmp"
-  g --git-dir="$1" archive "$2" | tar -x -C "$tmp" || fail "cannot copy $2 of $4"
-  [ -z "$(find "$tmp" -iname .git -print -quit)" ] || fail "$2 of $4 holds a file named .git; nothing was pushed"
-  while IFS= read -r f; do [ -f "$tmp/$f" ] && files+=("$f"); done < <(g --git-dir="$1" diff --name-only --diff-filter=d "$3" "$2")
-  # an archive drops the submodules' pins, and an umbrella's standards check reads each one from the index
-  links="$(g --git-dir="$1" ls-tree -r "$2" | sed -n 's/^160000 commit \([0-9a-f]*\)\t/160000,\1,/p')"
-  if [ "${#files[@]}" -gt 0 ]; then
-    if ! (cd "$tmp" && g init -q --template= && g remote add origin "$5" && g add -A &&
-      while IFS= read -r f; do [ -z "$f" ] || g update-index --add --cacheinfo "$f" || exit 1; done <<<"$links" &&
-      "$PRE_COMMIT" run --files "${files[@]}") >"$log" 2>&1; then
-      tail -n 40 "$log" >&2
-      fail "pre-commit fails on the change for $4; nothing was pushed (fix it, or pass --no-lint)"
-    fi
-  fi
-  remove "$tmp"; lint_tmp=""
 }
 
 if [ "$after" = 1 ]; then
@@ -302,7 +273,6 @@ if [ "$after" = 1 ]; then
   commit="$(git --git-dir="$U" "${ident[@]}" commit-tree "${sign[@]}" -p refs/run/main -m "$title ($item): the change's documents and the pointers to its merged pull requests
 
 Opened by ygg-run-prs.sh from the run $rid." "$tree")" || fail "cannot make the commit of $branch"
-  lint "$U" "$commit" refs/run/main "$urepo" "$uaddr"
   push_clean "$U" "$commit" "$uaddr" "$urepo" || fail "the push to $urepo failed; nothing was opened"
   if ! url="$("$PR_OPEN" "$urepo" --base "$base" --head "$branch" --title "$title ($item): the change's documents and pointers" --body-file "$f")"; then
     echo "run-prs: the branch $branch is pushed to $urepo, but no pull request was opened; open it by hand, or run pr-open.sh with $f" >&2; exit 1
@@ -374,7 +344,6 @@ for t in "${todo[@]}"; do
   f="$work/pr-$repo.md"
   body "$path" "$lbase" "$landed" "$dir" >"$f"
   no_home "$f" "$repo"
-  lint "$dir" "$landed" "$lbase" "$repo" "$addr"
 done
 
 for t in "${todo[@]}"; do
