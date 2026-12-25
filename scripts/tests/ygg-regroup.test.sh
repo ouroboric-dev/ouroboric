@@ -365,6 +365,24 @@ run "$REGROUP" --force-cwd --dry-run "$RL"
 check "--force-cwd skips that check (dry run, exit 0)" rc_is 0
 kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; sleeper=""
 
+# A process named ygg that keeps others out of its /proc folder (PR_SET_NAME, then PR_SET_DUMPABLE 0): it may run a
+# run in a folder that moves, and nothing tells.
+(cd / && exec python3 -I -c 'import ctypes, time; c = ctypes.CDLL(None); c.prctl(15, b"ygg", 0, 0, 0); c.prctl(4, 0, 0, 0, 0); time.sleep(300)') &
+sleeper=$!
+for _ in $(seq 50); do [ "$(cat "/proc/$sleeper/comm" 2>/dev/null)" = ygg ] && ! readlink "/proc/$sleeper/cwd" >/dev/null 2>&1 && break; sleep 0.1; done
+if ! readlink "/proc/$sleeper/cwd" >/dev/null 2>&1; then
+  run "$REGROUP" "$RL"
+  check "a process named ygg whose cwd cannot be read is refused (exit 2)" rc_is 2
+  check "  the reason names its PID" has "$sleeper (ygg"
+  check "  and says that its cwd cannot be read" has "whose cwd cannot be read"
+  check "  nothing changed" unchanged
+  run "$REGROUP" --force-cwd --dry-run "$RL"
+  check "--force-cwd goes on past it (dry run, exit 0)" rc_is 0
+else
+  echo "skip an unreadable cwd: this user reads every process"
+fi
+kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; sleeper=""
+
 run "$REGROUP" "$RL" origin/nope
 check "a REF that does not exist is refused (exit 2)" rc_is 2
 check "  nothing changed" unchanged

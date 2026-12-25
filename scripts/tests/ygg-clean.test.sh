@@ -231,6 +231,134 @@ check "a run whose lock a real process has open is skipped (the real /proc fd li
 check "and that process still runs" kill -0 "${holders[-1]}"
 for p in "${holders[@]}"; do kill "$p" 2>/dev/null; done
 
+# --- the signal of a live run (Odin's internal/lock): the lock file's `<pid> <start>`, the list of locks and the fd
+# folders. A line with the file's inode and another device stands for a file system where the two differ. A fake dd
+# and a fake sleep show how the list is read and what a second look after a moment finds.
+cat >"$FB/dd" <<'EOF2'
+#!/usr/bin/env bash
+echo "$*" >>"$DD_LOG"
+[ -z "${DD_FAIL:-}" ] || case "$*" in *"$DD_FAIL"*) exit 1 ;; esac
+if [ -n "${DD_SERIES:-}" ]; then # reading N of the list is the file DD_SERIES.N, else DD_SERIES.rest
+  f="$DD_SERIES.$(wc -l <"$DD_LOG")"
+  [ -f "$f" ] || f="$DD_SERIES.rest"
+  exec /usr/bin/dd if="$f" bs=65536 status=none
+fi
+exec /usr/bin/dd "$@"
+EOF2
+cat >"$FB/sleep" <<'EOF2'
+#!/usr/bin/env bash
+[ -z "${SLEEP_CLOSES:-}" ] || { rm -f -- "$SLEEP_CLOSES"; echo "$*" >>"$SLEEP_LOG"; }
+exec /usr/bin/sleep "$@"
+EOF2
+chmod +x "$FB/dd" "$FB/sleep"
+export DD_LOG="$T/dd.log" SLEEP_LOG="$T/sleep.log"
+: >"$DD_LOG"
+R=20261225-000001-abcdef
+sig() { # NAME: a fresh project NAME with one run, its own list of locks and its own proc folder
+  mkproject "$1" "$R"
+  P="$D/$1/project"; LOCK="$P/.factory/runs/$R/lock"
+  export YGG_LOCKS_FILE="$T/locks-$1" YGG_PROC_DIR="$T/proc-$1"
+  : >"$YGG_LOCKS_FILE"; mkdir -p "$YGG_PROC_DIR/1/fd"
+  : >"$FAKE_LOG"; : >"$DD_LOG"; : >"$SLEEP_LOG"
+}
+line() { printf '1: FLOCK  ADVISORY  WRITE %s fe:fe:%s 0 EOF\n' "$2" "$(stat -c %i "$1")"; } # FILE PID: its inode, another device
+filler() { local i; for i in $(seq 60); do printf '%s: FLOCK  ADVISORY  WRITE 9000 00:01:%s 0 EOF\n' "$i" "$((100000000 + i))"; done; } # over 2048 bytes
+proc_pid() { # PID START [STATE]: a process in the fake proc, with an empty fd folder
+  mkdir -p "$YGG_PROC_DIR/$1/fd"
+  printf '%s (y g g) %s%s %s 0 0\n' "$1" "${3:-S}" "$(printf ' 0%.0s' $(seq 18))" "$2" >"$YGG_PROC_DIR/$1/stat"
+}
+opens() { ln -s "$2" "$YGG_PROC_DIR/$1/fd/7"; } # PID FILE
+closed() { chmod 000 "$YGG_PROC_DIR/$1/fd"; } # PID: its fd folder cannot be read
+entry() { printf '%s %s\n' "$2" "$3" >"$1"; } # FILE PID START
+clean() { run "$S/ygg-clean.sh" --folder "$D" "$@"; }
+skipped_live() { [ ! -s "$FAKE_LOG" ] && has "skipped: $P: run $R is live (a process holds its lock)"; }
+skipped_unsure() { [ ! -s "$FAKE_LOG" ] && has "skipped: $P: cannot tell whether run $R is live"; }
+was_cleaned() { grep -q -F "ygg doctor --project $P " "$FAKE_LOG"; }
+readings() { wc -l <"$DD_LOG"; }
+mkdir -p "$T/noread"; chmod 000 "$T/noread"
+if [ ! -r "$T/noread" ]; then
+  sig sig-entry; entry "$LOCK" 500 77; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "a lock file that names a live holder: skipped, with the inode alone in the list and no fd folder to read" skipped_live
+  check "a short list is read once" test "$(readings)" -eq 1
+  check "the list is read with a buffer larger than a page" grep -q -x -F "if=$YGG_LOCKS_FILE bs=65536 status=none" "$DD_LOG"
+
+  sig sig-runs; mkdir -p "$P/.factory/locks"; RL="$P/.factory/locks/runs.lock"; entry "$RL" 500 77; line "$RL" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "and so for the project's runs lock" has "skipped: $P: a ygg process holds the project's runs lock"
+
+  sig sig-earlier; entry "$LOCK" 400 11; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; opens 500 "$LOCK"
+  clean "$P"
+  check "an entry that an earlier holder left: the fd folder of the line's process tells that it holds the lock" skipped_live
+  sig sig-earlier-free; entry "$LOCK" 400 11; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77
+  clean "$P"
+  check "and that it does not: the project is cleaned" was_cleaned
+
+  sig sig-unsure; entry "$LOCK" 400 11; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  U1="$P"
+  mkproject sig-other "$R"
+  clean "$U1" "$D/sig-other/project"
+  check "when it cannot tell, the project is skipped, and the summary says why" has "skipped: $U1: cannot tell whether run $R is live: the open files of process 500 cannot be read"
+  check "and the other projects are still cleaned" bash -c "[ $rc -eq 0 ] && grep -q sig-other '$FAKE_LOG' && ! grep -q 'sig-unsure' '$FAKE_LOG'"
+  sig sig-noentry; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "with no entry and no fd folder to read it cannot tell" skipped_unsure
+  sig sig-reused; entry "$LOCK" 500 11; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "an entry whose process id has another start time is not believed: cannot tell" skipped_unsure
+  sig sig-bad; printf '500 77 x\n' >"$LOCK"; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "a line that is not '<pid> <start>' is no entry" skipped_unsure
+  sig sig-nul; printf '500 77\000\n' >"$LOCK"; line "$LOCK" 500 >"$YGG_LOCKS_FILE"; proc_pid 500 77; closed 500
+  clean "$P"
+  check "and so is one with a NUL byte" skipped_unsure
+
+  sig sig-noruns; chmod 111 "$P/.factory/runs"
+  clean "$P"
+  check "a runs folder that cannot be listed: cannot tell" bash -c "[ ! -s '$FAKE_LOG' ] && grep -q -F 'skipped: $P: cannot tell whether a run is live: $P/.factory/runs cannot be read' '$T/out'"
+  chmod 755 "$P/.factory/runs"
+
+  sig sig-listfail
+  U1="$P"
+  DD_FAIL="locks-sig-listfail" clean "$P"
+  check "a list of locks that cannot be read when a project is looked at skips it: cannot tell" bash -c "[ $rc -eq 0 ] && [ ! -s '$FAKE_LOG' ] && grep -q -F 'skipped: $U1: cannot tell' '$T/out' && grep -q 'the list of locks could not be read' '$T/out'"
+
+  # A long list: the kernel gives it in pieces, and one reading of it can lack a lock that is held.
+  sig sig-long; filler >"$T/series.rest"; cp "$T/series.rest" "$T/series.1"; { filler; line "$LOCK" 500; } >"$T/series.2"; proc_pid 500 77; opens 500 "$LOCK"
+  DD_SERIES="$T/series" clean "$P"
+  check "a long list that lacks a held lock once and shows it at the next reading skips the project" skipped_live
+  rm -f "$T"/series.*
+  sig sig-long-entry; filler >"$YGG_LOCKS_FILE"; entry "$LOCK" 500 77; proc_pid 500 77; opens 500 "$LOCK"
+  clean "$P"
+  check "a long list without the lock: the entry's live process has the file open, so it is held" skipped_live
+  sig sig-long-closed; filler >"$YGG_LOCKS_FILE"; entry "$LOCK" 500 77; proc_pid 500 77; closed 500
+  clean "$P"
+  check "and when its fd folder cannot be read it cannot tell" skipped_unsure
+  sig sig-long-zombie; filler >"$YGG_LOCKS_FILE"; entry "$LOCK" 500 77; proc_pid 500 77 Z; closed 500
+  clean "$P"
+  check "a process that ended and was not reaped is not asked" was_cleaned
+  sig sig-long-free; filler >"$YGG_LOCKS_FILE"
+  clean "$P"
+  check "a long list that never shows the lock is read 20 times" test "$(readings)" -eq 20
+  check "and then the project is cleaned" was_cleaned
+  sig sig-long-stays; { filler; line "$LOCK" 500; } >"$T/series.1"; filler >"$T/series.rest"; proc_pid 500 77; closed 500
+  DD_SERIES="$T/series" clean "$P"
+  check "a 'cannot tell' of one reading stays when the later ones merely lack the lock" skipped_unsure
+  rm -f "$T"/series.*
+else
+  echo "skip the cases with an fd folder that cannot be read: this user reads every folder"
+fi
+
+# An open lock file alone: a reader of the entry has it open for a moment too.
+sig sig-moment; proc_pid 600 88; opens 600 "$LOCK"
+SLEEP_CLOSES="$YGG_PROC_DIR/600/fd/7" clean "$P"
+check "a lock file open for a moment alone does not skip the project" was_cleaned
+check "it looked again after a moment" test -s "$SLEEP_LOG"
+sig sig-stays; proc_pid 600 88; opens 600 "$LOCK"
+SLEEP_CLOSES="$T/nothing" clean "$P"
+check "a lock file that is still open after the moment does" has "skipped: $P: run $R is live (process 600 has its lock open)"
+export YGG_LOCKS_FILE="$T/locks" YGG_PROC_DIR="$T/proc"
+
 hermetic_done
 echo; [ "$fail" -eq 0 ] && echo "ygg-clean.test.sh: all ok" || echo "ygg-clean.test.sh: FAILURES"
 exit "$fail"

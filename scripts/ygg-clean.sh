@@ -7,11 +7,18 @@
 # DIR/dc are never entered. A PROJECT (and a --keep) is a name under DIR, else a folder. --keep P also keeps every
 # project inside the folder P, so `--keep DIR/proof-r1-X` keeps that proof run's project. A PROJECT or --keep under
 # DIR/hidden-suites is refused by its path, before the folder is entered.
-#   * A project is skipped when a run of it is live, and the summary says which, by either of two checks: a FLOCK
-#     line in /proc/locks for a run's lock or the project's runs lock (as odin's lock.Held reads it), or a process
-#     with one of those lock files open (its /proc/PID/fd links: ygg keeps a lock file open while it holds it). The
-#     checks never take a lock and never signal a process. When the locks file or /proc cannot be read, the script
-#     cannot tell whether a run is live, so it refuses (exit 2) before any doctor runs.
+#   * A project is skipped when a run of it is live, or when the script cannot tell; the summary says which. For the
+#     project's runs lock and each run's lock it reads the signal that Odin's internal/lock leaves, by the same rule:
+#     the lock is held when a FLOCK line of /proc/locks has the file's device and inode, or has its inode and the
+#     process id that the lock file names (`<pid> <start>`), for a process that started then; else when a process of a
+#     line with that inode has the file open (/proc/PID/fd). It cannot tell when such an fd folder cannot be read.
+#     A list over 2048 bytes can lack a held lock, so it is read up to 20 times, and when the lock file names a live
+#     process, that process's open files are looked at too. The list is read with a 64 KiB buffer.
+#   * A lock file that any process has open also speaks for a live run. When nothing else does, the script looks again
+#     after a moment, since a reader has the file open for a moment too.
+#     The checks never take a lock and never signal a process. When the locks file or /proc cannot be read at the
+#     start, the script refuses (exit 2) before any doctor runs; when the list cannot be read later, it skips the
+#     project.
 #   * The config is the one a run recorded (config_path in its run.json, newest run first), else PROJECT/factory.yaml
 #     or factory.yaml beside the project. A project with no config is skipped with a message.
 #   * It runs `ygg doctor --project P --config C` (YGG_CMD, default ygg), with the engine environment of
@@ -85,21 +92,100 @@ abs() {
   done
   return 1
 }
-# held LOCKFILE: true when the locks file has a FLOCK line for its device and inode (major:minor in hex, then the
-# inode), the id odin's lock.Held computes. A locks file that cannot be read is a refusal, never "not held".
-held() {
-  local f="$1" d ino maj min id r=0
-  [ -e "$f" ] || return 1
-  read -r d ino < <(stat -c '%d %i' -- "$f")
+# The signal of a live run. lock.go of Odin (internal/lock, HeldOrUnknown) is the rule that this follows.
+# A list of at most this many bytes lacks no lock; a longer one is read up to looks times, for each project.
+short_list=2048 looks=20
+# read_lists: the readings of the list for one project, in lists[]; list_failed is set when one could not be read.
+read_lists() {
+  local i list
+  lists=() list_failed=0
+  for ((i = 0; i < looks; i++)); do
+    if ! list="$(dd if="$locks" bs=65536 status=none 2>/dev/null && printf x)"; then list_failed=1; return 0; fi
+    list="${list%x}"
+    lists+=("$list")
+    [ "${#list}" -gt "$short_list" ] || return 0
+  done
+}
+# proc_stat PID: sets pstate and pstart, the state and the start time of the process; both empty when it has none.
+proc_stat() {
+  local s="" f
+  local -a a
+  pstate="" pstart=""
+  { IFS= read -r -d '' s <"$proc/$1/stat"; } 2>/dev/null || true
+  [[ $s == *')'* ]] || return 0
+  f="${s##*)}"
+  read -r -d '' -a a <<<"$f" || true
+  pstate="${a[0]:-}" pstart="${a[19]:-}"
+}
+# read_entry LOCKFILE: sets epid and estart from the one line `<pid> <start>` of the file; both empty when it has none.
+read_entry() {
+  local b
+  epid="" estart=""
+  [ -f "$1" ] || return 0
+  b="$({ head -c 33 -- "$1" | tr '\0' x; } 2>/dev/null && printf x)" || return 0
+  b="${b%x}"
+  [[ $b =~ ^([1-9][0-9]{0,9})\ ([1-9][0-9]{0,19})$'\n'$ ]] || return 0
+  epid="${BASH_REMATCH[1]}" estart="${BASH_REMATCH[2]}"
+}
+# has_open PID LOCKFILE: 0 when the process has the file open, 1 when it does not, 2 when that cannot be looked at. It
+# stats what the fd links lead to and opens none of it.
+has_open() {
+  local fds="$proc/$1/fd" e out bad=0
+  local -a entries
+  out="$(find "$fds" -mindepth 1 -maxdepth 1 2>/dev/null)" || return 2
+  [ -n "$out" ] || return 1
+  mapfile -t entries <<<"$out"
+  for e in "${entries[@]}"; do
+    [ ! "$e" -ef "$2" ] || return 0
+    [ ! -e "$e" ] || continue
+    # one that was closed meanwhile says nothing; any other failure to look does
+    out="$(stat -L -c '' -- "$e" 2>&1)" || [[ $out == *'No such file or directory'* ]] || bad=2
+  done
+  [ "$bad" -eq 0 ] && return 1
+  return 2
+}
+# signal LOCKFILE: 0 when a process holds the lock, 1 when none does, 2 when it cannot tell (why says why). It never
+# takes the lock.
+signal() {
+  local f="$1" out d ino maj min id list type pid lid r unsure=0 lives sure
+  local -a pids
+  why=""
+  if ! out="$(stat -c '%d %i' -- "$f" 2>&1)"; then
+    case "$out" in *'No such file or directory'* | *'Not a directory'*) return 1 ;; esac
+    why="$f cannot be looked at"; return 2
+  fi
+  read -r d ino <<<"$out"
   maj=$(( ((d >> 8) & 0xfff) | ((d >> 32) & ~0xfff) ))
   min=$(( (d & 0xff) | ((d >> 12) & ~0xff) ))
   printf -v id '%02x:%02x:%d' "$maj" "$min" "$ino"
-  awk -v id="$id" '$2 == "FLOCK" && $6 == id { found = 1 } END { exit found ? 0 : 1 }' "$locks" || r=$?
-  case "$r" in
-    0) return 0 ;;
-    1) return 1 ;;
-    *) fail "cannot tell whether a run is live: $locks could not be read (awk exit $r); nothing more was run" ;;
-  esac
+  read_entry "$f"
+  for list in "${lists[@]}"; do
+    pids=() sure=$(( ${#list} <= short_list ))
+    while read -r _ type _ _ pid lid _; do
+      [ "$type" = FLOCK ] || continue
+      [ "$lid" != "$id" ] || return 0
+      [ "${lid##*:}" = "$ino" ] || continue
+      if [[ $pid =~ ^[1-9][0-9]*$ ]]; then pids+=("$pid")
+      else unsure=1 why="a line of the list of locks names no process"; fi
+    done <<<"$list"
+    lives=0
+    if [ -n "$epid" ]; then proc_stat "$epid"; [ "$pstart" != "$estart" ] || lives=1; fi
+    if [ "$lives" = 1 ]; then
+      case " ${pids[*]} " in *" $epid "*) return 0 ;; esac
+      # a long list may lack the line: ask the process that the file names, unless it has ended
+      [ "$sure" = 1 ] || [ "$pstate" = Z ] || pids+=("$epid")
+    fi
+    for pid in "${pids[@]}"; do
+      r=0; has_open "$pid" "$f" || r=$?
+      case "$r" in
+        0) return 0 ;;
+        2) unsure=1 why="the open files of process $pid cannot be read" ;;
+      esac
+    done
+  done
+  if [ "$list_failed" = 1 ]; then why="the list of locks could not be read"; return 2; fi
+  [ "$unsure" = 0 ] || return 2
+  return 1
 }
 # opened: the files the processes have open, one "PID TARGET" line each, from the PROC/PID/fd links. It is read
 # again for each project, so it is current when that project's doctor is decided. A process this user cannot read
@@ -115,6 +201,46 @@ open_by() {
   [ -e "$1" ] || return 1
   f="$(readlink -f -- "$1")"
   awk -v f="$f" 'substr($0, index($0, " ") + 1) == f { print $1; found = 1; exit } END { exit !found }' <<<"$open_now"
+}
+# still_open_by LOCKFILE: as open_by, and when a process has it open, it looks again after a moment: a reader of the
+# file has it open for that moment only. The PID is of the second look.
+still_open_by() {
+  open_by "$1" >/dev/null || return 1
+  sleep 0.5
+  local open_now
+  open_now="$(opened)"
+  open_by "$1"
+}
+# live_of PROJECT: sets live, why a doctor must not run on it: a run of it is live, or it cannot tell. Empty when no
+# run is. A lock that is held outweighs one that it cannot tell of.
+live_of() {
+  local p="$1" f r pid who unsure=""
+  live=""
+  open_now="$(opened)"
+  read_lists
+  if [ ! -r "$p/.factory/runs" ] || [ ! -x "$p/.factory/runs" ]; then
+    live="cannot tell whether a run is live: $p/.factory/runs cannot be read"; return 0
+  fi
+  for f in "$p/.factory/locks/runs.lock" "$p"/.factory/runs/*/lock; do
+    [ -e "${f%/lock}" ] || [ "${f##*/}" != lock ] || continue # the pattern itself, when there is no run
+    r=0; signal "$f" || r=$?
+    if [ "${f##*/}" = runs.lock ]; then
+      who="a ygg process holds the project's runs lock"
+    else
+      who="run $(basename "${f%/lock}") is live (a process holds its lock)"
+    fi
+    if [ "$r" -eq 0 ]; then live="$who"; return 0; fi
+    if pid="$(still_open_by "$f")"; then
+      if [ "${f##*/}" = runs.lock ]; then live="a ygg process ($pid) has the project's runs lock open"
+      else live="run $(basename "${f%/lock}") is live (process $pid has its lock open)"; fi
+      return 0
+    fi
+    if [ "$r" -eq 2 ] && [ -z "$unsure" ]; then
+      if [ "${f##*/}" = runs.lock ]; then unsure="cannot tell whether a ygg holds the project's runs lock: $why"
+      else unsure="cannot tell whether run $(basename "${f%/lock}") is live: $why"; fi
+    fi
+  done
+  live="$unsure"
 }
 
 # The projects. The folders under DIR are walked by name, so a folder that is skipped is never listed.
@@ -171,19 +297,7 @@ for p in "${projects[@]}"; do
     case "$p" in "$k" | "$k"/*) is_kept=1 ;; esac
   done
   if [ "$is_kept" -eq 1 ]; then kept+=("$p"); echo "ygg-clean: keeping $p"; continue; fi
-  open_now="$(opened)"
-  if held "$p/.factory/locks/runs.lock"; then
-    skipped+=("$p: a ygg process holds the project's runs lock"); echo "ygg-clean: skipping $p: a ygg process holds its runs lock"; continue
-  fi
-  if pid="$(open_by "$p/.factory/locks/runs.lock")"; then
-    skipped+=("$p: a ygg process ($pid) has the project's runs lock open"); echo "ygg-clean: skipping $p: process $pid has its runs lock open"; continue
-  fi
-  live=""
-  for r in "$p"/.factory/runs/*/; do
-    [ -d "$r" ] || continue
-    if held "${r}lock"; then live="run $(basename "$r") is live (a process holds its lock)"; break; fi
-    if pid="$(open_by "${r}lock")"; then live="run $(basename "$r") is live (process $pid has its lock open)"; break; fi
-  done
+  live_of "$p"
   if [ -n "$live" ]; then
     skipped+=("$p: $live"); echo "ygg-clean: skipping $p: $live"; continue
   fi
