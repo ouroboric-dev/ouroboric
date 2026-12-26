@@ -1,5 +1,15 @@
 root: true
 owner: ouroboric-dev
 visibility: public
+# The company's tracker (docs/2-engineering/task-tracker.md). Only a person marks an item `ready`.
+tracker:
+  type: beads
+  moves: true
+  stages:
+    triage: [open, blocked, deferred, pinned]
+    ready: [ready]
+    active: [in_progress, hooked]
+    review: [review]
+    done: [closed]
 children:
   products/yggdrasil: {kind: umbrella, owner: ouroboric-dev, visibility: public}

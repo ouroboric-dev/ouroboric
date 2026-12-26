@@ -8,7 +8,8 @@
 #                                       when it is missing (ssh-keygen asks for the passphrase), starts the agent and
 #                                       loads the key, asks GitHub whether it takes the key (when not, it prints the
 #                                       `gh repo deploy-key add` command and runs it only on a yes, with your own gh
-#                                       login), builds the image when its tag is missing, clones the database when there
+#                                       login), builds the image when its tag is missing, tags it
+#                                       localhost/ouroboric-beads:current (what a factory.yaml names), clones the database when there
 #                                       is none, and offers the autostart (--autostart: installs it without asking). It
 #                                       prints what it did and what is left; exit 3 when a step is left to you
 #   beads.sh setup --check-host-key     only compare the pinned host key with https://api.github.com/meta (exit 1 when
@@ -147,6 +148,7 @@ done
 recipe_id() { { cat "$RECIPE/Containerfile" "$RECIPE/known_hosts" "$RECIPE/ssh_config" "$RECIPE"/*.patch; echo "$SCOTTY_COMMIT $NODE_IMAGE $BD_VERSION $BD_SHA256_AMD64 $BD_SHA256_ARM64"; } | sha256sum | cut -c1-12; }
 RECIPE_ID="$(recipe_id)"
 IMAGE="localhost/$NAME:bd$BD_VERSION-$RECIPE_ID"
+STABLE="localhost/$NAME:current" # setup moves it to IMAGE
 UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT"
 
 # --- the agent
@@ -601,6 +603,11 @@ setup() { # AUTOSTART
   if exists image "$IMAGE"; then say "image: $IMAGE is there"
   elif [ "$AG" != ready ]; then left "build the image, when the agent holds the key: $(self) setup"
   else build_image; say "image: built $IMAGE"; fi
+  # A factory.yaml names the image by this tag, which does not change with the recipe.
+  if exists image "$IMAGE"; then
+    if pm tag "$IMAGE" "$STABLE"; then say "image: tagged $STABLE"
+    else left "give the image its stable tag $STABLE: $(self) setup"; fi
+  fi
 
   if [ -d "$DATA/.beads" ]; then say "database: $DATA is there"
   elif [ "$GH" = tracker ]; then clone_database; say "database: cloned $REPO into $DATA"

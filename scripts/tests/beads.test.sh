@@ -85,6 +85,7 @@ st="$FAKE_T/st"
 echo "$*" >>"$FAKE_T/log/podman"
 case "$1 $2" in
   "image exists") [ -e "$st/image" ] ;;
+  "tag "*) [ -z "$FAKE_TAG_FAILS" ] && [ -e "$st/image" ] ;;
   "network exists") [ -e "$st/network" ] ;;
   "network create") touch "$st/network" ;;
   "network inspect") echo "${FAKE_INTERNAL:-true}" ;;
@@ -660,6 +661,15 @@ bare; FAKE_ENGINE_DOWN=1 tty $'y\n' "$B" setup
 check "an engine that does not answer stops setup before anything changes" '[ $rc -eq 2 ] && [ ! -e "$T/ssh" ] && no_log ssh-keygen'
 
 echo "== the image"
+tagged() { grep -qE "^tag localhost/ouroboric-beads:bd1\.4\.2-[0-9a-f]{12} localhost/ouroboric-beads:current$" "$T/log/podman"; }
+fresh; rm "$T/st/image"; run "$B" setup
+check "setup gives the image it built the stable tag, after the build" '[ $rc -eq 0 ] && tagged && [ "$(grep -nE "^(build|tag) " "$T/log/podman" | tail -1 | cut -d: -f2 | cut -c1-4)" = "tag " ]'
+fresh; run "$B" setup
+check "setup moves the stable tag to an image that is there already" '[ $rc -eq 0 ] && tagged && ! logged "build "'
+fresh; FAKE_TAG_FAILS=1 run "$B" setup
+check "a stable tag that cannot be given is left to do, exit 3, and named" '[ $rc -eq 3 ] && has "left to do" && has "ouroboric-beads:current"'
+fresh; rm "$T/st/image"; FAKE_BUILD_FAILS=1 run "$B" setup
+check "a build that fails moves no tag" '! grep -q "^tag " "$T/log/podman"'
 fresh; rm "$T/st/image"; run "$B" setup
 check "the build: at most 4 CPUs and 4 GB, both steps" '[ "$(grep -c "^build " "$T/log/podman")" -eq 2 ] && [ "$(grep "^build " "$T/log/podman" | grep -c -- "--cpu-period 100000 --cpu-quota 400000 --memory 4g ")" -eq 2 ]'
 check "the build never gets the socket" '! grep "^build " "$T/log/podman" | grep -qE "agent.sock|SSH_AUTH_SOCK|--ssh"'
