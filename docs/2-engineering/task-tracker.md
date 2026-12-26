@@ -1,7 +1,7 @@
 ---
 title: Use the company's task tracker
 status: accepted
-date: 2026-12-24
+date: 2026-12-26
 related: [host-setup.md, ../../AGENTS.md]
 style: procedure
 ---
@@ -10,6 +10,9 @@ style: procedure
 
 The company's tasks are in [Beads](https://github.com/gastownhall/beads) (`bd` 1.4.2). `scripts/beads.sh` runs `bd` and a
 dashboard in containers, on a database on your machine. The database syncs with one GitHub repository.
+
+`bifrost-beads`, Bifrost's adapter for beads, runs `bd` and the syncs for the script. It checks the database folder, holds
+the lock and keeps the mark of an unsent change.
 
 ## What goes in the tracker
 
@@ -44,24 +47,44 @@ passphrase. Never pass the socket to a factory sandbox or to any other container
 Requirements:
 
 - A Linux host that passes `scripts/ygg-engine.sh check` ([host setup](host-setup.md)).
-- `git`, `jq`, `python3` and the OpenSSH client tools. `curl`, only for `setup --check-host-key`.
+- `git`, `jq` and the OpenSSH client tools. `curl`, only for `setup --check-host-key`.
+- Go and a checkout of yggdrasil with its submodules, to build `bifrost-beads`.
+- A database folder that does not lie in a Git repository. `setup` refuses one that does.
 - Administrator rights on the tracker's repository, or a person who has them.
 - Optional: `gh`, logged in to your own account.
 
 Procedure:
 
+WARNING: Before you use this version of the script for the first time, update every checkout and worktree of this machine
+that has `scripts/beads.sh`. An older script does not see the lock or the marks of `bifrost-beads`, so a sync of one of
+them can miss a change that another made. `git worktree list` names the worktrees of a checkout. To check one, run
+`grep -l BIFROST_BEADS_CMD CHECKOUT/scripts/beads.sh`: it prints the file only if the script is new enough.
+
 1. Open a terminal in the umbrella's checkout.
-2. Run `scripts/beads.sh setup`.
-3. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
-4. Type the passphrase again when `ssh-add` asks for it.
-5. Read the `gh repo deploy-key add` command that the script prints.
-6. Answer `y` to run it with your own `gh` login. If you do not have the rights, answer `n` and send the command and the
+2. Build `bifrost-beads`:
+
+   ```zsh
+   go build -C products/yggdrasil/integrations/bifrost -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
+   ```
+
+   A fresh worktree of the umbrella has an empty `products/yggdrasil`. Run the command in the umbrella's main checkout,
+   or build from the folder that the script's message names.
+3. Make sure that `$(go env GOPATH)/bin` is on your `PATH`, or set `BIFROST_BEADS_CMD` to the program. Use an absolute
+   path.
+4. Run `scripts/beads.sh setup`.
+5. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
+6. Type the passphrase again when `ssh-add` asks for it.
+7. Read the `gh repo deploy-key add` command that the script prints.
+8. Answer `y` to run it with your own `gh` login. If you do not have the rights, answer `n` and send the command and the
    `.pub` file to a person who has them.
-7. Wait for the image. The first build takes some minutes.
-8. Answer the question about the start at login. The default is no.
-9. Read the last lines. `setup is done` means that all steps are complete. `left to do` lists the steps that are left.
-10. If a step is left, do it, then run `scripts/beads.sh setup` again. It skips each step that is complete.
-11. Run `scripts/beads.sh status`. It shows the agent, the image, the database, the sync check, the last sync and the dashboard.
+9. Wait for the image. The first build takes some minutes.
+10. Answer the question about the start at login. The default is no.
+11. Read the last lines. `setup is done` means that all steps are complete. `left to do` lists the steps that are left.
+12. If a step is left, do it, then run `scripts/beads.sh setup` again. It skips each step that is complete.
+13. Run `scripts/beads.sh status`. It shows the agent, the image, the program, the database, the sync check, the last
+    sync and the dashboard. The sync check reads `not known`: `status` does not judge the database folder, because
+    `bifrost-beads` checks it only when it syncs. `status` can write marks: it takes over the mark of an older script, and
+    holds or releases the mark of the dashboard.
 
 ## Use it each day
 
@@ -87,7 +110,18 @@ Rules:
 If a line starts with `NOT SYNCED:`, your change is safe on your machine, but it is not in the shared copy. Do what the line
 says. The next sync that succeeds sends all the changes.
 
-If a line says `the command did not run`, your change was not made. Correct the cause, then run the command again.
+Build `bifrost-beads` again after you update the checkout of yggdrasil. Before the script uses the program, it asks for
+the number of its interface. If the program is too old or broken, the script stops before it touches anything, names the
+program and prints how to build it. A change of the program that does not change the number is not noticed: the old
+program then goes on as before.
+
+If a line says `the command did not run` or `the sync did not run`, nothing was done. Correct the cause, then run the
+command again.
+
+A `bd` command has 120 seconds, or 600 seconds when it reads standard input. If a line says `the command was ended`, it
+passed that time or something killed it. It may have made its change, and nothing was synced. After exit code 137 its
+container may still run for up to the same time, so wait that long first. Then look with `scripts/beads.sh list` or
+`scripts/beads.sh show ID`, and run `scripts/beads.sh sync`.
 
 If a line says `the command may not have run`, the connection to the engine was lost, and the script cannot know. Look with
 `scripts/beads.sh list` or `scripts/beads.sh show ID` before you run the command again, or you can make a task twice.
@@ -108,6 +142,13 @@ machine too, the next pull and push succeeded, and the changes of both machines 
 deletion gives up the changes to the deleted task, so read it first with `scripts/beads.sh show ID`. No other case was
 tested.
 
+A sync can also stop with one of these lines:
+
+- `holds another tracker`: the repository's tracker has no common history with your copy. Nothing was changed there. A
+  person must decide which of the two to keep.
+- `holds no tracker`: the repository has nothing to pull. Check the repository's name, in `TRACKER_REPO` or in the config
+  file.
+
 ## Use the dashboard
 
 CAUTION: the dashboard is read-only by default, but that is a setting of the page, not a protection. A person who can open
@@ -119,7 +160,8 @@ the page can switch it off.
 
 `dashboard start --write` lets you edit. `--port N` changes the port.
 
-An edit in the dashboard stays on your machine until the next sync. Run `scripts/beads.sh sync` after you edit.
+An edit in the dashboard stays on your machine until the next sync. While a dashboard that can edit runs, `status` says
+that changes may not be sent. Stop the dashboard, then run `scripts/beads.sh sync`.
 
 ## After a reboot
 
@@ -184,19 +226,14 @@ No other key, machine or repository is affected. The lost machine still has its 
 - **Each container has limits.** A `bd` container and the dashboard have 1 CPU and 1 GB. A build has 4 CPUs and 4 GB.
 - **No `bd` container runs a hook,** of `bd` or of git, or takes a git repository of the data folder, the dashboard too.
   A sync uses the image's own git and ssh settings, and git speaks SSH only.
-- **A sync starts only on a data folder as `bd` and git write it.** The data folder and `.beads` have no `.git`.
-  `.beads` has no link, `.env`, `redirect`, `config.local.yaml` or `config.json`. `metadata.json` names an embedded
-  database. The `config.json` of the database is `{}`. Each `config` of the git cache is as git writes it. `scripts/beads.sh status` shows the result in the line
-  `sync check`, and a refusal names the file, the key and what to do.
-- **`config.yaml` holds only listed settings.** A sync takes `sync.remote` (the repository of the settings), and the
-  settings that `scripts/beads/check_folder.py` lists. A sync takes these only as `false`:
-  `export.auto`, `export.git-add`, `backup.enabled`, `backup.git-push` and `dolt.auto-push`. Each other key
-  that `bd config set` writes into this file stops the sync until you remove the line.
+- **A sync starts only on a data folder as `bd` and git write it.** `bifrost-beads` checks the folder before each pull
+  and push. A refusal names the file and what to do. The
+  [page on beads in yggdrasil](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/3-using/how-to/use-beads-as-a-tracker.md)
+  lists each message.
 - **A sync goes to one remote only.** The database must have one remote, `origin`, which is the repository of the
   settings. See it with `scripts/beads.sh dolt remote list`.
-- **A `bd` container ends by itself.** The engine stops it after 120 seconds, also when the script was stopped. The
-  first clone and a command that reads standard input have 600 seconds. The dashboard has no time limit. A command
-  that the limit ended may have made its change: look with `list` or `show`.
+- **Time limits.** A pull and a push have 60 seconds each, and the engine stops the first clone after 600 seconds. A
+  `bd` command has no network and no agent's socket, and it has 120 seconds, or 600 when it reads standard input.
 - **No usage statistics leave the containers.** The script switches them off in `bd` and in the dashboard.
 
 The WARNING in [Where things live](#where-things-live) applies to every container: the script mounts the socket only into the
@@ -204,7 +241,8 @@ containers that sync.
 
 ## Known limits
 
-- `status` cannot see an edit that you make in the dashboard after a sync, or after you switch read-only off in the page.
+- `status` cannot see an edit that you make in the dashboard after you switch read-only off in the page.
+- `status` cannot say if the next sync accepts the database folder.
 - Two machines can change the same task before they sync. `bd` merges the changes when it can. If both changed the same
   field, the later change replaces the earlier one, and the sync prints a line that starts with `Notice:`.
 - A conflict that `bd` cannot merge needs a person: see [If two copies disagree](#if-two-copies-disagree).
