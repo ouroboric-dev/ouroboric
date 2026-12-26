@@ -9,7 +9,7 @@
 #   qwen-measure.py growth [--turns N] [--chunk C] --pid PID SOURCE_FILE
 #       a conversation that grows by C characters (11000, about 3K tokens) of SOURCE_FILE per turn, for N
 #       turns (20); after each, the context size and the resident memory of process PID (llama-server)
-# QWEN_URL is the server (http://127.0.0.1:8088). QWEN_ALIAS is the model's name in the list (qwen4-35b-a3b): the
+# QWEN_URL is the server (http://127.0.0.1:8088). QWEN_ALIAS is the model's name in the list (glimmer): the
 # router of ygg-models.sh answers only for a model it knows, so every request names it.
 import argparse
 import glob
@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 
 URL = os.environ.get("QWEN_URL", "http://127.0.0.1:8088")
-MODEL = os.environ.get("QWEN_ALIAS", "qwen4-35b-a3b")
+MODEL = os.environ.get("QWEN_ALIAS", "glimmer")
 
 
 def post(path, body, timeout=1800):

@@ -69,7 +69,7 @@ check "init refuses ~/.claude-personal even when QWEN_PERSONAL_DIR points elsewh
 
 run bash "$C" init
 check "init writes settings: the three plugins, ask-before-acting mode, the personal merge hook" \
-  eval '[ $rc = 0 ] && js "$Q/settings.json" "c[\"permissions\"][\"defaultMode\"] == \"default\" and sorted(c[\"enabledPlugins\"]) == [\"gopls-lsp@claude-plugins-official\", \"skill-creator@claude-plugins-official\", \"superpowers@claude-plugins-official\"] and c[\"hooks\"][\"PreToolUse\"][0][\"hooks\"][0][\"command\"] == \"$P/hooks/merge-requires-green.sh\" and c[\"model\"] == \"qwen4-35b-a3b\""'
+  eval '[ $rc = 0 ] && js "$Q/settings.json" "c[\"permissions\"][\"defaultMode\"] == \"default\" and sorted(c[\"enabledPlugins\"]) == [\"gopls-lsp@claude-plugins-official\", \"skill-creator@claude-plugins-official\", \"superpowers@claude-plugins-official\"] and c[\"hooks\"][\"PreToolUse\"][0][\"hooks\"][0][\"command\"] == \"$P/hooks/merge-requires-green.sh\" and c[\"model\"] == \"glimmer\""'
 check "init marks onboarding done and links the personal skills" \
   eval 'js "$Q/.claude.json" "c[\"hasCompletedOnboarding\"] is True" && [ "$(readlink "$Q/skills")" = "$P/skills" ]'
 check "init adds the marketplace and installs the three plugins, all into the local config dir" \
@@ -131,7 +131,7 @@ check "run refuses the personal config dir" eval '[ $rc = 2 ] && [ ! -e "$T/call
 CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_USE_VERTEX=1 CLAUDE_CODE_USE_FOUNDRY=1 ANTHROPIC_BEDROCK_BASE_URL=x ANTHROPIC_VERTEX_BASE_URL=y \
 ANTHROPIC_API_KEY=a CLAUDE_CODE_OAUTH_TOKEN=b OPENROUTER_API_KEY=c run bash "$C" -p "hi there"
 check "run passes the arguments and points Claude Code at the local server and config dir" \
-  eval '[ $rc = 0 ] && called "$Q -p hi there" && envhas "ANTHROPIC_BASE_URL=http://127.0.0.1:8088" && envhas "CLAUDE_CONFIG_DIR=$Q" && envhas ANTHROPIC_MODEL=qwen4-35b-a3b && envhas ANTHROPIC_DEFAULT_HAIKU_MODEL=qwen4-35b-a3b && envhas CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 && envhas DISABLE_AUTOUPDATER=1 && envhas CLAUDE_CODE_MAX_CONTEXT_TOKENS=102400'
+  eval '[ $rc = 0 ] && called "$Q -p hi there" && envhas "ANTHROPIC_BASE_URL=http://127.0.0.1:8088" && envhas "CLAUDE_CONFIG_DIR=$Q" && envhas ANTHROPIC_MODEL=glimmer && envhas ANTHROPIC_DEFAULT_HAIKU_MODEL=glimmer && envhas CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 && envhas DISABLE_AUTOUPDATER=1 && envhas CLAUDE_CODE_MAX_CONTEXT_TOKENS=102400'
 check "no cloud credential from the caller's shell reaches claude" \
   eval '[ -e "$T/env" ] && ! grep -Eq "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=" "$T/env"'
 check "no Bedrock, Vertex or Foundry switch reaches claude, so it cannot bypass the local base URL" \
