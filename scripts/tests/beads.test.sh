@@ -353,6 +353,9 @@ fresh; agent off; run env BIFROST_BEADS_CMD= "$B" agent status
 check "agent works without it" '[ $rc -eq 3 ] && has "not running"'
 fresh; run env BIFROST_BEADS_CMD= "$B" status
 check "status says that it is missing, beside what it can still tell" '[ $rc -eq 3 ] && has "bifrost-beads is not found" && has "agent:" && has "image:" && has "database:" && has "dashboard:"'
+fresh; mkdir -p "$T/with ygg"; printf '#!/bin/sh\n' > "$T/with ygg/ygg"; chmod +x "$T/with ygg/ygg"
+run env BIFROST_BEADS_CMD="$T/none" PATH="$T/with ygg:$PATH" "$B" status
+check "the build command puts the program beside ygg, where the shell finds it" 'has "/with\\ ygg/bifrost-beads ./trackers/beads/cmd/bifrost-beads"'
 fresh; mkdir -p "$T/path"; cp "$T/bifrost" "$T/path/bifrost-beads"; run env BIFROST_BEADS_CMD= PATH="$T/path:$PATH" "$B" status
 check "else it is found on PATH" '[ $rc -eq 0 ] && plogged "status"'
 

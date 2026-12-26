@@ -273,9 +273,11 @@ autostart_off() {
 
 # --- bifrost-beads
 PROGRAM="$(command -v -- "${BIFROST_BEADS_CMD:-bifrost-beads}" 2>/dev/null)" || PROGRAM=""
-build_program() { # the command that builds it, from the checkout of yggdrasil whose scripts this one uses
+build_program() { # the command that builds it, from the checkout of yggdrasil whose scripts this one uses, to where ygg is
+  local ygg out
   # shellcheck disable=SC2016 # the person's shell expands it
-  printf 'go build -C %q -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost"
+  if ygg="$(type -P ygg)"; then out="$(printf %q "$(dirname "$ygg")/bifrost-beads")"; else out='"$(go env GOPATH)/bin/bifrost-beads"'; fi
+  printf 'go build -C %q -o %s ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost" "$out"
 }
 NEED_INTERFACE=1 # of `bifrost-beads version`
 PROGRAM_IS="" PROGRAM_NUMBER="" PROGRAM_WHY=""

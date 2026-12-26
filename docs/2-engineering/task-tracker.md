@@ -61,16 +61,16 @@ them can miss a change that another made. `git worktree list` names the worktree
 `grep -l BIFROST_BEADS_CMD CHECKOUT/scripts/beads.sh`: it prints the file only if the script is new enough.
 
 1. Open a terminal in the umbrella's checkout.
-2. Build `bifrost-beads`:
+2. Build `bifrost-beads` into the folder of your `ygg`, so that your shell finds it:
 
    ```zsh
-   go build -C products/yggdrasil/integrations/bifrost -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
+   go build -C products/yggdrasil/integrations/bifrost -o "$(dirname "$(command -v ygg)")/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
    ```
 
    A fresh worktree of the umbrella has an empty `products/yggdrasil`. Run the command in the umbrella's main checkout,
    or build from the folder that the script's message names.
-3. Make sure that `$(go env GOPATH)/bin` is on your `PATH`, or set `BIFROST_BEADS_CMD` to the program. Use an absolute
-   path.
+   If you have no `ygg`, use another folder that is on your `PATH`.
+3. Run `command -v bifrost-beads`. If it prints nothing, set `BIFROST_BEADS_CMD` to the program, with an absolute path.
 4. Run `scripts/beads.sh setup`.
 5. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
 6. Type the passphrase again when `ssh-add` asks for it.
