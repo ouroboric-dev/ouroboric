@@ -371,7 +371,6 @@ echo "== the program is checked before its first use"
 mkdir -p "$T/bad"
 : >"$T/bad/empty"
 printf '#!/bin/bash\nexit 0\n' >"$T/bad/exit0"
-ln -sf "$(type -P true)" "$T/bad/true"
 printf '#!/bin/bash\ncat >/dev/null\n' >"$T/bad/the-pin" # the protocol on standard input, whatever its arguments
 printf '#!/bin/bash\necho "bifrost-beads: the commands are bd, sync, bootstrap, status and mark" >&2; exit 125\n' >"$T/bad/no-version"
 printf '#!/bin/bash\necho "bifrost-beads 0"\n' >"$T/bad/older"
@@ -380,8 +379,10 @@ printf '#!/bin/bash\necho hello; echo "bifrost-beads 1"\n' >"$T/bad/two-lines"
 printf '#!/bin/bash\necho "bifrost-beads 1"; exit 3\n' >"$T/bad/fails"
 printf '#!/bin/bash\nsleep 30; echo "bifrost-beads 1"\n' >"$T/bad/slow"
 chmod +x "$T/bad/"*
-for p in empty exit0 true the-pin no-version older other-line two-lines fails slow; do
-  cmds=(list "create x" sync setup "dashboard start --write"); [ "$p" != slow ] || cmds=(list)
+# Linked after the chmod: it follows a link, and would change the system's own program.
+ln -sf "$(type -P true)" "$T/bad/true"
+for p in empty exit0 true the-pin no-version older other-line two-lines fails; do
+  cmds=(list "create x" sync setup "dashboard start --write")
   for c in "${cmds[@]}"; do
     fresh; agent off; touch "$T/data/not-sent"; start=$SECONDS
     # shellcheck disable=SC2086 # the words of the command
@@ -389,6 +390,8 @@ for p in empty exit0 true the-pin no-version older other-line two-lines fails sl
     check "a program that is $p ($c): exit 2, it says old or broken, where and how to build; nothing is touched" '[ $rc -eq 2 ] && has "$T/bad/$p is too old for this script, or broken" && has "go build -C " && [ "$(runs)" -eq 0 ] && no_log ssh-agent && no_log ssh-add && [ -e "$T/data/not-sent" ] && [ $((SECONDS - start)) -lt 15 ]'
   done
 done
+fresh; start=$SECONDS; run env BIFROST_BEADS_CMD="$T/bad/slow" "$B" list
+check "a program that does not answer in time is called that, not old or broken" '[ $rc -eq 2 ] && has "$T/bad/slow did not answer version in 5 seconds" && ! has "too old" && quiet && [ $((SECONDS - start)) -lt 15 ]'
 fresh; touch "$T/data/not-sent"; run env BIFROST_BEADS_CMD="$T/bad/exit0" "$B" status
 check "status shows such a program and why, and takes over no mark" '[ $rc -eq 3 ] && has "$T/bad/exit0 is too old" && [ -e "$T/data/not-sent" ] && has "database:" && has "dashboard:"'
 fresh; cp "$T/bifrost" "$T/bad/relative"; cd "$T/bad" || exit 1; run env BIFROST_BEADS_CMD=./relative "$B" list; cd "$T" || exit 1
@@ -419,6 +422,11 @@ for c in status sync "create x" "dashboard status" "dashboard start"; do
   check "a read-only one gets none ($c)" '[ ! -e "$T/st/held" ]'
 done
 
+fresh; echo rw >"$T/st/dash"; run "$B" dashboard stop
+check "stopping it marks its edits: it is held first, then stopped and released" '[ $rc -eq 0 ] && [ -e "$T/st/not-sent" ] && [ ! -e "$T/st/held" ] && [ ! -e "$T/st/dash" ] && [ "$(call mark | grep -oE -- "--(hold|release)" | paste -sd,)" = --hold,--release ]'
+fresh; echo ro >"$T/st/dash"; run "$B" dashboard stop
+check "stopping a read-only one marks nothing" '[ $rc -eq 0 ] && [ ! -e "$T/st/not-sent" ]'
+
 echo "== the time limit of a bd command"
 fresh; run "$B" create x
 check "a bd command has 120 seconds" 'call bd | grep -q -- "--limit 120 "'
@@ -430,6 +438,13 @@ for n in 124 130 137 143 255; do
   fresh; FAKE_ENDED=$n run "$B" list
   check "a reading command that was ended ($n)" '[ $rc -eq $n ] && has "was ended" && ! has "may have made"'
 done
+
+fresh; FAKE_ENDED=137 run "$B" create x
+check "after 137 the container may run on: wait, then sync" 'has "may run for up to 120 seconds more" && has "wait that long"'
+fresh; FAKE_ENDED=137 run "$B" create x --body-file -
+check "for 600 seconds with standard input" 'has "may run for up to 600 seconds more"'
+fresh; FAKE_ENDED=124 run "$B" create x
+check "124 says that it was ended, with nothing left to wait for" '! has "wait that long"'
 
 echo "== advice that fits this script"
 none="the pull failed: the remote holds no tracker data; if this tracker is new, bifrost-beads sync --first sends it; if not, check the setting remote"
@@ -474,6 +489,11 @@ for v in soon -1 1.5 ""; do
   fresh; TRACKER_LOCK_WAIT="$v" run "$B" create x
   if [ -z "$v" ]; then check "an empty TRACKER_LOCK_WAIT is the default" '[ $rc -eq 0 ] && call bd | grep -q -- "--wait 60 "'
   else check "TRACKER_LOCK_WAIT=$v is refused at the start" '[ $rc -eq 2 ] && has "TRACKER_LOCK_WAIT" && quiet && no_log ssh-add'; fi
+done
+
+for v in 08 09 00007; do
+  fresh; TRACKER_LOCK_WAIT="$v" run "$B" create x
+  check "TRACKER_LOCK_WAIT=$v is a number of seconds" '[ $rc -eq 0 ] && call bd | grep -q -- "--wait $((10#$v)) " && call sync | grep -q -- "--wait $((10#$v))$"'
 done
 
 echo "== bd did not run"

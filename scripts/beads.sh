@@ -98,6 +98,7 @@ ask() { # QUESTION: true on a yes; no answer is a no
 case "${1:-}" in "") bad_usage ;; -h | --help) usage; exit 0 ;; esac
 LOCK_WAIT="${TRACKER_LOCK_WAIT:-60}"
 [[ "$LOCK_WAIT" =~ ^[0-9]{1,5}$ ]] || die "TRACKER_LOCK_WAIT is '$LOCK_WAIT', not a number of seconds (0 to 99999)" 2
+LOCK_WAIT=$((10#$LOCK_WAIT)) # a leading 0 is not octal
 
 # --- settings
 # shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
@@ -277,13 +278,14 @@ build_program() { # the command that builds it, from the checkout of yggdrasil w
 NEED_INTERFACE=1 # of `bifrost-beads version`
 PROGRAM_IS="" PROGRAM_NUMBER="" PROGRAM_WHY=""
 have_program() { # true when PROGRAM is one that this script can use; else PROGRAM_WHY says why not
-  local line
+  local line rc=0
   if [ -z "$PROGRAM_IS" ]; then
     PROGRAM_IS=bad
     if [ -z "$PROGRAM" ]; then PROGRAM_WHY="bifrost-beads is not found (BIFROST_BEADS_CMD, else PATH); build it: $(build_program)"
     elif [[ "$PROGRAM" != /* ]]; then PROGRAM_WHY="bifrost-beads is named as $PROGRAM, which is not an absolute path (BIFROST_BEADS_CMD, else PATH)"
-    elif line="$(timeout -k 1 5 "$PROGRAM" version </dev/null 2>/dev/null)" && [[ "$line" =~ ^bifrost-beads\ ([1-9][0-9]{0,5})$ ]] &&
+    elif line="$(timeout -k 1 5 "$PROGRAM" version </dev/null 2>/dev/null)" || { rc=$?; false; } && [[ "$line" =~ ^bifrost-beads\ ([1-9][0-9]{0,5})$ ]] &&
       [ "${BASH_REMATCH[1]}" -ge "$NEED_INTERFACE" ]; then PROGRAM_IS=good PROGRAM_NUMBER="$line"
+    elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then PROGRAM_WHY="$PROGRAM did not answer version in 5 seconds; see why, or build it: $(build_program)"
     else PROGRAM_WHY="$PROGRAM is too old for this script, or broken: its version does not say bifrost-beads $NEED_INTERFACE or higher; build it: $(build_program)"; fi
   fi
   [ "$PROGRAM_IS" = good ]
@@ -442,7 +444,10 @@ bd_command() {
   program bd "${PSET[@]}" --wait "$LOCK_WAIT" --limit "$limit" ${changes[@]+"${changes[@]}"} -- "$@" || rc=$?
   if [ "$rc" -eq 124 ] || [ "$rc" -ge 128 ]; then
     [ "${#changes[@]}" -gt 0 ] || die "the command was ended (exit $rc)" "$rc"
-    die "the command was ended (exit $rc): it may have made its change, and nothing was synced; the change stays marked. Look with $(self) list or show, then run: $(self) sync" "$rc"
+    local wait=""
+    # podman was killed, so nothing removed the container: it runs until the engine ends it at its limit.
+    [ "$rc" -ne 137 ] || wait=" The container may run for up to $limit seconds more: wait that long."
+    die "the command was ended (exit $rc): it may have made its change, and nothing was synced; the change stays marked.$wait Look with $(self) list or show, then run: $(self) sync" "$rc"
   fi
   case "$rc" in
     0) ;;
@@ -682,7 +687,8 @@ case "$cmd" in
     case "$sub" in
       start) check_port "$PORT"; dash_start "$PORT" "$write" ;;
       stop)
-        if dash_running; then pm stop -t 2 "$DASH" >/dev/null; say "the dashboard is stopped"; else say "the dashboard is not running"; fi
+        # Before it stops: the edits of one that an older script started are marked only by the hold made here.
+        if dash_running; then tend_dashboard; pm stop -t 2 "$DASH" >/dev/null; say "the dashboard is stopped"; else say "the dashboard is not running"; fi
         release ;;
       status)
         if dash_running; then tend_dashboard; say "the dashboard is on http://$(pm container port "$DASH" 3000)"

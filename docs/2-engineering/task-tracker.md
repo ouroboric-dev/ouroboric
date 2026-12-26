@@ -119,8 +119,9 @@ If a line says `the command did not run` or `the sync did not run`, nothing was 
 command again.
 
 A `bd` command has 120 seconds, or 600 seconds when it reads standard input. If a line says `the command was ended`, it
-passed that time or something killed it. It may have made its change, and nothing was synced. Look with
-`scripts/beads.sh list` or `scripts/beads.sh show ID`, then run `scripts/beads.sh sync`.
+passed that time or something killed it. It may have made its change, and nothing was synced. After exit code 137 its
+container may still run for up to the same time, so wait that long first. Then look with `scripts/beads.sh list` or
+`scripts/beads.sh show ID`, and run `scripts/beads.sh sync`.
 
 If a line says `the command may not have run`, the connection to the engine was lost, and the script cannot know. Look with
 `scripts/beads.sh list` or `scripts/beads.sh show ID` before you run the command again, or you can make a task twice.
