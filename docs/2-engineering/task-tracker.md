@@ -132,11 +132,18 @@ If a line says `the command may not have run`, the connection to the engine was 
 of their `umbrella.yaml`. Your `factory.yaml` says how to reach it. Without that entry, `ygg backlog` and `--item` refuse
 and say what is missing, and a run without `--item` does not use the tracker.
 
-A person makes these two statuses one time, for the whole tracker:
+A person makes these two statuses one time, for the whole tracker. `config set` replaces the whole list, so look first:
 
 ```zsh
+scripts/beads.sh config get status.custom
 scripts/beads.sh config set status.custom ready:active,review:wip
 ```
+
+If the first command shows a list, do not run the second line as it is. Set the list that you saw, with `,ready:active,review:wip`
+after it.
+
+A new status needs a place in the stage map of both `umbrella.yaml` files. `ygg backlog list` does not show an item in a
+status that the map does not name, and does not count it (`ou-e7q.17`).
 
 Rules:
 
@@ -171,11 +178,18 @@ Procedure, on a machine that is set up:
          fingerprint: SHA256:THE_FINGERPRINT_OF_STEP_3
    ```
 
-   For the umbrella, add the same entry again with `project: github.com/ouroboric-dev/ouroboric`.
+   For the umbrella, add the same entry again with `project: github.com/ouroboric-dev/ouroboric`. In `engine`, put your own
+   number in place of `1000`: `id -u` prints it.
+
+   WARNING: Only the adapter's sync container gets the socket. Never add it to a sandbox.
 5. Start the agent: `scripts/beads.sh agent start`.
 6. In the project, run `ygg backlog list --config PATH_TO_YOUR_FACTORY_YAML`.
 
 The entry and the script use one database folder, one lock and one key.
+
+The tag `current` moves only when `setup` runs. After the image's recipe changes, `ygg` goes on with the old image until
+then. Run `setup` from your newest checkout. `scripts/beads.sh status` says when `current` is another image than the one
+of your checkout. If `ygg` says that the image `localhost/ouroboric-beads:current` is missing, run `setup` too.
 
 ## If two copies disagree
 

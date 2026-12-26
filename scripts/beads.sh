@@ -627,6 +627,20 @@ setup() { # AUTOSTART
   for x in "${LEFT[@]}"; do echo "  - $x"; done
   return 3
 }
+# stable_status MISSING: says when the stable tag, which a factory.yaml names, is not the image of the recipe. MISSING
+# is 1 when that image is not built.
+stable_status() {
+  local own="" tag
+  tag="$(pm image inspect --format '{{.Id}}' "$STABLE" 2>/dev/null)" || tag=""
+  if [ -z "$tag" ]; then
+    [ "$1" -ne 0 ] || echo "            $STABLE is missing: run: $(self) setup"
+  else
+    [ "$1" -ne 0 ] || own="$(pm image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null)" || own=""
+    [ "$tag" != "$own" ] || return 0
+    echo "            $STABLE is another image: run: $(self) setup"
+  fi
+  [ "$1" -ne 0 ]
+}
 show_status() {
   local rc=0 last="never" img=0 out unsent
   need_outside_repository
@@ -639,6 +653,7 @@ show_status() {
     1) echo "image:      missing (run: $(self) setup)"; rc=3 ;;
     *) echo "image:      the engine does not answer"; rc=3 ;;
   esac
+  [ "$img" -gt 1 ] || stable_status "$img" || rc=3
   if [ -d "$DATA/.beads" ]; then echo "database:   $DATA"; else echo "database:   missing (run: $(self) setup)"; rc=3; fi
   if have_program; then echo "program:    $PROGRAM ($PROGRAM_NUMBER)"; else echo "program:    $PROGRAM_WHY"; rc=3; fi
   if have_program && [ -d "$DATA/.beads" ]; then
