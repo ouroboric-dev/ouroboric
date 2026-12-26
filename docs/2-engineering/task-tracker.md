@@ -61,16 +61,16 @@ them can miss a change that another made. `git worktree list` names the worktree
 `grep -l BIFROST_BEADS_CMD CHECKOUT/scripts/beads.sh`: it prints the file only if the script is new enough.
 
 1. Open a terminal in the umbrella's checkout.
-2. Build `bifrost-beads`:
+2. Build `bifrost-beads` into the folder of your `ygg`, so that your shell finds it:
 
    ```zsh
-   go build -C products/yggdrasil/integrations/bifrost -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
+   go build -C products/yggdrasil/integrations/bifrost -o "$(dirname "$(command -v ygg)")/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
    ```
 
    A fresh worktree of the umbrella has an empty `products/yggdrasil`. Run the command in the umbrella's main checkout,
    or build from the folder that the script's message names.
-3. Make sure that `$(go env GOPATH)/bin` is on your `PATH`, or set `BIFROST_BEADS_CMD` to the program. Use an absolute
-   path.
+   If you have no `ygg`, use another folder that is on your `PATH`.
+3. Run `command -v bifrost-beads`. If it prints nothing, set `BIFROST_BEADS_CMD` to the program, with an absolute path.
 4. Run `scripts/beads.sh setup`.
 5. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
 6. Type the passphrase again when `ssh-add` asks for it.
@@ -125,6 +125,71 @@ container may still run for up to the same time, so wait that long first. Then l
 
 If a line says `the command may not have run`, the connection to the engine was lost, and the script cannot know. Look with
 `scripts/beads.sh list` or `scripts/beads.sh show ID` before you run the command again, or you can make a task twice.
+
+## Use the tracker with `ygg`
+
+`ygg backlog` and `ygg run start --item` read the same tracker. yggdrasil and the umbrella name it in the `tracker` block
+of their `umbrella.yaml`. Your `factory.yaml` says how to reach it. Without that entry, `ygg backlog` and `--item` refuse
+and say what is missing, and a run without `--item` does not use the tracker.
+
+A person makes these two statuses one time, for the whole tracker. `config set` replaces the whole list, so look first:
+
+```zsh
+scripts/beads.sh config get status.custom
+scripts/beads.sh config set status.custom ready:active,review:wip
+```
+
+If the first command shows a list, do not run the second line as it is. Set the list that you saw, with `,ready:active,review:wip`
+after it.
+
+A new status needs a place in the stage map of both `umbrella.yaml` files. `ygg backlog list` does not show an item in a
+status that the map does not name, and does not count it (`ou-e7q.17`).
+
+Rules:
+
+- Only a person marks an item `ready`. A run takes only a `ready` item.
+- Do not mark a blocked item or an epic `ready`: `ygg` does not refuse them yet (`ou-e7q.16`).
+- To drop an item, close it and give the reason. An item that waits for another one is freed only when that one is closed.
+- `scripts/beads.sh ready` lists `open` and `ready` items. Only the `ready` ones can start a run.
+
+Procedure, on a machine that is set up:
+
+1. Build `ygg` and `bifrost-beads` from your checkout of yggdrasil.
+2. Run `scripts/beads.sh setup`. It tags the image `localhost/ouroboric-beads:current`.
+3. Read the fingerprint of the key: `ssh-keygen -lf ~/.ssh/task-tracker-deploy.pub`.
+4. Add the entries below to your `factory.yaml`, which you keep outside every project. Use absolute paths: `ygg` does
+   not read `~`. Keep `sandbox.engine` set, and do not set `sandbox.mounts`, which this way does not take yet.
+
+   ```yaml
+   sandbox:
+     engine: unix:///run/user/1000/podman/podman.sock
+   trackers:
+     - project: github.com/ouroboric-dev/yggdrasil
+       kind: command
+       command: bifrost-beads
+       scope: /ABSOLUTE/HOME/.local/share/ouroboric/beads
+       settings:
+         run: container
+         image: localhost/ouroboric-beads:current
+         name: ouroboric-beads
+         actor: agent
+         remote: git+ssh://git@github.com/ouroboric-dev/task-tracker.git
+         socket: /ABSOLUTE/HOME/.ssh/task-tracker-agent.sock
+         fingerprint: SHA256:THE_FINGERPRINT_OF_STEP_3
+   ```
+
+   For the umbrella, add the same entry again with `project: github.com/ouroboric-dev/ouroboric`. In `engine`, put your own
+   number in place of `1000`: `id -u` prints it.
+
+   WARNING: Only the adapter's sync container gets the socket. Never add it to a sandbox.
+5. Start the agent: `scripts/beads.sh agent start`.
+6. In the project, run `ygg backlog list --config PATH_TO_YOUR_FACTORY_YAML`.
+
+The entry and the script use one database folder, one lock and one key.
+
+The tag `current` moves only when `setup` runs. After the image's recipe changes, `ygg` goes on with the old image until
+then. Run `setup` from your newest checkout. `scripts/beads.sh status` says when `current` is another image than the one
+of your checkout. If `ygg` says that the image `localhost/ouroboric-beads:current` is missing, run `setup` too.
 
 ## If two copies disagree
 

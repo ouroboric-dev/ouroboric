@@ -41,9 +41,9 @@ fresh() { # a machine that is set up, with empty logs
   rm -rf "$T/log" "$T/st" "$T/ssh" "$T/data" "$T/home/.config"; mkdir -p "$T/log" "$T/st" "$T/ssh" "$T/data/.beads"
   printf '{\n  "dolt_mode": "embedded"\n}\n' >"$T/data/.beads/metadata.json"
   echo PRIVATE-CANARY >"$T/ssh/deploy"; echo "ssh-ed25519 AAAA c" >"$T/ssh/deploy.pub"
-  touch "$T/st/image" "$T/st/registered"; agent ready
+  touch "$T/st/image" "$T/st/registered"; echo sha-new >"$T/st/current"; agent ready
 }
-bare() { fresh; rm -rf "$T/ssh" "$T/data" "$T/st/image" "$T/st/registered"; echo off >"$T/st/agent"; }   # nothing is there
+bare() { fresh; rm -rf "$T/ssh" "$T/data" "$T/st/image" "$T/st/current" "$T/st/registered"; echo off >"$T/st/agent"; }   # nothing is there
 
 export FAKE_T="$T" BIFROST_BEADS_CMD="$T/bifrost" YGG_ENGINE_SH="$T/engine.sh" TRACKER_CONFIG="$T/beads.json" TMPDIR="$T/tmp"
 mkdir -p "$T/tmp"
@@ -85,6 +85,8 @@ st="$FAKE_T/st"
 echo "$*" >>"$FAKE_T/log/podman"
 case "$1 $2" in
   "image exists") [ -e "$st/image" ] ;;
+  "tag "*) [ -z "$FAKE_TAG_FAILS" ] && [ -e "$st/image" ] && echo sha-new >"$st/current" ;;
+  "image inspect") case "$5" in *:current) cat "$st/current" 2>/dev/null ;; *) [ -e "$st/image" ] && echo sha-new ;; esac ;;
   "network exists") [ -e "$st/network" ] ;;
   "network create") touch "$st/network" ;;
   "network inspect") echo "${FAKE_INTERNAL:-true}" ;;
@@ -351,6 +353,9 @@ fresh; agent off; run env BIFROST_BEADS_CMD= "$B" agent status
 check "agent works without it" '[ $rc -eq 3 ] && has "not running"'
 fresh; run env BIFROST_BEADS_CMD= "$B" status
 check "status says that it is missing, beside what it can still tell" '[ $rc -eq 3 ] && has "bifrost-beads is not found" && has "agent:" && has "image:" && has "database:" && has "dashboard:"'
+fresh; mkdir -p "$T/with ygg"; printf '#!/bin/sh\n' > "$T/with ygg/ygg"; chmod +x "$T/with ygg/ygg"
+run env BIFROST_BEADS_CMD="$T/none" PATH="$T/with ygg:$PATH" "$B" status
+check "the build command puts the program beside ygg, where the shell finds it" 'has "/with\\ ygg/bifrost-beads ./trackers/beads/cmd/bifrost-beads"'
 fresh; mkdir -p "$T/path"; cp "$T/bifrost" "$T/path/bifrost-beads"; run env BIFROST_BEADS_CMD= PATH="$T/path:$PATH" "$B" status
 check "else it is found on PATH" '[ $rc -eq 0 ] && plogged "status"'
 
@@ -660,6 +665,23 @@ bare; FAKE_ENGINE_DOWN=1 tty $'y\n' "$B" setup
 check "an engine that does not answer stops setup before anything changes" '[ $rc -eq 2 ] && [ ! -e "$T/ssh" ] && no_log ssh-keygen'
 
 echo "== the image"
+tagged() { grep -qE "^tag localhost/ouroboric-beads:bd1\.4\.2-[0-9a-f]{12} localhost/ouroboric-beads:current$" "$T/log/podman"; }
+fresh; rm "$T/st/image"; run "$B" setup
+check "setup gives the image it built the stable tag, after the build" '[ $rc -eq 0 ] && tagged && [ "$(grep -nE "^(build|tag) " "$T/log/podman" | tail -1 | cut -d: -f2 | cut -c1-4)" = "tag " ]'
+fresh; run "$B" setup
+check "setup moves the stable tag to an image that is there already" '[ $rc -eq 0 ] && tagged && ! logged "build "'
+fresh; FAKE_TAG_FAILS=1 run "$B" setup
+check "a stable tag that cannot be given is left to do, exit 3, and named" '[ $rc -eq 3 ] && has "left to do" && has "ouroboric-beads:current"'
+fresh; rm "$T/st/image"; FAKE_BUILD_FAILS=1 run "$B" setup
+check "a build that fails moves no tag" '! grep -q "^tag " "$T/log/podman"'
+fresh; run "$B" status
+check "status says nothing of current while it is the image of the recipe" '[ $rc -eq 0 ] && ! has "current"'
+echo sha-old >"$T/st/current"; run "$B" status
+check "status says that current is another image, and names setup: exit 3" '[ $rc -eq 3 ] && has "ouroboric-beads:current is another image: run: " && has "beads.sh setup"'
+rm "$T/st/image"; run "$B" status
+check "so it does when the image of the recipe is not built yet" '[ $rc -eq 3 ] && has "ouroboric-beads:current is another image: run: "'
+fresh; rm "$T/st/current"; run "$B" status
+check "status says that current is missing, and names setup: exit 3" '[ $rc -eq 3 ] && has "ouroboric-beads:current is missing: run: " && has "beads.sh setup"'
 fresh; rm "$T/st/image"; run "$B" setup
 check "the build: at most 4 CPUs and 4 GB, both steps" '[ "$(grep -c "^build " "$T/log/podman")" -eq 2 ] && [ "$(grep "^build " "$T/log/podman" | grep -c -- "--cpu-period 100000 --cpu-quota 400000 --memory 4g ")" -eq 2 ]'
 check "the build never gets the socket" '! grep "^build " "$T/log/podman" | grep -qE "agent.sock|SSH_AUTH_SOCK|--ssh"'

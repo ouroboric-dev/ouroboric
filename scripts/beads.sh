@@ -8,7 +8,8 @@
 #                                       when it is missing (ssh-keygen asks for the passphrase), starts the agent and
 #                                       loads the key, asks GitHub whether it takes the key (when not, it prints the
 #                                       `gh repo deploy-key add` command and runs it only on a yes, with your own gh
-#                                       login), builds the image when its tag is missing, clones the database when there
+#                                       login), builds the image when its tag is missing, tags it
+#                                       localhost/ouroboric-beads:current (what a factory.yaml names), clones the database when there
 #                                       is none, and offers the autostart (--autostart: installs it without asking). It
 #                                       prints what it did and what is left; exit 3 when a step is left to you
 #   beads.sh setup --check-host-key     only compare the pinned host key with https://api.github.com/meta (exit 1 when
@@ -147,6 +148,7 @@ done
 recipe_id() { { cat "$RECIPE/Containerfile" "$RECIPE/known_hosts" "$RECIPE/ssh_config" "$RECIPE"/*.patch; echo "$SCOTTY_COMMIT $NODE_IMAGE $BD_VERSION $BD_SHA256_AMD64 $BD_SHA256_ARM64"; } | sha256sum | cut -c1-12; }
 RECIPE_ID="$(recipe_id)"
 IMAGE="localhost/$NAME:bd$BD_VERSION-$RECIPE_ID"
+STABLE="localhost/$NAME:current" # setup moves it to IMAGE
 UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT"
 
 # --- the agent
@@ -271,9 +273,11 @@ autostart_off() {
 
 # --- bifrost-beads
 PROGRAM="$(command -v -- "${BIFROST_BEADS_CMD:-bifrost-beads}" 2>/dev/null)" || PROGRAM=""
-build_program() { # the command that builds it, from the checkout of yggdrasil whose scripts this one uses
+build_program() { # the command that builds it, from the checkout of yggdrasil whose scripts this one uses, to where ygg is
+  local ygg out
   # shellcheck disable=SC2016 # the person's shell expands it
-  printf 'go build -C %q -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost"
+  if ygg="$(type -P ygg)"; then out="$(printf %q "$(dirname "$ygg")/bifrost-beads")"; else out='"$(go env GOPATH)/bin/bifrost-beads"'; fi
+  printf 'go build -C %q -o %s ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost" "$out"
 }
 NEED_INTERFACE=1 # of `bifrost-beads version`
 PROGRAM_IS="" PROGRAM_NUMBER="" PROGRAM_WHY=""
@@ -601,6 +605,11 @@ setup() { # AUTOSTART
   if exists image "$IMAGE"; then say "image: $IMAGE is there"
   elif [ "$AG" != ready ]; then left "build the image, when the agent holds the key: $(self) setup"
   else build_image; say "image: built $IMAGE"; fi
+  # A factory.yaml names the image by this tag, which does not change with the recipe.
+  if exists image "$IMAGE"; then
+    if pm tag "$IMAGE" "$STABLE"; then say "image: tagged $STABLE"
+    else left "give the image its stable tag $STABLE: $(self) setup"; fi
+  fi
 
   if [ -d "$DATA/.beads" ]; then say "database: $DATA is there"
   elif [ "$GH" = tracker ]; then clone_database; say "database: cloned $REPO into $DATA"
@@ -620,6 +629,20 @@ setup() { # AUTOSTART
   for x in "${LEFT[@]}"; do echo "  - $x"; done
   return 3
 }
+# stable_status MISSING: says when the stable tag, which a factory.yaml names, is not the image of the recipe. MISSING
+# is 1 when that image is not built.
+stable_status() {
+  local own="" tag
+  tag="$(pm image inspect --format '{{.Id}}' "$STABLE" 2>/dev/null)" || tag=""
+  if [ -z "$tag" ]; then
+    [ "$1" -ne 0 ] || echo "            $STABLE is missing: run: $(self) setup"
+  else
+    [ "$1" -ne 0 ] || own="$(pm image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null)" || own=""
+    [ "$tag" != "$own" ] || return 0
+    echo "            $STABLE is another image: run: $(self) setup"
+  fi
+  [ "$1" -ne 0 ]
+}
 show_status() {
   local rc=0 last="never" img=0 out unsent
   need_outside_repository
@@ -632,6 +655,7 @@ show_status() {
     1) echo "image:      missing (run: $(self) setup)"; rc=3 ;;
     *) echo "image:      the engine does not answer"; rc=3 ;;
   esac
+  [ "$img" -gt 1 ] || stable_status "$img" || rc=3
   if [ -d "$DATA/.beads" ]; then echo "database:   $DATA"; else echo "database:   missing (run: $(self) setup)"; rc=3; fi
   if have_program; then echo "program:    $PROGRAM ($PROGRAM_NUMBER)"; else echo "program:    $PROGRAM_WHY"; rc=3; fi
   if have_program && [ -d "$DATA/.beads" ]; then
