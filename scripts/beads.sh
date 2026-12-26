@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The company's task tracker: Beads (bd) in a container, on a database that syncs with a GitHub repository over SSH.
-# The page for operators is docs/2-engineering/task-tracker.md.
+# The page for operators is docs/2-engineering/task-tracker.md. bd runs and syncs through bifrost-beads, Bifrost's
+# adapter for beads: it owns the containers, the checks of the data folder, the lock and the marks of unsent changes.
+# It is BIFROST_BEADS_CMD, else bifrost-beads on PATH.
 #   beads.sh setup [--autostart]        the first-time setup, safe to run again: checks the engine, makes the deploy key
 #                                       when it is missing (ssh-keygen asks for the passphrase), starts the agent and
 #                                       loads the key, asks GitHub whether it takes the key (when not, it prints the
@@ -28,9 +30,9 @@
 # the deploy key: on a terminal the script asks whether to start the agent and load the key; without one it exits 3 and
 # prints the command.
 # This script never reads, prints, copies or mounts the private key: ssh-keygen and ssh-add get its path, gh the .pub.
-# The agent's socket is mounted only into the containers that sync (pull, push, the first clone), which are also the only
-# ones of bd with a network. Any process that reaches the socket can push to the repository: never give it to another
-# container.
+# The agent's socket is given only to bifrost-beads, which mounts it only into the containers that sync (pull, push,
+# the first clone), the only ones of bd with a network. Any process that reaches the socket can push to the repository:
+# never give it to another container.
 # Settings, each from the environment, else from the config file, else the default:
 #   TRACKER_REPO    repository   ouroboric-dev/task-tracker
 #   TRACKER_KEY     key          ~/.ssh/task-tracker-deploy
@@ -259,12 +261,51 @@ autostart_off() {
   say "the autostart is removed; an agent that runs now goes on until you stop it or log out"
 }
 
+# --- bifrost-beads
+PROGRAM="$(command -v -- "${BIFROST_BEADS_CMD:-bifrost-beads}" 2>/dev/null)" || PROGRAM=""
+build_program() { # the command that builds it, from the checkout of yggdrasil whose scripts this one uses
+  # shellcheck disable=SC2016 # the person's shell expands it
+  printf 'go build -C %q -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost"
+}
+no_program() { echo "bifrost-beads is not found (BIFROST_BEADS_CMD, else PATH); build it: $(build_program)"; }
+need_program() { [ -n "$PROGRAM" ] || die "$(no_program)" 2; } # before anything that starts
+# A tracker that syncs lies outside every repository, which bifrost-beads refuses at each command. A link is followed.
+need_outside_repository() {
+  local d
+  for d in "$DATA" "$(readlink -m -- "$DATA")"; do
+    while :; do
+      [ ! -e "$d/.git" ] || die "the data folder $DATA lies in the repository $d, where a tracker cannot sync; choose another data folder (TRACKER_DATA, or data in the config file)" 2
+      [ "$d" != / ] && [ -n "$d" ] || break
+      d="$(dirname "$d")"
+    done
+  done
+}
+# The settings of an entry that syncs. PSET is for the containers; HSET only for the marks, which need no engine.
+HSET=(--scope "$DATA" --set sync=yes)
+PSET=()
+container_settings() { # after need_agent, so the public key is there
+  local print
+  print="$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')"
+  PSET=(--scope "$DATA" --set run=container --set "image=$IMAGE" --set "name=$NAME" --set "actor=${ACTOR:-agent}"
+    --set "socket=$SOCK" --set "remote=git+ssh://git@github.com/$REPO.git" --set "fingerprint=$print")
+}
+program() { "$engine_sh" run -- "$PROGRAM" "$@"; } # COMMAND ARGS...: in the engine's environment
+# An earlier version of this script marked an unsent change in the data folder.
+old_mark() {
+  [ -n "$PROGRAM" ] && [ -e "$DATA/not-sent" ] || return 0
+  if "$PROGRAM" mark "${HSET[@]}"; then rm -f -- "$DATA/not-sent" "$DATA/lock" "$DATA/last-sync"
+  else warn "$DATA/not-sent says that a change may be unsent, and it cannot be taken over; run: $(self) sync"; fi
+}
+# A dashboard that writes is marked as held for as long as it runs; one that ended by itself is released here.
+release() { [ -z "$PROGRAM" ] || [ ! -d "$DATA" ] || "$PROGRAM" mark "${HSET[@]}" --release || warn "the mark of the dashboard's edits could not be released"; }
+release_if_ended() { dash_running || release; }
+
 # --- containers
 pm() { "$engine_sh" run -- podman "$@"; }
 engine_ok() { "$engine_sh" check >/dev/null 2>&1; }
 LIMITS=(--cpus 1 --memory 1g --userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --pull=never)
-# The environment of every container that runs bd, the dashboard's too. bd runs no hook, takes no git repository of the
-# data folder and sends no usage event, and neither does the Dolt engine in it. git and ssh use the image's own settings
+# The environment of the dashboard's container, which runs bd; bifrost-beads sets its own containers' alike. bd runs no
+# hook, takes no git repository of the data folder and sends no usage event, and neither does the Dolt engine in it. git and ssh use the image's own settings
 # and no others, git speaks ssh only and runs no hook, and Dolt's own ssh transport starts nothing.
 BD_ENV=(
   -e GIT_DIR=/dev/null -e BD_NO_HOOKS=1 -e BD_DISABLE_METRICS=1 -e DOLT_METRICS_DISABLED=1
@@ -272,91 +313,23 @@ BD_ENV=(
   -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_NOSYSTEM=1 -e GIT_ALLOW_PROTOCOL=ssh
   -e "GIT_SSH_COMMAND=ssh -F /etc/ssh/ssh_config.d/00-ouroboric.conf" -e DOLT_SSH_COMMAND=/bin/false
 )
-# A sync starts only when the data folder is as git and bd write it, and the database has one remote: the repository of
-# the settings.
-# The seconds after which the engine ends a bd container by itself, when this script was killed and cannot. A healthy
-# push or pull takes some 10 seconds and a first clone 8; the database and so these times grow.
-# A command that reads standard input can wait for a person who types.
-BD_SECONDS=120
-STDIN_SECONDS=600
-CLONE_SECONDS=600
-check_folder() { # DATA: before each container that syncs; true, or WHY_SYNC names the file and what a person does
-  local out rc=0
-  command -v python3 >/dev/null 2>&1 || { WHY_SYNC="python3 is not installed, and it checks the data folder; a person installs it"; return 1; }
-  out="$(python3 -I "$RECIPE/check_folder.py" "$1" "$REPO" 2>/dev/null)" || rc=$?
-  [ "$rc" -ne 0 ] || return 0
-  WHY_SYNC="the data folder could not be checked (python3 exit $rc); a person runs scripts/beads/check_folder.py on it to see why"
-  [ "$rc" -ne 1 ] || [ -z "$out" ] || WHY_SYNC="$out"
-  return 1
-}
-check_remote() { # DATA FILE: asked with no network; one remote, origin, which is what bd pulls from and pushes to
-  local rc=0 got url="git+ssh://git@github.com/$REPO.git"
-  bd_run "$1" offline --json dolt remote list </dev/null >"$2" 2>/dev/null || rc=$?
-  [ "$rc" -eq 0 ] || { WHY_SYNC="the remote of the database cannot be listed: ${TIMED_OUT:-bd ended with exit $rc}"; return 1; }
-  got="$(sed 's/^ *//' "$2" 2>/dev/null | tr -d '\n' 2>/dev/null)"
-  [ "$got" = "[{\"name\": \"origin\",\"url\": \"$url\",\"sql_url\": \"$url\",\"status\": \"ok\"}]" ] ||
-    { WHY_SYNC="the database does not have exactly the remote of the settings ($url), or its remotes cannot be read; look with: $(self) dolt remote list"; return 1; }
-}
-bd_run() { # DATA offline|online BD-ARGS...: HOME is a folder that exists, since bd's clone fails without one
-  local data="$1" mode="$2" a stdin=() link=(--network none) limit="$BD_SECONDS" start rc=0; shift 2
-  for a in "$@"; do case "$a" in - | *=-) stdin=(-i) ;; esac; done
-  [ "${#stdin[@]}" -eq 0 ] || [ "$limit" -ge "$STDIN_SECONDS" ] || limit="$STDIN_SECONDS"
-  [ "$mode" = offline ] || link=(-e SSH_AUTH_SOCK=/agent.sock -v "$SOCK:/agent.sock")
-  start=$SECONDS TIMED_OUT=""
-  pm run ${stdin[@]+"${stdin[@]}"} --rm --name "$NAME-bd-$$-$RANDOM" --timeout "$limit" "${LIMITS[@]}" "${link[@]}" "${BD_ENV[@]}" \
-    -e HOME=/tmp -e BEADS_DIR=/data/.beads -e "BEADS_ACTOR=${ACTOR:-agent}" -e BD_NON_INTERACTIVE=1 \
-    -v "$data:/data:z" -w /data --entrypoint bd "$IMAGE" "$@" || rc=$?
-  # The engine's exit for a container that it stopped is 255.
-  [ "$rc" -ne 255 ] || [ "$((SECONDS - start))" -lt "$limit" ] || TIMED_OUT="the time limit of $limit seconds ended the command"
-  return "$rc"
-}
 need_database() { [ -d "$DATA/.beads" ] || die "there is no database in $DATA; run: $(self) setup" 3; }
 
-# The lock keeps a sync apart from the changing commands: they share it, a sync has it alone. So a good sync, which removes
-# the mark `not-sent`, never removes the mark of a change that it did not send.
-lock() { # -s|-x: false when it is not free in time
-  exec 9>"$DATA/lock"
-  flock "$1" -w "${TRACKER_LOCK_WAIT:-60}" 9
-}
-unlock() { exec 9>&-; }
 not_synced() { echo "NOT SYNCED: $1" >&2; }
-sync_now() { # pull, then push; on a failure one line that starts NOT SYNCED: and 1
-  local out reason step rc safe="your changes are safe on this machine"
-  touch "$DATA/not-sent"
-  if ! lock -x; then unlock; not_synced "another command of the tracker is still running; $safe; run: $(self) sync"; return 1; fi
-  if ! out="$(mktemp 2>/dev/null)"; then unlock; not_synced "no temporary file can be made; $safe; run: $(self) sync"; return 1; fi
-  if ! check_folder "$DATA" || ! check_remote "$DATA" "$out"; then
-    rm -f -- "$out"; unlock
-    not_synced "$WHY_SYNC; $safe; then run: $(self) sync"
-    return 1
-  fi
-  for step in pull push; do
-    if ! check_folder "$DATA"; then # before each step: the folder can change between them
-      rm -f -- "$out"; unlock
-      not_synced "$WHY_SYNC; $safe; then run: $(self) sync"
-      return 1
-    fi
-    rc=0; bd_run "$DATA" online dolt "$step" </dev/null >"$out" 2>&1 || rc=$?
-    # bd also exits 0 when it has nowhere to pull from or push to, so only its own "complete" counts.
-    if [ "$rc" -eq 0 ] && grep -qix "$step complete\." "$out"; then
-      grep '^Notice:' "$out" >&2 || true # what bd merged by itself
-      continue
-    fi
-    tr -cd '[:print:]\n' 2>/dev/null <"$out" | grep '[^[:space:]]' >"$out.text" || true
-    # The error line: bd may print a long guide after it.
-    if [ "$rc" -eq 0 ]; then reason="$(grep -m 1 -iE 'no remote|disabled|skipping' "$out.text" || echo "bd did not say that the $step is complete")"
-    else reason="$(grep -m 1 '^Error:' "$out.text" || tail -n 1 "$out.text")"; fi
-    rm -f -- "$out" "$out.text"; unlock
-    reason="${reason#Error: }"; reason="${TIMED_OUT:-${reason:-the $step failed}}"
-    if [ "$rc" -eq 0 ]; then not_synced "$reason; $safe, but this database does not sync with a repository: correct that, then run: $(self) sync"
-    elif [ "$step" = pull ] && grep -qi 'merge conflict' <<<"$reason"; then
-      not_synced "this machine's copy and the repository's disagree ($reason); nothing was changed on either side; a person must decide: see 'If two copies disagree' in docs/2-engineering/task-tracker.md"
-    else not_synced "$reason; $safe; run: $(self) sync"; fi
-    return 1
-  done
-  rm -f -- "$out" "$DATA/not-sent"; unlock
-  date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
-  say "synced: pulled, then pushed" >&2
+sync_now() { # pull, then push, by bifrost-beads; on a failure one line that starts NOT SYNCED: and 1
+  local out rc=0 why safe="your changes are safe on this machine"
+  out="$(program sync "${PSET[@]}" --wait "${TRACKER_LOCK_WAIT:-60}" 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then say "synced: pulled, then pushed" >&2; return 0; fi
+  why="$(grep -m 1 -E '^(not synced|bifrost-beads): ' <<<"$out")" || why="$(tail -n 1 <<<"$out")"
+  why="${why#not synced: }"; why="${why#bifrost-beads: }"; why="${why:-bifrost-beads ended with exit $rc}"
+  case "$why" in
+    *"a person must decide"*)
+      not_synced "this machine's copy and the repository's disagree (${why#*must decide: }); nothing was changed on either side; a person must decide: see 'If two copies disagree' in docs/2-engineering/task-tracker.md" ;;
+    *"No remote is configured"* | *"disabled"* | *"skipping"*)
+      not_synced "$why; $safe, but this database does not sync with a repository: correct that, then run: $(self) sync" ;;
+    *) not_synced "$why; $safe; run: $(self) sync" ;;
+  esac
+  return 1
 }
 
 # reads ARGS...: true only when the whole command line is known to read (bd 1.4.2's command reference). What is not known
@@ -391,34 +364,32 @@ reads() {
   esac
 }
 bd_command() {
-  local rc=0 changes="" lost=""
+  local rc=0 changes=() lost=""
   case "${1:-} ${2:-}" in
     "dolt push" | "dolt pull") die "a bd command has no network here; run: $(self) sync" 2 ;;
   esac
+  need_program
   need_agent
   need_database
-  reads "$@" || changes=yes
-  # Marked before it runs, so that a command that is interrupted before its sync shows in `status`. Only a good sync removes
-  # the mark. When the lock is not free in time, the command goes on: a person's work does not wait for a sync that hangs.
-  if [ -n "$changes" ]; then lock -s || true; touch "$DATA/not-sent"; fi
-  bd_run "$DATA" offline "$@" || rc=$?
-  [ -z "$changes" ] || unlock
-  [ -z "$TIMED_OUT" ] || warn "$TIMED_OUT${changes:+; it may have made its change; look with \`list\` or \`show\`}"
+  container_settings
+  old_mark
+  reads "$@" || changes=(--changes)
+  program bd "${PSET[@]}" --wait "${TRACKER_LOCK_WAIT:-60}" ${changes[@]+"${changes[@]}"} -- "$@" || rc=$?
   case "$rc" in
     0) ;;
     126 | 127) die "the command did not run: bd could not be started (podman exit $rc)" "$rc" ;;
-    *) # podman's 125, or an engine that is gone: whether bd ran before that is not known
+    *) # podman's 125 or a refusal of bifrost-beads, or an engine that is gone: whether bd ran is not known
       if ! engine_ok; then lost="the engine does not answer"
       elif [ "$rc" -eq 125 ]; then
         if ! pm image exists "$IMAGE" >/dev/null 2>&1; then die "the command did not run: the image $IMAGE is missing; run: $(self) setup" 3; fi
-        lost="podman failed (exit 125)"
+        lost="bifrost-beads or podman failed (exit 125)"
       fi ;;
   esac
   if [ -n "$lost" ]; then
-    [ -n "$changes" ] || die "the command did not finish: $lost" "$rc"
+    [ "${#changes[@]}" -gt 0 ] || die "the command did not finish: $lost" "$rc"
     die "the command may not have run: $lost. When that is fixed, look with $(self) list or show before you repeat it" "$rc"
   fi
-  if [ -n "$changes" ] && [ -z "${TRACKER_NO_SYNC:-}" ]; then sync_now || true; fi
+  if [ "${#changes[@]}" -gt 0 ] && [ -z "${TRACKER_NO_SYNC:-}" ]; then sync_now || true; fi
   exit "$rc"
 }
 
@@ -437,16 +408,20 @@ exists() { # KIND REF: podman's yes (0) or no (1); any other answer is an engine
 dash_start() { # PORT WRITE
   local mode=(-e SCOTTY_READ_ONLY=1)
   [ -z "$2" ] || mode=()
+  [ -z "$2" ] || need_program
   need_agent
   need_database
+  old_mark
   if dash_running; then say "the dashboard is already running on http://$(pm container port "$DASH" 3000); to change it, run $(self) dashboard stop first"; return 0; fi
   exists image "$IMAGE" || die "the image $IMAGE is missing; run: $(self) setup" 3
   exists network "$DASH" || pm network create --internal "$DASH" >/dev/null || die "the network $DASH could not be made"
   [ "$(pm network inspect --format '{{.Internal}}' "$DASH")" = true ] || die "the network $DASH is not internal, so the dashboard would have a route out; remove it, then start again"
+  release
+  # Held before it starts: an edit there is not seen here.
+  [ -z "$2" ] || "$PROGRAM" mark "${HSET[@]}" --hold || die "the dashboard's edits cannot be marked, so it is not started"
   pm run -d --rm --name "$DASH" "${LIMITS[@]}" "${BD_ENV[@]}" --network "$DASH" -p "127.0.0.1:$1:3000" ${mode[@]+"${mode[@]}"} \
     -e "BEADS_ACTOR=${ACTOR:-dashboard}" -e BEADS_REPO=/ouroboric -e POSTHOG_KEY= \
-    -v "$DATA:/ouroboric:z" "$IMAGE" >/dev/null || die "the dashboard did not start"
-  [ -z "$2" ] || touch "$DATA/not-sent" # an edit there is not seen here
+    -v "$DATA:/ouroboric:z" "$IMAGE" >/dev/null || { [ -z "$2" ] || release; die "the dashboard did not start"; }
   say "the dashboard is on http://127.0.0.1:$1 ($([ -n "$2" ] && echo "you can edit; run $(self) sync to send the edits" || echo "read-only"))"
 }
 
@@ -495,22 +470,15 @@ build_image() {
     --build-arg "BD_SHA256_AMD64=$BD_SHA256_AMD64" --build-arg "BD_SHA256_ARM64=$BD_SHA256_ARM64" -f "$src/Dockerfile" "$src" || die "the build failed"
   pm build "${limits[@]}" --pull=never -t "$IMAGE" --build-arg "BASE=$base" -f "$RECIPE/Containerfile" "$RECIPE" || die "the build failed"
 }
-clone_database() { # into a new folder, moved into place when it is whole: a half-made database never looks like one
-  local new rc=0
+clone_database() { # bifrost-beads moves the copy into place only when it is whole and a sync would run with it
   mkdir -p "$DATA"
-  new="$(mktemp -d "$DATA.new.XXXXXX" 2>/dev/null)" || die "no folder can be made beside $DATA"
-  mkdir -m 700 "$new/.beads"
-  printf 'sync:\n  remote: "git+ssh://git@github.com/%s.git"\n' "$REPO" >"$new/.beads/config.yaml"
-  # Nothing to check before it: the folder is new, no other container mounts it, and it holds only the config above.
-  BD_SECONDS="$CLONE_SECONDS" bd_run "$new" online bootstrap --yes </dev/null >&2 || rc=$?
-  if [ "$rc" -ne 0 ] || [ ! -e "$new/.beads/metadata.json" ]; then rm -rf -- "$new"; die "the database could not be cloned from $REPO${TIMED_OUT:+: $TIMED_OUT}"; fi
-  if ! check_remote "$new" "$new/remotes"; then rm -rf -- "$new"; die "the database could not be cloned from $REPO: $WHY_SYNC"; fi
-  mv -T -- "$new/.beads" "$DATA/.beads"
-  rm -rf -- "$new" # bd leaves a lock file beside .beads
-  date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
+  container_settings
+  program bootstrap "${PSET[@]}" >&2 || die "the database could not be cloned from $REPO"
 }
 setup() { # AUTOSTART
   local add rc x
+  need_program
+  need_outside_repository
   "$engine_sh" check >/dev/null || die "the engine does not answer; nothing was changed" 2
   say "engine: it answers"
 
@@ -571,7 +539,7 @@ setup() { # AUTOSTART
   return 3
 }
 show_status() {
-  local rc=0 last="never" img=0
+  local rc=0 last="never" img=0 out unsent
   agent_state
   echo "agent:      $WHY"
   [ "$AG" = ready ] || rc=3
@@ -581,13 +549,19 @@ show_status() {
     1) echo "image:      missing (run: $(self) setup)"; rc=3 ;;
     *) echo "image:      the engine does not answer"; rc=3 ;;
   esac
-  if [ -d "$DATA/.beads" ]; then
-    echo "database:   $DATA"
-    if check_folder "$DATA"; then echo "sync check: ok"; else echo "sync check: $WHY_SYNC"; rc=3; fi
-  else echo "database:   missing (run: $(self) setup)"; rc=3; fi
-  [ ! -s "$DATA/last-sync" ] || last="$(cat "$DATA/last-sync")"
-  [ ! -e "$DATA/not-sent" ] || last="$last; there may be changes that are not sent (run: $(self) sync)"
-  echo "last sync:  $last"
+  if [ -d "$DATA/.beads" ]; then echo "database:   $DATA"; else echo "database:   missing (run: $(self) setup)"; rc=3; fi
+  if [ -z "$PROGRAM" ]; then no_program; rc=3
+  elif [ -d "$DATA/.beads" ]; then
+    old_mark
+    [ "$img" -gt 1 ] || release_if_ended
+    echo "sync check: not known: bifrost-beads checks the data folder only when it syncs (run: $(self) sync)"
+    if out="$("$PROGRAM" status "${HSET[@]}")"; then
+      last="$(sed -n 's/^last sync: //p' <<<"$out")"
+      unsent="$(sed -n 's/^unsent change: //p' <<<"$out")"
+      [ "$unsent" = no ] || last="$last; there may be changes that are not sent (run: $(self) sync)"
+    else last="not known"; rc=3; fi
+    echo "last sync:  $last"
+  fi
   if [ "$img" -gt 1 ]; then echo "dashboard:  the engine does not answer"
   elif dash_running; then echo "dashboard:  http://$(pm container port "$DASH" 3000)"
   else echo "dashboard:  not running"; fi
@@ -611,8 +585,9 @@ case "$cmd" in
     esac ;;
   sync)
     [ $# -eq 1 ] || bad_usage
-    need_agent; need_database
+    need_program; need_agent; need_database
     engine_ok || die "the engine does not answer; nothing was synced" 2
+    container_settings; old_mark; release_if_ended
     sync_now ;;
   status) [ $# -eq 1 ] || bad_usage; show_status ;;
   dashboard)
@@ -628,8 +603,10 @@ case "$cmd" in
     done
     case "$sub" in
       start) check_port "$PORT"; dash_start "$PORT" "$write" ;;
-      stop) if dash_running; then pm stop -t 2 "$DASH" >/dev/null; say "the dashboard is stopped"; else say "the dashboard is not running"; fi ;;
-      status) if dash_running; then say "the dashboard is on http://$(pm container port "$DASH" 3000)"; else say "the dashboard is not running"; exit 3; fi ;;
+      stop)
+        if dash_running; then pm stop -t 2 "$DASH" >/dev/null; say "the dashboard is stopped"; else say "the dashboard is not running"; fi
+        release ;;
+      status) if dash_running; then say "the dashboard is on http://$(pm container port "$DASH" 3000)"; else release; say "the dashboard is not running"; exit 3; fi ;;
       *) bad_usage ;;
     esac ;;
   bd) shift; [ $# -gt 0 ] || bad_usage; bd_command "$@" ;;
