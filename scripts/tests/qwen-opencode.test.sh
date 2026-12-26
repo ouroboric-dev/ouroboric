@@ -64,7 +64,11 @@ check "the model and the small model are both the local one; sharing and updates
 check "run gets --standalone, so a background service with an older config is never used" \
   eval '[ "$(cat "$T/args")" = "$(printf "run\n--standalone\nhi there")" ]'
 check "OpenCode does not read ~/.claude (the work account) or outside skills, and does not update, share or fetch models" \
-  eval 'envhas OPENCODE_DISABLE_CLAUDE_CODE=1 && envhas OPENCODE_DISABLE_EXTERNAL_SKILLS=1 && envhas OPENCODE_DISABLE_AUTOUPDATE=true && envhas OPENCODE_DISABLE_SHARE=true && envhas OPENCODE_DISABLE_MODELS_FETCH=true'
+  eval 'envhas OPENCODE_DISABLE_CLAUDE_CODE=1 && envhas OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 && envhas OPENCODE_DISABLE_AUTOUPDATE=true && envhas OPENCODE_DISABLE_MODELS_FETCH=true && ! grep -q "OPENCODE_DISABLE_EXTERNAL_SKILLS\|OPENCODE_DISABLE_SHARE" "$T/env"'
+# OpenCode 2.x names the labels in the config from the model's name, not from Qwen: a glimmer list says Glimmer.
+QWEN_ALIAS=glimmer-1.5 QWEN_CTX=102400 run bash "$O" run hi
+check "a list with another model name gets no Qwen label in the config" \
+  eval '[ $rc = 0 ] && conf "\"Qwen\" not in json.dumps(c)" && conf "c[\"model\"] == \"qwen-local/glimmer-1.5\""'
 check "no cloud credential from the caller's shell reaches opencode" \
   eval '[ -e "$T/env" ] && ! grep -Eq "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=" "$T/env"'
 
