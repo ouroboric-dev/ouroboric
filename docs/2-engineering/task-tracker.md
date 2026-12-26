@@ -222,7 +222,7 @@ containers that sync.
 - `status` cannot see an edit that you make in the dashboard after you switch read-only off in the page.
 - `status` cannot say if the next sync accepts the database folder.
 - Two machines can change the same task before they sync. `bd` merges the changes when it can. If both changed the same
-  field, the later change replaces the earlier one. The sync does not show this.
+  field, the later change replaces the earlier one, and the sync prints a line that starts with `Notice:`.
 - A conflict that `bd` cannot merge needs a person: see [If two copies disagree](#if-two-copies-disagree).
 - The script does not start a new tracker in an empty repository. It clones one that exists.
 - On a host that enforces SELinux, a container cannot use the agent's socket, so a sync fails. The script does not

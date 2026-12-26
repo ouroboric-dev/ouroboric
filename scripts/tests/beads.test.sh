@@ -120,6 +120,7 @@ case "$cmd" in
     echo "bd says hello"; [ -z "${FAKE_READ_STDIN:-}" ] || cat; exit "${FAKE_BD_RC:-0}" ;;
   sync)
     [ -z "$FAKE_REFUSED" ] || refuse "$FAKE_REFUSED"
+    [ -z "${FAKE_NOTICE:-}" ] || echo "$FAKE_NOTICE" >&2
     [ -z "$FAKE_SYNC" ] || { echo "not synced: $FAKE_SYNC" >&2; exit 1; }
     rm -f "$st/not-sent"; echo 2026-01-02T03:04:05Z >"$st/last-sync" ;;
   status)
@@ -311,6 +312,10 @@ for w in --ours --theirs --mine; do
   fresh; run "$B" sync $w
   check "sync takes no flag ($w)" '[ $rc -eq 2 ] && quiet'
 done
+fresh; FAKE_NOTICE="Notice: auto-merged issue x; title settled last-write-wins" run "$B" sync
+check "what bd merged by itself is shown" '[ $rc -eq 0 ] && has "Notice: auto-merged issue x"'
+fresh; FAKE_NOTICE="Notice: auto-merged issue y" FAKE_SYNC="the push failed: no route" run "$B" sync
+check "and when the sync then fails" '[ $rc -eq 1 ] && has "Notice: auto-merged issue y" && has "NOT SYNCED:"'
 fresh; FAKE_SYNC="the pull failed: No remote is configured — skipping." run "$B" sync
 check "a database with no remote says so" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: .*No remote is configured.*does not sync with a repository" "$T/err"'
 fresh; run "$B" sync
@@ -565,8 +570,16 @@ check "the committed example is a config the script takes" 'fresh; run env TRACK
 check "git ignores an operator's config" 'grep -qx "/scripts/beads/local/\*" "$S/../.gitignore"'
 run "$B"; one=$rc; run "$B" --help
 check "no command is usage, exit 2; --help is exit 0" '[ $one -eq 2 ] && [ $rc -eq 0 ] && has "agent start"'
-me="$(id -un)"
-check "no committed file of the tracker names an operator or a home" '! grep -rnIwF --exclude-dir=local -e "$me" -e "/home/$me" "$B" "$RECIPE" "$S/tests/beads.test.sh" "$S/../docs/2-engineering/task-tracker.md"'
+# The operator is who runs this: as root (also under `unshare -r`), the name that the login left in USER or LOGNAME. root
+# itself names nobody, and the tracker's image says "USER root". The home folder is looked for whoever runs it.
+who=(-e "${HOME%/}")
+for me in "$(id -un)" "${USER:-}" "${LOGNAME:-}"; do
+  case "$me" in "" | root) ;; *) who+=(-e "$me" -e "/home/$me") ;; esac
+done
+names_operator() { grep -rnIwF --exclude-dir=local "${who[@]}" "$@"; }
+printf 'kept in %s/notes\n' "${HOME%/}" >"$T/planted"
+check "a home path in a file is found" 'names_operator "$T/planted" >/dev/null'
+check "no committed file of the tracker names an operator or a home" '! names_operator "$B" "$RECIPE" "$S/tests/beads.test.sh" "$S/../docs/2-engineering/task-tracker.md"'
 hermetic_done
 [ "$fail" -eq 0 ] && echo "all passed" || echo "some failed"
 exit "$fail"

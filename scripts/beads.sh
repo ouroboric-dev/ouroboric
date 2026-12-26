@@ -319,6 +319,7 @@ not_synced() { echo "NOT SYNCED: $1" >&2; }
 sync_now() { # pull, then push, by bifrost-beads; on a failure one line that starts NOT SYNCED: and 1
   local out rc=0 why safe="your changes are safe on this machine"
   out="$(program sync "${PSET[@]}" --wait "${TRACKER_LOCK_WAIT:-60}" 2>&1)" || rc=$?
+  grep '^Notice:' <<<"$out" >&2 || true # what bd merged by itself
   if [ "$rc" -eq 0 ]; then say "synced: pulled, then pushed" >&2; return 0; fi
   why="$(grep -m 1 -E '^(not synced|bifrost-beads): ' <<<"$out")" || why="$(tail -n 1 <<<"$out")"
   why="${why#not synced: }"; why="${why#bifrost-beads: }"; why="${why:-bifrost-beads ended with exit $rc}"
