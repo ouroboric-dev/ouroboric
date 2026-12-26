@@ -44,7 +44,7 @@ passphrase. Never pass the socket to a factory sandbox or to any other container
 Requirements:
 
 - A Linux host that passes `scripts/ygg-engine.sh check` ([host setup](host-setup.md)).
-- `git`, `jq` and the OpenSSH client tools. `curl`, only for `setup --check-host-key`.
+- `git`, `jq`, `python3` and the OpenSSH client tools. `curl`, only for `setup --check-host-key`.
 - Administrator rights on the tracker's repository, or a person who has them.
 - Optional: `gh`, logged in to your own account.
 
@@ -61,7 +61,7 @@ Procedure:
 8. Answer the question about the start at login. The default is no.
 9. Read the last lines. `setup is done` means that all steps are complete. `left to do` lists the steps that are left.
 10. If a step is left, do it, then run `scripts/beads.sh setup` again. It skips each step that is complete.
-11. Run `scripts/beads.sh status`. It shows the agent, the image, the database, the last sync and the dashboard.
+11. Run `scripts/beads.sh status`. It shows the agent, the image, the database, the sync check, the last sync and the dashboard.
 
 ## Use it each day
 
@@ -182,6 +182,21 @@ No other key, machine or repository is affected. The lost machine still has its 
   first use. To compare the pinned key with the one that GitHub publishes, run
   `scripts/beads.sh setup --check-host-key`.
 - **Each container has limits.** A `bd` container and the dashboard have 1 CPU and 1 GB. A build has 4 CPUs and 4 GB.
+- **No `bd` container runs a hook,** of `bd` or of git, or takes a git repository of the data folder, the dashboard too.
+  A sync uses the image's own git and ssh settings, and git speaks SSH only.
+- **A sync starts only on a data folder as `bd` and git write it.** The data folder and `.beads` have no `.git`.
+  `.beads` has no link, `.env`, `redirect`, `config.local.yaml` or `config.json`. `metadata.json` names an embedded
+  database. The `config.json` of the database is `{}`. Each `config` of the git cache is as git writes it. `scripts/beads.sh status` shows the result in the line
+  `sync check`, and a refusal names the file, the key and what to do.
+- **`config.yaml` holds only listed settings.** A sync takes `sync.remote` (the repository of the settings), and the
+  settings that `scripts/beads/check_folder.py` lists. A sync takes these only as `false`:
+  `export.auto`, `export.git-add`, `backup.enabled`, `backup.git-push` and `dolt.auto-push`. Each other key
+  that `bd config set` writes into this file stops the sync until you remove the line.
+- **A sync goes to one remote only.** The database must have one remote, `origin`, which is the repository of the
+  settings. See it with `scripts/beads.sh dolt remote list`.
+- **A `bd` container ends by itself.** The engine stops it after 120 seconds, also when the script was stopped. The
+  first clone and a command that reads standard input have 600 seconds. The dashboard has no time limit. A command
+  that the limit ended may have made its change: look with `list` or `show`.
 - **No usage statistics leave the containers.** The script switches them off in `bd` and in the dashboard.
 
 The WARNING in [Where things live](#where-things-live) applies to every container: the script mounts the socket only into the

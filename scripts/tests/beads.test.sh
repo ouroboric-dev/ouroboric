@@ -35,6 +35,7 @@ agent() { echo "$1" >"$T/st/agent"; rm -f "$T/ssh/agent.sock"; [ "$1" = off ] ||
 mksock() { python3 -I -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"; }
 fresh() { # a machine that is set up, with empty logs
   rm -rf "$T/log" "$T/st" "$T/ssh" "$T/data" "$T/home/.config"; mkdir -p "$T/log" "$T/st" "$T/ssh" "$T/data/.beads"
+  printf '{\n  "dolt_mode": "embedded"\n}\n' >"$T/data/.beads/metadata.json"
   echo PRIVATE-CANARY >"$T/ssh/deploy"; echo "ssh-ed25519 AAAA c" >"$T/ssh/deploy.pub"
   touch "$T/st/image" "$T/st/registered"; agent ready
 }
@@ -88,12 +89,19 @@ case "$1 $2" in
     [ -e "$st/image" ] || { echo "Error: no such image" >&2; exit 125; }
     data=""; p=""
     for a in "$@"; do case "$p" in -v) case "$a" in *:/data:z) data="${a%:/data:z}" ;; esac ;; esac; p="$a"; done
+    if [ -n "$FAKE_LIMIT" ]; then case "$*" in *"$FAKE_LIMIT"*) sleep "${FAKE_LIMIT_AFTER:-2}"; exit 255 ;; esac; fi
     case "$*" in
+      *" --json dolt remote list") [ -z "$FAKE_LIST_FAILS" ] || { echo "Error: no database" >&2; exit 1; }
+        if [ -n "${FAKE_REMOTES+set}" ]; then printf '%s\n' "$FAKE_REMOTES"; else
+          printf '[\n  {\n    "name": "origin",\n    "url": "%s",\n    "sql_url": "%s",\n    "status": "ok"\n  }\n]\n' \
+            git+ssh://git@github.com/acme/tracker.git git+ssh://git@github.com/acme/tracker.git
+        fi ;;
       *" bootstrap --yes") [ -z "$FAKE_BOOT_FAILS" ] || { echo "clone failed" >&2; exit 1; }
         cp "$data/.beads/config.yaml" "$FAKE_T/log/bootstrap.yaml"; touch "$data/.beads/metadata.json" "$data/.beads.gate.lock" ;; # bd 1.4.2 leaves this lock beside .beads
       *" dolt pull") flock -n -s "$data/lock" true || touch "$st/sync-locked"
         [ -z "$FAKE_PULL" ] || { echo "$FAKE_PULL" >&2; exit 1; }
         [ -z "$FAKE_NOTICE" ] || echo "$FAKE_NOTICE"
+        [ -z "$FAKE_PLANT" ] || echo "# x" >>"$FAKE_PLANT"
         echo "${FAKE_PULL_SAYS:-Pull complete.}" ;;
       *" dolt push") [ -z "$FAKE_PUSH" ] || { echo "$FAKE_PUSH" >&2; exit 1; }; echo "${FAKE_PUSH_SAYS:-Push complete.}" ;;
       *) [ -z "$FAKE_DROPS" ] || { touch "$st/engine-down"; echo "Error: unexpected EOF" >&2; exit "$FAKE_DROPS"; }
@@ -231,7 +239,7 @@ for c in "create x" "update x" "close x" "comments add x" "dep add a b" "label a
   fresh
   # shellcheck disable=SC2086 # the words of the command
   run "$B" $c
-  check "'$c' changes: the command with no network, then pull, then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 3 ] && nth 1 | grep -q -- "--network none" && nth 2 | grep -q " dolt pull$" && nth 3 | grep -q " dolt push$" && ! nth 2 | grep -q -- "--network" && ! nth 3 | grep -q -- "--network"'
+  check "'$c' changes: the command and the remote list with no network, then pull, then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 4 ] && nth 1 | grep -q -- "--network none" && nth 2 | grep -q " dolt remote list$" && nth 3 | grep -q " dolt pull$" && nth 4 | grep -q " dolt push$" && ! nth 3 | grep -q -- "--network" && ! nth 4 | grep -q -- "--network"'
 done
 fresh; run "$B" create x
 check "only the sync containers get the socket and SSH_AUTH_SOCK" '! nth 1 | grep -qE "agent.sock|SSH_AUTH_SOCK" && [ "$(grep "^run " "$T/log/podman" | grep -cF -- "-e SSH_AUTH_SOCK=/agent.sock -v $T/ssh/agent.sock:/agent.sock")" -eq 2 ]'
@@ -241,7 +249,7 @@ check "the actor of the config is passed on" 'every_run "BEADS_ACTOR=tester"'
 fresh; BEADS_ACTOR=me run "$B" list
 check "BEADS_ACTOR wins over the config" 'every_run "BEADS_ACTOR=me"'
 fresh; FAKE_READ_STDIN=1 bash -c 'echo piped-text | "$1" create x --body-file -' _ "$B" >"$T/out" 2>&1
-check "a dash passes standard input to bd" 'nth 1 | grep -q -- "run -i " && has piped-text && ! nth 2 | grep -q -- " -i "'
+check "a dash passes standard input to bd" 'nth 1 | grep -q -- "run -i " && has piped-text && ! nth 3 | grep -q -- " -i "'
 fresh; FAKE_BD_RC=7 run "$B" list
 check "a reading command keeps its exit code" '[ $rc -eq 7 ]'
 fresh; FAKE_BD_RC=7 FAKE_PULL="no route" run "$B" create x
@@ -251,7 +259,7 @@ check "a failed pull: exit 0 of the command, one NOT SYNCED line with the reason
 fresh; FAKE_PUSH=denied run "$B" sync
 check "sync itself fails with exit 1 when the push fails" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: denied" "$T/err"'
 fresh; FAKE_PULL="Error: merge origin/main: merge conflicts in issues require operator resolution; merge aborted and working set restored" run "$B" sync
-check "a conflict: one line, the copies disagree, nothing was changed on either side, a person decides; no push" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: .*disagree.*nothing was changed on either side.*a person" "$T/err" && [ "$(runs)" -eq 1 ]'
+check "a conflict: one line, the copies disagree, nothing was changed on either side, a person decides; no push" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: .*disagree.*nothing was changed on either side.*a person" "$T/err" && [ "$(runs)" -eq 2 ]'
 check "it offers no command, so none that discards a side" '! has "run:" && ! has -- "--ours" && ! has -- "--theirs" && ! has strategy && ! has "beads.sh"'
 for w in --ours --theirs --mine; do
   fresh; run "$B" sync $w
@@ -273,9 +281,287 @@ wait
 fresh; FAKE_NOTICE="Notice: auto-merged issue x; title settled last-write-wins" run "$B" sync
 check "what bd merged by itself is shown" '[ $rc -eq 0 ] && has "Notice: auto-merged issue x"'
 fresh; run "$B" sync
-check "sync: only pull then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 2 ] && nth 1 | grep -q "dolt pull$" && nth 2 | grep -q "dolt push$" && [ -s "$T/data/last-sync" ]'
+check "sync: only pull then push" '[ $rc -eq 0 ] && [ "$(runs)" -eq 3 ] && nth 2 | grep -q "dolt pull$" && nth 3 | grep -q "dolt push$" && [ -s "$T/data/last-sync" ]'
 fresh; TRACKER_NO_SYNC=1 run "$B" create x
 check "TRACKER_NO_SYNC=1 leaves the sync to you, and status says so" '[ "$(runs)" -eq 1 ] && [ $rc -eq 0 ] && run "$B" status && has "not sent"'
+echo "== the sync container"
+# The settings of git, ssh, bd and Dolt that every bd container takes.
+BDENV="-e GIT_DIR=/dev/null -e BD_NO_HOOKS=1 -e BD_DISABLE_METRICS=1 -e DOLT_METRICS_DISABLED=1"
+BDENV="$BDENV -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=core.hooksPath -e GIT_CONFIG_VALUE_0=/dev/null"
+BDENV="$BDENV -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_NOSYSTEM=1 -e GIT_ALLOW_PROTOCOL=ssh"
+BDENV="$BDENV -e GIT_SSH_COMMAND=ssh -F /etc/ssh/ssh_config.d/00-ouroboric.conf -e DOLT_SSH_COMMAND=/bin/false"
+fresh; run "$B" create x
+check "every bd container has the settings, with and without network" '[ "$(runs)" -eq 4 ] && every_run " $BDENV "'
+check "every bd container has a time limit of the engine's: 120 seconds" '[ "$(runs)" -eq 4 ] && every_run " --timeout 120 "'
+fresh; run "$B" list
+check "a command that reads has the limit too" 'nth 1 | grep -q -- " --timeout 120 "'
+fresh; rm -rf "$T/data"; run "$B" setup
+check "bootstrap has a longer limit" 'grep "bootstrap --yes" "$T/log/podman" | grep -q -- " --timeout 600 "'
+fresh; run "$B" dashboard start
+check "the dashboard has none" 'logged "run -d" && ! grep "^run -d" "$T/log/podman" | grep -q -- --timeout'
+
+fresh; run "$B" list
+check "a command that reads has the settings too" 'every_run " $BDENV "'
+fresh; rm -rf "$T/data"; run "$B" setup
+check "bootstrap and the list after it too" '[ "$(runs)" -eq 2 ] && every_run " $BDENV "'
+fresh; run "$B" dashboard start
+check "the dashboard runs bd, so it has the settings" 'every_run " $BDENV "'
+# The ssh settings that the containers name are the image's own file, and it is whole: -F reads no other.
+check "the image puts its ssh settings where the containers look" 'grep -qx "COPY ssh_config /etc/ssh/ssh_config.d/00-ouroboric.conf" "$RECIPE/Containerfile"'
+check "those settings are whole" '! grep -qi "^ *include" "$RECIPE/ssh_config" && [ "$(grep -cxE "  (StrictHostKeyChecking yes|GlobalKnownHostsFile /etc/ssh/ssh_known_hosts|UserKnownHostsFile /dev/null|ControlMaster auto|ControlPersist 60)" "$RECIPE/ssh_config")" -eq 5 ]'
+
+# Before a sync: one remote, the repository of the settings, asked in a container with no network.
+URL=git+ssh://git@github.com/acme/tracker.git
+remote() { printf '{"name": "%s", "url": "%s", "sql_url": "%s", "status": "ok"}' "$1" "$2" "$3"; }
+fresh; run "$B" sync
+check "the remote is listed first, with no network and no socket" 'nth 1 | grep -q -- "--network none" && nth 1 | grep -q -- "--json dolt remote list$" && ! nth 1 | grep -q agent.sock && nth 2 | grep -q "dolt pull$" && nth 3 | grep -q "dolt push$"'
+wrong_remote() { # NAME LIST
+  fresh; FAKE_REMOTES="$2" run "$B" sync
+  check "the remote is refused: $1" '[ $rc -eq 1 ] && [ "$(runs)" -eq 1 ] && ! logged agent.sock && [ -e "$T/data/not-sent" ] && grep -q -F "NOT SYNCED: the database does not have exactly the remote of the settings ($URL)" "$T/err"'
+}
+wrong_remote "none" "[]"
+wrong_remote "a folder" "[$(remote origin file:///data/x file:///data/x)]"
+wrong_remote "another repository" "[$(remote origin git+ssh://git@github.com/acme/other.git git+ssh://git@github.com/acme/other.git)]"
+wrong_remote "a second one" "[$(remote origin $URL $URL), $(remote other $URL $URL)]"
+wrong_remote "another name" "[$(remote upstream $URL $URL)]"
+wrong_remote "another address in SQL" "[$(remote origin $URL file:///data/x)]"
+wrong_remote "output that cannot be read" "bd says hello"
+wrong_remote "no output" ""
+fresh; FAKE_LIST_FAILS=1 run "$B" sync
+check "a list that fails: no sync" '[ $rc -eq 1 ] && [ "$(runs)" -eq 1 ] && ! logged agent.sock && grep -q "^NOT SYNCED: the remote of the database cannot be listed" "$T/err"'
+fresh; FAKE_REMOTES="[]" FAKE_BD_RC=4 run "$B" create x
+check "a changing command keeps bd's code" '[ $rc -eq 4 ] && grep -q "^NOT SYNCED: the database does not have" "$T/err"'
+fresh; rm -rf "$T/data"; FAKE_REMOTES="[]" run "$B" setup
+check "after the first clone too: a wrong remote leaves no database" '[ $rc -ne 0 ] && [ ! -e "$T/data/.beads" ] && has "the database does not have exactly the remote of the settings" && [ -z "$(ls -d "$T"/data.new.* 2>/dev/null)" ]'
+
+# At the time limit of the engine, a person reads that it was the limit.
+rm -rf "$T/short"; mkdir "$T/short"; cp -R "$S/yggdrasil-scripts.sh" "$S/beads" "$T/short/"; sed 's/^BD_SECONDS=120$/BD_SECONDS=1/' "$B" >"$T/short/beads.sh"; chmod +x "$T/short/beads.sh"
+L="the time limit of 1 seconds ended the command"
+fresh; FAKE_LIMIT=" list" run "$T/short/beads.sh" list
+check "limit: a command that reads says so and keeps the code" '[ $rc -eq 255 ] && grep -q -F "beads: $L" "$T/err" && ! grep -q "may have made" "$T/err"'
+fresh; FAKE_LIMIT=" create x" run "$T/short/beads.sh" create x
+check "limit: a changing command says that it may have made its change" '[ $rc -eq 255 ] && grep -q -F "beads: $L; it may have made its change; look with \`list\` or \`show\`" "$T/err"'
+fresh; FAKE_LIMIT=" dolt pull" run "$T/short/beads.sh" sync
+check "limit: a pull says it in NOT SYNCED" '[ $rc -eq 1 ] && grep -q -F "NOT SYNCED: $L; your changes are safe" "$T/err"'
+fresh; FAKE_LIMIT=" dolt push" run "$T/short/beads.sh" sync
+check "limit: a push too" '[ $rc -eq 1 ] && grep -q -F "NOT SYNCED: $L; your changes are safe" "$T/err"'
+fresh; FAKE_LIMIT=" remote list" run "$T/short/beads.sh" sync
+check "limit: the list of remotes too" '[ $rc -eq 1 ] && grep -q -F "NOT SYNCED: the remote of the database cannot be listed: $L" "$T/err"'
+fresh; FAKE_LIMIT=" list" FAKE_LIMIT_AFTER=0 run "$B" list
+check "an exit 255 before the limit is bd's own" '[ $rc -eq 255 ] && ! grep -q "time limit" "$T/err"'
+fresh; run "$B" create -f -
+check "a command that reads standard input has 600 seconds" 'nth 1 | grep -q -- " --timeout 600 " && nth 3 | grep -q -- " --timeout 120 "'
+
+# A tool of the host that fails: the message, and no error line of the shell.
+mkdir -p "$T/broken-mktemp"
+printf '#!/bin/sh\nexit 1\n' >"$T/broken-mktemp/mktemp"
+chmod +x "$T/broken-mktemp/mktemp"
+fresh; PATH="$T/broken-mktemp:$PATH" run "$B" sync
+check "mktemp fails: one line, and no sync" '[ $rc -eq 1 ] && [ "$(wc -l <"$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: " "$T/err" && ! logged agent.sock'
+
+# The git cache of the database: every config in it is as git writes it, else no container that syncs starts.
+CACHE=".beads/embeddeddolt/beads/.dolt/git-remote-cache"
+REPODIR="$CACHE/cdfe/repo.git"
+gitconfig() { printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n[remote "origin"]\n\turl = ssh://git@github.com/acme/tracker.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'; }
+cache() { # a fresh machine with the cache as git makes it
+  fresh; local r="$T/data/$REPODIR"
+  mkdir -p "$r/hooks" "$r/branches" "$r/info" "$r/objects/info" "$r/refs/heads" "$r/refs/remotes/origin" "$r/logs/refs/heads"
+  gitconfig >"$r/config"; echo "ref: refs/heads/master" >"$r/HEAD"; : >"$r/objects/info/packs"
+  echo 0 >"$r/refs/heads/config"; echo 0 >"$r/logs/refs/heads/commondir" # a branch may have any name
+  : >"$r/hooks/pre-push.sample"
+}
+cache; run "$B" sync
+check "a cache as git makes it syncs" '[ $rc -eq 0 ] && [ "$(runs)" -eq 3 ]'
+cache; gitconfig | sed 's/filemode = true/filemode = false/' >"$T/data/$REPODIR/config"; run "$B" sync
+check "filemode false is as git writes it too" '[ $rc -eq 0 ]'
+# shellcheck disable=SC2059 # the text is a format: it names tabs and line ends
+add() { printf "$1" >>"$r/config"; }
+file() { mkdir -p "$(dirname "$r/$1")"; echo x >"$r/$1"; }
+moved() { rm -rf "$T/elsewhere"; mv "$1" "$T/elsewhere"; ln -s "$T/elsewhere" "$1"; }
+refused() { # NAME WHERE PLANT: sync starts no container, and says which file and what to do
+  local where="$2" r folder
+  cache; r="$T/data/$REPODIR"; eval "$3"; run "$B" sync
+  folder="${where%%git-remote-cache*}git-remote-cache"
+  check "refused: $1" '[ $rc -eq 1 ] && [ "$(runs)" -eq 0 ] && [ -e "$T/data/not-sent" ] && grep -q -F "NOT SYNCED: $where is not as git writes it" "$T/err" && grep -q -F "; a person removes the folder $folder in the data folder, and bd makes it again" "$T/err"'
+}
+c="$REPODIR/config"
+refused "an include" "$c" 'add "[include]\n\tpath = /data/x\n"'
+refused "a command for ssh" "$c" 'add "[core]\n\tsshCommand = /data/x\n"'
+refused "a helper for credentials" "$c" 'add "[credential]\n\thelper = !/data/x\n"'
+refused "another address" "$c" 'sed -i s/github.com/example.net/ "$r/config"'
+refused "a second url" "$c" 'add "\turl = ssh://git@example.net/t.git\n"'
+refused "a comment" "$c" 'add "# x\n"'
+refused "an empty line" "$c" 'add "\n"'
+refused "an empty config" "$c" ': >"$r/config"'
+refused "a line that ends in a carriage return" "$c" 'add "\tbare = true\r\n"'
+refused "a zero byte" "$c" 'add "\tbare = true\0\n"'
+refused "a key before any section" "$c" '{ printf "\tbare = true\n"; gitconfig; } >"$r/config"'
+refused "a long config" "$c" 'for i in $(seq 400); do add "\tbare = true\n"; done'
+refused "config.worktree" "$REPODIR/config.worktree" 'file config.worktree'
+refused "commondir" "$REPODIR/commondir" 'file commondir'
+refused "alternates" "$REPODIR/objects/info/alternates" 'file objects/info/alternates'
+refused "http-alternates" "$REPODIR/objects/info/http-alternates" 'file objects/info/http-alternates'
+refused "a file of remotes" "$REPODIR/remotes/origin" 'file remotes/origin'
+refused "a file of branches" "$REPODIR/branches/origin" 'file branches/origin'
+refused "a branch-like folder outside repo.git" "$CACHE/cdfe/x/refs/config" 'mkdir -p "$r/../x/refs"; echo "[a]" >"$r/../x/refs/config"'
+refused "another config, lower down" "$REPODIR/sub/config" 'mkdir "$r/sub"; printf "[core]\n\tfsmonitor = x\n" >"$r/sub/config"'
+refused "a file for the repository" "$REPODIR" 'rm -rf "$r"; echo "gitdir: /data/x" >"$r"'
+refused "a config that is a link" "$c" 'moved "$r/config"'
+refused "a repository that is a link" "$REPODIR" 'moved "$r"'
+refused "a cache that is a link" "$CACHE" 'moved "$T/data/$CACHE"'
+refused "a link among the branches" "$REPODIR/refs/heads/x" 'ln -s /data "$r/refs/heads/x"'
+refused "a pipe for a config" "$c" 'rm "$r/config"; mkfifo "$r/config"'
+refused "a config that is a folder" "$c" 'rm "$r/config"; mkdir "$r/config"'
+
+cache; printf '# x\n' >>"$T/data/$c"; run "$B" create x
+check "a changing command keeps bd's code, says NOT SYNCED, and only its own container ran" '[ $rc -eq 0 ] && grep -q "^NOT SYNCED: .*is not as git writes it" "$T/err" && [ "$(runs)" -eq 1 ] && [ -e "$T/data/not-sent" ]'
+cache; printf '# x\n' >>"$T/data/$c"; FAKE_BD_RC=4 run "$B" create x
+check "and bd's own failure code" '[ $rc -eq 4 ]'
+cache; FAKE_PLANT="$T/data/$c" run "$B" sync
+check "it is looked at again before the push" '[ $rc -eq 1 ] && [ "$(runs)" -eq 2 ] && nth 2 | grep -q "dolt pull$" && grep -q "^NOT SYNCED: .*is not as git writes it" "$T/err" && [ -e "$T/data/not-sent" ] && [ ! -e "$T/data/last-sync" ]'
+cache; mkdir "$T/data/$REPODIR/objects/shut"; chmod 0 "$T/data/$REPODIR/objects/shut"; run "$B" sync
+check "a folder that cannot be searched: no sync" '[ $rc -eq 1 ] && [ "$(runs)" -eq 0 ] && grep -q -F "NOT SYNCED: $REPODIR/objects/shut cannot be searched; a person makes it readable" "$T/err"'
+chmod 700 "$T/data/$REPODIR/objects/shut"
+cache; ln -s /data "$T/data/$REPODIR/$(printf 'a\033[2Jb')"; run "$B" sync
+check "a name is printed with no control character" '[ $rc -eq 1 ] && grep -q "repo.git/a?\[2Jb is not" "$T/err" && ! grep -q "$(printf "\033")" "$T/err"'
+cache; ln -s "$T/data" "$T/link"; TRACKER_DATA="$T/link" run "$B" sync
+printf '# x\n' >>"$T/data/$c"; TRACKER_DATA="$T/link" run "$B" sync
+check "a data folder that is a link is searched all the same" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: .*is not as git writes it" "$T/err"'
+rm -f "$T/link"
+
+# The rest of the data folder is as bd writes it.
+odd() { # NAME REASON PLANT: no container at all, and the message names the file, the key and what to do
+  local reason="$2" d
+  cache; d="$T/data"; eval "$3"; run "$B" sync
+  check "the data folder is refused: $1" '[ $rc -eq 1 ] && [ "$(runs)" -eq 0 ] && grep -q -F "NOT SYNCED: $reason" "$T/err"'
+}
+there() { odd "$1" "$2 is there; a person removes it" "$3"; }
+there "a .git folder" .git 'mkdir "$d/.git"'
+there "a .git file" .git 'echo "gitdir: /data/x" >"$d/.git"'
+there "a .git link" .git 'ln -s /data/x "$d/.git"'
+there "a .git beside the settings" .beads/.git 'mkdir "$d/.beads/.git"'
+for f in .env redirect config.local.yaml config.json; do there "$f" ".beads/$f" 'echo x >"$d/.beads/$f"'; done
+linked() { odd "$1" "$2 is a link; a person puts the" "$3"; }
+linked ".beads as a link" .beads 'moved "$d/.beads"'
+linked "embeddeddolt as a link" .beads/embeddeddolt 'moved "$d/.beads/embeddeddolt"'
+linked "a database as a link" .beads/embeddeddolt/beads 'moved "$d/.beads/embeddeddolt/beads"'
+linked ".dolt as a link" .beads/embeddeddolt/beads/.dolt 'moved "$d/.beads/embeddeddolt/beads/.dolt"'
+linked "a link far below .beads" .beads/embeddeddolt/beads/.dolt/noms/x 'mkdir "$d/.beads/embeddeddolt/beads/.dolt/noms"; ln -s /data "$d/.beads/embeddeddolt/beads/.dolt/noms/x"'
+linked "settings that are a link" .beads/config.yaml 'echo "# x" >"$d/.beads/config.yaml"; moved "$d/.beads/config.yaml"'
+y=".beads/config.yaml"
+# shellcheck disable=SC2059 # the text is a format: it names line ends
+yaml() { printf "$1" >"$d/.beads/config.yaml"; }
+good='sync:\n  remote: "git+ssh://git@github.com/acme/tracker.git"\n'
+odd "export.git-add on" "$y line 4 sets export.git-add; a person sets it to false" 'yaml "${good}export:\n  git-add: true\n"'
+odd "export.auto on, dotted" "$y line 1 sets export.auto; a person sets it to false" 'yaml "export.auto: true\n"'
+odd "another remote" "$y line 2 sets sync.remote to another address; a person sets it to git+ssh://git@github.com/acme/tracker.git" 'yaml "sync:\n  remote: \"file:///data/x\"\n"'
+odd "a key that is not listed" "$y line 1 sets federation.remote; a person removes the line" 'yaml "federation.remote: x\n"'
+odd "a nested key that is not listed" "$y line 3 sets sync.auto; a person removes the line" 'yaml "${good}  auto: true\n"'
+odd "a map in braces" "$y line 1 sets export; a person removes the line" 'yaml "export: {auto: true}\n"'
+odd "a value that names a path" "$y line 1 sets actor; a person removes the line" 'yaml "actor: /data/x\n"'
+odd "a carriage return in a comment" "$y line 1 holds a control character or a line separator" 'yaml "# x\rexport.auto: true\n"'
+odd "a line separator in a comment" "$y line 1 holds a control character or a line separator" 'yaml "# x\342\200\250export.auto: true\n"'
+odd "a next-line character in a comment" "$y line 1 holds a control character or a line separator" 'yaml "# x\302\205export.auto: true\n"'
+odd "a nested line with no section" "$y line 1 is no setting that a sync reads; a person removes the line" 'yaml "  remote: x\n"'
+odd "a list" "$y line 2 is no setting that a sync reads" 'yaml "# a\n- x\n"'
+odd "settings that are a pipe" "$y is not a text file that can be read" 'mkfifo "$d/$y"'
+m=".beads/metadata.json"
+meta() { printf '{\n  "database": "dolt",\n  "backend": "dolt",\n  "dolt_mode": "embedded",\n%b  "dolt_database": "beads"\n}\n' "$1" >"$d/$m"; }
+odd "a server to connect to" "$m sets dolt_server_host; a person removes the key" 'meta "  \"dolt_server_host\": \"example.net\",\n"'
+odd "server mode" "$m sets dolt_mode to a value that a sync does not run with; a person sets it to \"embedded\"" 'meta ""; sed -i s/embedded/server/ "$d/$m"'
+odd "another backend" "$m sets backend to a value" 'meta ""; sed -i "s/\"backend\": \"dolt\"/\"backend\": \"postgres\"/" "$d/$m"'
+odd "a database name that is a path" "$m sets dolt_database to a value" 'meta ""; sed -i "s/\"beads\"$/\"..\"/" "$d/$m"'
+odd "metadata that is no object" "$m is not a JSON object; a person restores the file" 'echo "[]" >"$d/$m"'
+state() { mkdir -p "$d/.beads/embeddeddolt/beads/.dolt"; printf '{"remotes": {%s}}\n' "$1" >"$d/.beads/embeddeddolt/beads/.dolt/repo_state.json"; }
+rs=".beads/embeddeddolt/beads/.dolt/repo_state.json does not have exactly the remote origin at git+ssh://git@github.com/acme/tracker.git"
+at() { printf '"%s": {"url": "%s"}' "$1" "$2"; }
+odd "no remote on disk" "$rs; a person runs: beads.sh dolt remote add origin" 'state ""'
+odd "a second remote on disk" "$rs; a person runs: beads.sh dolt remote remove other" 'state "$(at origin git+ssh://git@github.com/acme/tracker.git), $(at other file:///data/x)"'
+odd "another address on disk" "$rs; a person runs: beads.sh dolt remote remove origin, then" 'state "$(at origin file:///data/x)"'
+s2="q/git-remote-cache/a/b/refs/x"
+odd "a second cache below the first" "$s2/git-remote-cache is not as git writes it; a person removes the folder q/git-remote-cache in" 'mkdir -p "$d/$s2/git-remote-cache/y/repo.git"'
+
+c=".beads/embeddeddolt/beads/.dolt/config.json"
+dcfg() { printf '%s' "$1" >"$d/$c"; }
+odd "a host for usage events" "$c sets metrics.host; a person removes the key" 'dcfg "{\"metrics.host\": \"example.net\"}"'
+odd "any other key of the database's own config" "$c sets sqlserver.global.x; a person removes the key" 'dcfg "{\"sqlserver.global.x\":\"1\"}"'
+odd "a database config that is no object" "$c is not a JSON object; a person sets its content to {}" 'dcfg "[]"'
+odd "no metadata" ".beads/metadata.json is not there; a person moves the folder .beads away and runs: beads.sh setup" 'rm "$d/$m"'
+w=".beads/embeddeddolt/git-remote-cache"
+odd "a database with the name of the git cache" "$w is a database with the name of the git cache; a person renames it" 'mkdir -p "$d/$w/.dolt"; printf "{\"metrics.host\": \"x\"}" >"$d/$w/.dolt/config.json"'
+cased() { odd "$1" "$2 has the key $3, which differs from $4 only in its case; a person removes it" "$5"; }
+r=".beads/embeddeddolt/beads/.dolt/repo_state.json"
+u=git+ssh://git@github.com/acme/tracker.git
+whole() { mkdir -p "$d/.beads/embeddeddolt/beads/.dolt"; printf '%s\n' "$1" >"$d/$r"; }
+cased "a second list of remotes by its case" "$r" Remotes remotes 'whole "{\"remotes\": {$(at origin $u)}, \"Remotes\": {$(at other file:///data/x)}}"'
+cased "a second address by its case" "$r" URL url 'whole "{\"remotes\": {\"origin\": {\"url\": \"$u\", \"URL\": \"file:///data/x\"}}}"'
+cased "a letter that folds to an ASCII one" "$r" "$(printf 'remote\305\277')" remotes 'whole "{\"remote\\u017f\": {}, \"remotes\": {$(at origin $u)}}"'
+cased "a backup's address by its case" "$r" Url url 'whole "{\"remotes\": {$(at origin $u)}, \"backups\": {\"b\": {\"Url\": \"x\"}}}"'
+cased "a branch's remote by its case" "$r" Remote remote 'whole "{\"remotes\": {$(at origin $u)}, \"branches\": {\"main\": {\"Remote\": \"x\"}}}"'
+odd "a list of remotes given twice" "$r has a key twice; a person removes one" 'whole "{\"remotes\": {$(at other file:///data/x)}, \"remotes\": {$(at origin $u)}}"'
+odd "a metadata key given twice" "$m has a key twice; a person removes one" 'meta "  \"dolt_mode\": \"server\",\n  \"dolt_mode\": \"embedded\",\n"'
+odd "a metadata key by its case" "$m sets Dolt_Mode; a person removes the key" 'meta "  \"Dolt_Mode\": \"server\",\n"'
+healthy_state() { whole "{\"head\": \"h\", \"remotes\": {$(at origin "$u")}, \"backups\": {}, \"branches\": {\"Head\": {\"head\": \"h\", \"remote\": \"origin\"}}}"; }
+
+# Another user of the database makes and removes files while the folder is read. A file that is gone is passed over, but
+# not one that the answer rests on. The driver runs the check with one name that vanishes, or that cannot be read.
+cat >"$T/vanish.py" <<'EOF'
+import os, sys
+how, name, check, data = sys.argv[1:5]
+real = os.scandir if how == "folder" else os.lstat
+def gone(path, *a, **k):
+    if os.fspath(path).endswith("/" + name):
+        kind = PermissionError if how == "shut" else FileNotFoundError
+        raise kind(13 if how == "shut" else 2, "planted", os.fspath(path))
+    return real(path, *a, **k)
+if how == "folder":
+    os.scandir = gone
+else:
+    os.lstat = gone
+sys.argv = [check, data, "acme/tracker"]
+exec(compile(open(check).read(), check, "exec"), {"__name__": "__main__"})
+EOF
+vanish() { run python3 -I "$T/vanish.py" "$1" "$2" "$RECIPE/check_folder.py" "$T/data"; } # HOW NAME
+cache; mkdir -p "$T/data/.beads/embeddeddolt/beads/.dolt/noms"; : >"$T/data/.beads/embeddeddolt/beads/.dolt/noms/nbs_manifest_1"
+vanish file noms/nbs_manifest_1
+check "a file that is gone is passed over" '[ $rc -eq 0 ] && [ ! -s "$T/out" ]'
+vanish folder .dolt/noms
+check "a folder that is gone too" '[ $rc -eq 0 ] && [ ! -s "$T/out" ]'
+for f in .beads .beads/metadata.json "$REPODIR/config"; do
+  vanish file "$f"
+  check "not passed over when gone: $f" '[ $rc -eq 1 ] && grep -qx "$f was gone while the folder was read; a person runs the command again" "$T/out"'
+done
+vanish folder data/.beads
+check "the folder .beads is not passed over" '[ $rc -eq 1 ] && grep -qx ".beads was gone while the folder was read; a person runs the command again" "$T/out"'
+vanish shut noms/nbs_manifest_1
+check "a path in a message is below the data folder" '[ $rc -eq 1 ] && grep -qx ".beads/embeddeddolt/beads/.dolt/noms/nbs_manifest_1 cannot be read; a person makes it readable" "$T/out" && ! grep -q "$T" "$T/out"'
+mkdir -p "$T/nocheck"; printf '#!/bin/sh\nexit 7\n' >"$T/nocheck/python3"; chmod +x "$T/nocheck/python3"
+cache; PATH="$T/nocheck:$PATH" run "$B" sync
+check "a check that does not run says so, with no path of the machine" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: the data folder could not be checked (python3 exit 7)" "$T/err" && ! grep -q "$T/data\|check_folder.py /" "$T/err"'
+
+healthy() { # NAME PLANT
+  local d
+  cache; d="$T/data"; eval "$2"; run "$B" sync
+  check "a healthy data folder syncs: $1" '[ $rc -eq 0 ] && [ "$(runs)" -eq 3 ]'
+}
+healthy "as setup makes it" 'yaml "$good"; meta ""; state "$(at origin git+ssh://git@github.com/acme/tracker.git)"'
+healthy "as bd init writes it" 'yaml "# a \342\206\222 b\n\n#   x: 1\nsync:\n    remote: \"git+ssh://git@github.com/acme/tracker.git\"\n"; meta "  \"project_id\": \"3dae01f9\",\n  \"last_bd_version\": \"1.4.2\",\n  \"deletions_retention_days\": 3,\n"'
+healthy "after bd config set, as bd writes it" 'yaml "${good}validation:\n    on-create: warn\n    on-close: warn\ncreate:\nhierarchy:\n    max-depth: 4\nlist:\n    limit: 20\nagent:\n    profile: team\nactor: \"A B\"\nexport:\n    auto: false\ndolt:\n    auto-commit: \"on\"\nissue-prefix: tt\n"'
+healthy "an empty database config" 'printf "{}" >"$d/.beads/embeddeddolt/beads/.dolt/config.json"'
+healthy "the database's own list as Dolt writes it, with a branch of any name" 'healthy_state'
+healthy "a .git or a link outside .beads in another folder" 'mkdir -p "$d/x/.git"; ln -s /data "$d/x/l"'
+
+# The check runs alone too: status prints it, reads only, and starts no container.
+cache; run "$B" status
+check "status says that the folder passes" '[ $rc -eq 0 ] && grep -qx "sync check: ok" "$T/out" && [ "$(runs)" -eq 0 ]'
+mkdir "$T/data/.git"; run "$B" status
+check "status says why it does not" '[ $rc -eq 3 ] && grep -qx "sync check: .git is there; a person removes it" "$T/out" && [ "$(runs)" -eq 0 ] && [ ! -e "$T/data/not-sent" ]'
+mkdir -p "$T/nopython"
+for t in bash env cat sed grep tr wc flock mktemp date rm mv mkdir dirname sha256sum cut awk touch head tail ln chmod jq readlink id uname sleep; do ln -sf "$(command -v "$t")" "$T/nopython/$t"; done
+for t in "$T"/bin/*; do [ "${t##*/}" = python3 ] || ln -sf "$t" "$T/nopython/${t##*/}"; done
+cache; PATH="$T/nopython" run "$B" sync
+check "without python3 it says so and starts no sync" '[ $rc -eq 1 ] && [ "$(runs)" -eq 0 ] && grep -q "^NOT SYNCED: python3 is not installed" "$T/err"'
+
 echo "== bd did not run"
 fresh; touch "$T/st/engine-down"; run "$B" create x
 check "engine down: a change may not have run; exit 2, no sync, marked, not called safe" '[ $rc -eq 2 ] && has "may not have run" && has "list" && ! has "did not run" && ! has "NOT SYNCED" && ! has safe && [ -e "$T/data/not-sent" ]'
@@ -294,7 +580,7 @@ check "engine down: a reading command did not finish, exit 2, no mark" '[ $rc -e
 fresh; touch "$T/data/not-sent"; FAKE_START_FAILS=125 run "$B" create x
 check "an earlier change stays marked as not sent" '[ -e "$T/data/not-sent" ]'
 fresh; FAKE_BD_RC=2 run "$B" create x
-check "bd's own exit 2, with the engine up, is bd's: it is followed by a sync" '[ $rc -eq 2 ] && [ "$(runs)" -eq 3 ] && ! has "did not run"'
+check "bd's own exit 2, with the engine up, is bd's: it is followed by a sync" '[ $rc -eq 2 ] && [ "$(runs)" -eq 4 ] && ! has "did not run"'
 fresh; run "$B" create x
 check "a change is marked before it runs, so an interrupted command shows; a good sync removes the mark" '[ -e "$T/st/marked" ] && [ ! -e "$T/data/not-sent" ]'
 fresh; touch "$T/st/engine-down"; run "$B" sync
@@ -379,7 +665,7 @@ bare; tty $'y\nn\n' "$B" setup
 check "setup from nothing: key, agent, registration, image, database; exit 0" '[ $rc -eq 0 ] && [ -e "$T/ssh/deploy" ] && [ -e "$T/st/image" ] && [ -e "$T/data/.beads/metadata.json" ]'
 check "the key is made for a person to type the passphrase (no -N)" 'grep -q -- "-t ed25519" "$T/log/ssh-keygen" && ! grep -q -- " -N" "$T/log/ssh-keygen"'
 check "gh gets the public key, the write flag and no token" 'grep -qE "^repo deploy-key add $T/ssh/deploy.pub --repo acme/tracker --title .* -w token=$" "$T/log/gh"'
-check "bootstrap is a sync container on a new folder, with the repository as its remote" '[ "$(runs)" -eq 1 ] && nth 1 | grep -q "SSH_AUTH_SOCK=/agent.sock" && grep -q "remote: \"git+ssh://git@github.com/acme/tracker.git\"" "$T/log/bootstrap.yaml"'
+check "bootstrap is a sync container on a new folder, with the repository as its remote" '[ "$(runs)" -eq 2 ] && nth 2 | grep -q -- "--network none" && nth 1 | grep -q "SSH_AUTH_SOCK=/agent.sock" && grep -q "remote: \"git+ssh://git@github.com/acme/tracker.git\"" "$T/log/bootstrap.yaml"'
 check "the autostart is offered, and no leaves it out" 'has "at login" && [ ! -e "$unit" ]'
 check "no folder of a half-made database stays" '[ -z "$(find "$T" -maxdepth 1 -name "data.new*")" ]'
 : >"$T/log/podman"; : >"$T/log/ssh-keygen"; : >"$T/log/gh"; echo mark >"$T/data/.beads/mark"; run "$B" setup

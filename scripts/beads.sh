@@ -18,7 +18,8 @@
 #   beads.sh dashboard start [--port N] [--write] | stop | status
 #                                       the dashboard on http://127.0.0.1:N, read-only unless --write (a default of the
 #                                       page, which a browser can switch off; not an access control)
-#   beads.sh status                     agent, image, database, last sync and dashboard; exit 3 when something is missing
+#   beads.sh status                     agent, image, database, the sync check (whether a sync starts on the data folder;
+#                                       it reads only), last sync and dashboard; exit 3 when something is missing or wrong
 #   beads.sh [bd] ARGS...               anything else is bd's. `bd` first reaches a command of bd whose name is taken here
 #                                       (setup, sync, status). A command that is not in the list of reading ones
 #                                       (reads(), below) counts as changing, and a sync follows it. An argument `-`
@@ -262,13 +263,52 @@ autostart_off() {
 pm() { "$engine_sh" run -- podman "$@"; }
 engine_ok() { "$engine_sh" check >/dev/null 2>&1; }
 LIMITS=(--cpus 1 --memory 1g --userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --pull=never)
+# The environment of every container that runs bd, the dashboard's too. bd runs no hook, takes no git repository of the
+# data folder and sends no usage event, and neither does the Dolt engine in it. git and ssh use the image's own settings
+# and no others, git speaks ssh only and runs no hook, and Dolt's own ssh transport starts nothing.
+BD_ENV=(
+  -e GIT_DIR=/dev/null -e BD_NO_HOOKS=1 -e BD_DISABLE_METRICS=1 -e DOLT_METRICS_DISABLED=1
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=core.hooksPath -e GIT_CONFIG_VALUE_0=/dev/null
+  -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_NOSYSTEM=1 -e GIT_ALLOW_PROTOCOL=ssh
+  -e "GIT_SSH_COMMAND=ssh -F /etc/ssh/ssh_config.d/00-ouroboric.conf" -e DOLT_SSH_COMMAND=/bin/false
+)
+# A sync starts only when the data folder is as git and bd write it, and the database has one remote: the repository of
+# the settings.
+# The seconds after which the engine ends a bd container by itself, when this script was killed and cannot. A healthy
+# push or pull takes some 10 seconds and a first clone 8; the database and so these times grow.
+# A command that reads standard input can wait for a person who types.
+BD_SECONDS=120
+STDIN_SECONDS=600
+CLONE_SECONDS=600
+check_folder() { # DATA: before each container that syncs; true, or WHY_SYNC names the file and what a person does
+  local out rc=0
+  command -v python3 >/dev/null 2>&1 || { WHY_SYNC="python3 is not installed, and it checks the data folder; a person installs it"; return 1; }
+  out="$(python3 -I "$RECIPE/check_folder.py" "$1" "$REPO" 2>/dev/null)" || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  WHY_SYNC="the data folder could not be checked (python3 exit $rc); a person runs scripts/beads/check_folder.py on it to see why"
+  [ "$rc" -ne 1 ] || [ -z "$out" ] || WHY_SYNC="$out"
+  return 1
+}
+check_remote() { # DATA FILE: asked with no network; one remote, origin, which is what bd pulls from and pushes to
+  local rc=0 got url="git+ssh://git@github.com/$REPO.git"
+  bd_run "$1" offline --json dolt remote list </dev/null >"$2" 2>/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || { WHY_SYNC="the remote of the database cannot be listed: ${TIMED_OUT:-bd ended with exit $rc}"; return 1; }
+  got="$(sed 's/^ *//' "$2" 2>/dev/null | tr -d '\n' 2>/dev/null)"
+  [ "$got" = "[{\"name\": \"origin\",\"url\": \"$url\",\"sql_url\": \"$url\",\"status\": \"ok\"}]" ] ||
+    { WHY_SYNC="the database does not have exactly the remote of the settings ($url), or its remotes cannot be read; look with: $(self) dolt remote list"; return 1; }
+}
 bd_run() { # DATA offline|online BD-ARGS...: HOME is a folder that exists, since bd's clone fails without one
-  local data="$1" mode="$2" a stdin=() link=(--network none); shift 2
+  local data="$1" mode="$2" a stdin=() link=(--network none) limit="$BD_SECONDS" start rc=0; shift 2
   for a in "$@"; do case "$a" in - | *=-) stdin=(-i) ;; esac; done
+  [ "${#stdin[@]}" -eq 0 ] || [ "$limit" -ge "$STDIN_SECONDS" ] || limit="$STDIN_SECONDS"
   [ "$mode" = offline ] || link=(-e SSH_AUTH_SOCK=/agent.sock -v "$SOCK:/agent.sock")
-  pm run ${stdin[@]+"${stdin[@]}"} --rm --name "$NAME-bd-$$-$RANDOM" "${LIMITS[@]}" "${link[@]}" \
-    -e HOME=/tmp -e BEADS_DIR=/data/.beads -e "BEADS_ACTOR=${ACTOR:-agent}" -e BD_DISABLE_METRICS=1 -e BD_NON_INTERACTIVE=1 \
-    -v "$data:/data:z" -w /data --entrypoint bd "$IMAGE" "$@"
+  start=$SECONDS TIMED_OUT=""
+  pm run ${stdin[@]+"${stdin[@]}"} --rm --name "$NAME-bd-$$-$RANDOM" --timeout "$limit" "${LIMITS[@]}" "${link[@]}" "${BD_ENV[@]}" \
+    -e HOME=/tmp -e BEADS_DIR=/data/.beads -e "BEADS_ACTOR=${ACTOR:-agent}" -e BD_NON_INTERACTIVE=1 \
+    -v "$data:/data:z" -w /data --entrypoint bd "$IMAGE" "$@" || rc=$?
+  # The engine's exit for a container that it stopped is 255.
+  [ "$rc" -ne 255 ] || [ "$((SECONDS - start))" -lt "$limit" ] || TIMED_OUT="the time limit of $limit seconds ended the command"
+  return "$rc"
 }
 need_database() { [ -d "$DATA/.beads" ] || die "there is no database in $DATA; run: $(self) setup" 3; }
 
@@ -284,20 +324,30 @@ sync_now() { # pull, then push; on a failure one line that starts NOT SYNCED: an
   local out reason step rc safe="your changes are safe on this machine"
   touch "$DATA/not-sent"
   if ! lock -x; then unlock; not_synced "another command of the tracker is still running; $safe; run: $(self) sync"; return 1; fi
-  out="$(mktemp)"
+  if ! out="$(mktemp 2>/dev/null)"; then unlock; not_synced "no temporary file can be made; $safe; run: $(self) sync"; return 1; fi
+  if ! check_folder "$DATA" || ! check_remote "$DATA" "$out"; then
+    rm -f -- "$out"; unlock
+    not_synced "$WHY_SYNC; $safe; then run: $(self) sync"
+    return 1
+  fi
   for step in pull push; do
+    if ! check_folder "$DATA"; then # before each step: the folder can change between them
+      rm -f -- "$out"; unlock
+      not_synced "$WHY_SYNC; $safe; then run: $(self) sync"
+      return 1
+    fi
     rc=0; bd_run "$DATA" online dolt "$step" </dev/null >"$out" 2>&1 || rc=$?
     # bd also exits 0 when it has nowhere to pull from or push to, so only its own "complete" counts.
     if [ "$rc" -eq 0 ] && grep -qix "$step complete\." "$out"; then
       grep '^Notice:' "$out" >&2 || true # what bd merged by itself
       continue
     fi
-    tr -cd '[:print:]\n' <"$out" | grep '[^[:space:]]' >"$out.text" || true
+    tr -cd '[:print:]\n' 2>/dev/null <"$out" | grep '[^[:space:]]' >"$out.text" || true
     # The error line: bd may print a long guide after it.
     if [ "$rc" -eq 0 ]; then reason="$(grep -m 1 -iE 'no remote|disabled|skipping' "$out.text" || echo "bd did not say that the $step is complete")"
     else reason="$(grep -m 1 '^Error:' "$out.text" || tail -n 1 "$out.text")"; fi
     rm -f -- "$out" "$out.text"; unlock
-    reason="${reason#Error: }"; reason="${reason:-the $step failed}"
+    reason="${reason#Error: }"; reason="${TIMED_OUT:-${reason:-the $step failed}}"
     if [ "$rc" -eq 0 ]; then not_synced "$reason; $safe, but this database does not sync with a repository: correct that, then run: $(self) sync"
     elif [ "$step" = pull ] && grep -qi 'merge conflict' <<<"$reason"; then
       not_synced "this machine's copy and the repository's disagree ($reason); nothing was changed on either side; a person must decide: see 'If two copies disagree' in docs/2-engineering/task-tracker.md"
@@ -353,6 +403,7 @@ bd_command() {
   if [ -n "$changes" ]; then lock -s || true; touch "$DATA/not-sent"; fi
   bd_run "$DATA" offline "$@" || rc=$?
   [ -z "$changes" ] || unlock
+  [ -z "$TIMED_OUT" ] || warn "$TIMED_OUT${changes:+; it may have made its change; look with \`list\` or \`show\`}"
   case "$rc" in
     0) ;;
     126 | 127) die "the command did not run: bd could not be started (podman exit $rc)" "$rc" ;;
@@ -392,8 +443,8 @@ dash_start() { # PORT WRITE
   exists image "$IMAGE" || die "the image $IMAGE is missing; run: $(self) setup" 3
   exists network "$DASH" || pm network create --internal "$DASH" >/dev/null || die "the network $DASH could not be made"
   [ "$(pm network inspect --format '{{.Internal}}' "$DASH")" = true ] || die "the network $DASH is not internal, so the dashboard would have a route out; remove it, then start again"
-  pm run -d --rm --name "$DASH" "${LIMITS[@]}" --network "$DASH" -p "127.0.0.1:$1:3000" ${mode[@]+"${mode[@]}"} \
-    -e "BEADS_ACTOR=${ACTOR:-dashboard}" -e BEADS_REPO=/ouroboric -e POSTHOG_KEY= -e BD_DISABLE_METRICS=1 \
+  pm run -d --rm --name "$DASH" "${LIMITS[@]}" "${BD_ENV[@]}" --network "$DASH" -p "127.0.0.1:$1:3000" ${mode[@]+"${mode[@]}"} \
+    -e "BEADS_ACTOR=${ACTOR:-dashboard}" -e BEADS_REPO=/ouroboric -e POSTHOG_KEY= \
     -v "$DATA:/ouroboric:z" "$IMAGE" >/dev/null || die "the dashboard did not start"
   [ -z "$2" ] || touch "$DATA/not-sent" # an edit there is not seen here
   say "the dashboard is on http://127.0.0.1:$1 ($([ -n "$2" ] && echo "you can edit; run $(self) sync to send the edits" || echo "read-only"))"
@@ -447,11 +498,13 @@ build_image() {
 clone_database() { # into a new folder, moved into place when it is whole: a half-made database never looks like one
   local new rc=0
   mkdir -p "$DATA"
-  new="$(mktemp -d "$DATA.new.XXXXXX")"
+  new="$(mktemp -d "$DATA.new.XXXXXX" 2>/dev/null)" || die "no folder can be made beside $DATA"
   mkdir -m 700 "$new/.beads"
   printf 'sync:\n  remote: "git+ssh://git@github.com/%s.git"\n' "$REPO" >"$new/.beads/config.yaml"
-  bd_run "$new" online bootstrap --yes </dev/null >&2 || rc=$?
-  if [ "$rc" -ne 0 ] || [ ! -e "$new/.beads/metadata.json" ]; then rm -rf -- "$new"; die "the database could not be cloned from $REPO"; fi
+  # Nothing to check before it: the folder is new, no other container mounts it, and it holds only the config above.
+  BD_SECONDS="$CLONE_SECONDS" bd_run "$new" online bootstrap --yes </dev/null >&2 || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -e "$new/.beads/metadata.json" ]; then rm -rf -- "$new"; die "the database could not be cloned from $REPO${TIMED_OUT:+: $TIMED_OUT}"; fi
+  if ! check_remote "$new" "$new/remotes"; then rm -rf -- "$new"; die "the database could not be cloned from $REPO: $WHY_SYNC"; fi
   mv -T -- "$new/.beads" "$DATA/.beads"
   rm -rf -- "$new" # bd leaves a lock file beside .beads
   date -u +%Y-%m-%dT%H:%M:%SZ >"$DATA/last-sync"
@@ -528,7 +581,10 @@ show_status() {
     1) echo "image:      missing (run: $(self) setup)"; rc=3 ;;
     *) echo "image:      the engine does not answer"; rc=3 ;;
   esac
-  if [ -d "$DATA/.beads" ]; then echo "database:   $DATA"; else echo "database:   missing (run: $(self) setup)"; rc=3; fi
+  if [ -d "$DATA/.beads" ]; then
+    echo "database:   $DATA"
+    if check_folder "$DATA"; then echo "sync check: ok"; else echo "sync check: $WHY_SYNC"; rc=3; fi
+  else echo "database:   missing (run: $(self) setup)"; rc=3; fi
   [ ! -s "$DATA/last-sync" ] || last="$(cat "$DATA/last-sync")"
   [ ! -e "$DATA/not-sent" ] || last="$last; there may be changes that are not sent (run: $(self) sync)"
   echo "last sync:  $last"
