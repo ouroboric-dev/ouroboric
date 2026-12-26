@@ -10,7 +10,7 @@
 #   cells/<label>-<n>/ledger.jsonl, transcripts/<task>-implement-<k>.jsonl   the run the record names, the implementer of the cell's own task
 # The arms have blind labels: the baseline stays `baseline`, the other arms are A, B, C in the spec's order. A model, an
 # entry, a provider, an arm name, the operator and the home folder are taken out of every file; the ledger also loses its
-# model and provider fields. If a name is still in a file after that, nothing is written and the exit code is 1.
+# model and provider fields, and the login name of a person who approved, who need not be the operator. If a name is still in a file after that, nothing is written and the exit code is 1.
 # Exit 2: usage, EXPERIMENT_DIR is not an experiment, or OUT_DIR exists. Needs PyYAML.
 import importlib.util
 import json
@@ -29,7 +29,8 @@ _spec = importlib.util.spec_from_file_location("experiment_record", os.path.join
 rec = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rec)
 
-DROP = ("gen_ai.request.model", "gen_ai.response.model", "gen_ai.provider.name", "ygg.agent.cli_version")
+DROP = ("gen_ai.request.model", "gen_ai.response.model", "gen_ai.provider.name", "ygg.agent.cli_version",
+        "ygg.person.login")
 MODEL = re.compile(r"\b(?:local|openrouter|anthropic|openai)/[\w.:/-]+")
 
 README = """# What this folder holds
