@@ -18,12 +18,12 @@ qwen_require_server
 # OpenCode 2 still reads these keys (provider, enabled_providers, small_model, autoupdate), though its
 # schema marks them deprecated. Gleipnir's adapter uses the same ones.
 # shellcheck disable=SC2016  # "$schema" is a JSON key, not a variable
-conf="$(printf '{"$schema":"https://opencode.ai/config.json","autoupdate":false,"share":"disabled","enabled_providers":["qwen-local"],"provider":{"qwen-local":{"npm":"@ai-sdk/openai-compatible","name":"Qwen local","options":{"baseURL":"%s/v1"},"models":{"%s":{"name":"Qwen 3.8 27B (local)","tool_call":true,"reasoning":true,"limit":{"context":%s,"output":32768}}}}},"model":"qwen-local/%s","small_model":"qwen-local/%s"}' \
-  "$(qwen_url)" "$QWEN_ALIAS" "$QWEN_CTX" "$QWEN_ALIAS" "$QWEN_ALIAS")"
+conf="$(printf '{"$schema":"https://opencode.ai/config.json","autoupdate":false,"share":"disabled","enabled_providers":["qwen-local"],"provider":{"qwen-local":{"npm":"@ai-sdk/openai-compatible","name":"Local model","options":{"baseURL":"%s/v1"},"models":{"%s":{"name":"%s (local)","tool_call":true,"reasoning":true,"limit":{"context":%s,"output":32768}}}}},"model":"qwen-local/%s","small_model":"qwen-local/%s"}' \
+  "$(qwen_url)" "$QWEN_ALIAS" "$QWEN_ALIAS" "$QWEN_CTX" "$QWEN_ALIAS" "$QWEN_ALIAS")"
 
 if [ "${1:-}" = run ]; then shift; set -- run --standalone "$@"; else set -- --standalone "$@"; fi
 exec env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u OPENROUTER_API_KEY \
   OPENCODE_CONFIG_CONTENT="$conf" \
-  OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
-  OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_SHARE=true OPENCODE_DISABLE_MODELS_FETCH=true \
+  OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 \
+  OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_MODELS_FETCH=true \
   "${QWEN_OPENCODE_BIN:-opencode}" "$@"
