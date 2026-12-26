@@ -90,33 +90,47 @@ case "$1 $2" in
   "network inspect") echo "${FAKE_INTERNAL:-true}" ;;
   "container ls") [ ! -e "$st/dash" ] || echo ouroboric-beads-dashboard ;;
   "container port") echo 127.0.0.1:8931 ;;
+  "container inspect") echo PATH=/usr/bin; [ "$(cat "$st/dash")" != ro ] || echo SCOTTY_READ_ONLY=1 ;;
   "stop "*) rm -f "$st/dash" ;;
   "build "*) [ -z "$FAKE_BUILD_FAILS" ] || exit 1; touch "$st/image" ;;
-  "run -d") [ -z "$FAKE_DASH_FAILS" ] || { echo "Error: address already in use" >&2; exit 126; }; touch "$st/dash" ;;
+  "run -d") [ -z "$FAKE_DASH_FAILS" ] || { echo "Error: address already in use" >&2; exit 126; }; case "$*" in *SCOTTY_READ_ONLY=1*) echo ro >"$st/dash" ;; *) echo rw >"$st/dash" ;; esac ;;
   *) echo "fake podman: unexpected $*" >&2; exit 65 ;;
 esac
 FAKE
 cat >"$T/bifrost" <<'FAKE'
 #!/bin/bash
 # What bifrost-beads does for the script, as far as the script can see it: the marks and the times are in $FAKE_T/st.
+# It refuses what the program refuses, with exit 120: a command or a flag it does not know, a sync step of bd, a data
+# folder in a repository and a missing image.
 st="$FAKE_T/st"
+if [ "$1" = version ]; then echo "bifrost-beads ${FAKE_VERSION:-1}"; exit 0; fi
 echo "$([ -n "${CONTAINER_HOST:-}" ] && echo engine || echo direct) $*" >>"$FAKE_T/log/program"
+refuse() { echo "bifrost-beads: $1" >&2; exit 120; }
 cmd="$1"; shift
-changes="" hold="" release="" scope=""
+case "$cmd" in bd | sync | bootstrap | status | mark) ;; *) refuse "the commands are bd, sync, bootstrap, status, mark and version" ;; esac
+changes="" hold="" release="" scope="" image=""
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --scope) scope="$2"; shift 2 ;; --set | --wait) shift 2 ;;
-    --changes) changes=1; shift ;; --hold) hold=1; shift ;; --release) release=1; shift ;;
-    --) shift; break ;; *) exit 64 ;;
+  case "$cmd $1" in
+    *" --scope") scope="$2"; shift 2 ;;
+    *" --set") case "$2" in image=*) image=1 ;; esac; shift 2 ;;
+    "bd --wait" | "bd --limit" | "sync --wait") [[ "$2" =~ ^[0-9]+$ ]] || refuse "invalid value for flag $1"; shift 2 ;;
+    "bd --changes") changes=1; shift ;; "mark --hold") hold=1; shift ;; "mark --release") release=1; shift ;;
+    *" --") shift; break ;; *) refuse "flag provided but not defined: ${1#-}" ;;
   esac
 done
-refuse() { echo "bifrost-beads: $1" >&2; exit 125; }
+d="$scope"
+while [ -n "$d" ] && [ "$d" != / ]; do [ ! -e "$d/.git" ] || refuse "the scope folder lies in a repository"; d="$(dirname "$d")"; done
+case "$cmd" in bd | sync | bootstrap) [ -n "$image" ] || refuse "the setting image is missing"; [ -e "$st/image" ] || refuse "the image is missing" ;; esac
 case "$cmd" in
   bd)
-    [ -e "$st/image" ] || refuse "the image is missing"
+    words="$*"
+    while case "$words" in -*) true ;; *) false ;; esac; do words="${words#* }"; done
+    case "$words " in "sync "* | "federation "* | "dolt push "* | "dolt pull "* | "dolt remote reset-data "*) refuse "it runs outside the lock here; use bifrost-beads sync" ;;
+      "bootstrap "*) refuse "bootstrap runs outside the lock here; use bifrost-beads bootstrap" ;; esac
     [ -z "$FAKE_START_FAILS" ] || { echo "Error: no container" >&2; exit "$FAKE_START_FAILS"; }
     [ -z "$changes" ] || touch "$st/not-sent"
     [ -z "$FAKE_DROPS" ] || { touch "$st/engine-down"; echo "Error: unexpected EOF" >&2; exit "$FAKE_DROPS"; }
+    [ -z "${FAKE_ENDED:-}" ] || exit "$FAKE_ENDED"
     echo "bd says hello"; [ -z "${FAKE_READ_STDIN:-}" ] || cat; exit "${FAKE_BD_RC:-0}" ;;
   sync)
     [ -z "$FAKE_REFUSED" ] || refuse "$FAKE_REFUSED"
@@ -131,11 +145,10 @@ case "$cmd" in
     [ -z "$FAKE_MARK_FAILS" ] || refuse "the mark cannot be made"
     if [ -n "$hold" ]; then touch "$st/held"
     elif [ -n "$release" ]; then [ ! -e "$st/held" ] || { touch "$st/not-sent"; rm "$st/held"; }
-    else [ ! -e "$scope/not-sent" ] || touch "$st/old-was-there"; touch "$st/not-sent"; fi ;;
+    elif [ -z "${FAKE_MARK_LOST:-}" ]; then [ ! -e "$scope/not-sent" ] || touch "$st/old-was-there"; touch "$st/not-sent"; fi ;;
   bootstrap)
-    [ -z "$FAKE_BOOT_FAILS" ] || { echo "clone failed" >&2; exit 1; }
+    [ -z "$FAKE_BOOT_FAILS" ] || { echo "bifrost-beads: the engine stopped bootstrap at its limit of 10 minutes, and the scope folder is as it was" >&2; exit 1; }
     mkdir -p "$scope/.beads"; touch "$scope/.beads/metadata.json"; echo 2026-01-02T03:04:05Z >"$st/last-sync" ;;
-  *) exit 64 ;;
 esac
 FAKE
 cat >"$T/bin/ssh-add" <<'FAKE'
@@ -238,7 +251,7 @@ fresh; agent off; mksock "$T/ssh/agent.sock"; echo 4242 >"$T/ssh/agent.sock.pid"
 check "a stale socket left by a reboot is replaced" '[ $rc -eq 0 ] && [ "$(verbs)" = bd ]'
 fresh; agent off; mksock "$T/ssh/agent.sock"; tty $'y\n' "$B" list
 check "a socket that this script did not make is never removed" '[ $rc -ne 0 ] && [ -S "$T/ssh/agent.sock" ] && has "did not make" && quiet'
-mkdir -p "$T/few"; for x in bash dirname basename jq git sha256sum cut cat sed awk grep; do ln -sf "$(command -v $x)" "$T/few/$x"; done
+mkdir -p "$T/few"; for x in bash dirname basename readlink timeout jq git sha256sum cut cat sed awk grep; do ln -sf "$(command -v $x)" "$T/few/$x"; done
 fresh; run env PATH="$T/few" "$B" list
 check "a missing ssh-add is named, not taken for an agent that is off" '[ $rc -eq 1 ] && has "ssh-add is not installed" && ! has "not running"'
 rm "$T/few/jq"; run env PATH="$T/few" "$B" list
@@ -259,7 +272,7 @@ for c in "create x" "update x" "close x" "comments add x" "dep add a b" "label a
   "doctor --fix" "doctor --fix=true" "doctor --fix-child-parent" "doctor --check=pollution --clean" "doctor --check pollution --clean --yes" "doctor -y" "doctor -i" "doctor --unknown-flag" \
   "duplicates --auto-merge" "duplicates --dry-run --auto-merge" "comments --json add x y" "comments -q add x y" "comments --actor me add x y" "--json comments add x y" "comments x add" \
   "config --json set a b" "config set-many a=b" "config unset a" "config apply" "conflicts --json resolve x" "dep --blocks a list" "dep --json add a b" "label --json add x y" "label propagate x y" "epic close-eligible" "kv set a b" "kv clear a" \
-  "dolt set a b" "dolt remote add a b" "dolt remote --json remove a" "dolt remote reset-data a" "dolt start --force" "dolt clean-databases" "orphans --fix" "preflight --fix" "dolt commit" \
+  "dolt set a b" "dolt remote add a b" "dolt remote --json remove a" "dolt start --force" "dolt clean-databases" "orphans --fix" "preflight --fix" "dolt commit" \
   "never-heard-of" "--actor list create" "import -"; do
   fresh
   # shellcheck disable=SC2086 # the words of the command
@@ -302,9 +315,9 @@ check "a failed sync never hides the command's own exit code" '[ $rc -eq 7 ] && 
 fresh; FAKE_SYNC="the pull failed: no route to host" run "$B" create x
 check "a sync that exits 1: exit 0 of the command, one NOT SYNCED line with the reason and what to do" '[ $rc -eq 0 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: the pull failed: no route to host; your changes are safe on this machine; run: .*beads.sh sync$" "$T/err" && marked'
 fresh; FAKE_REFUSED="nothing is synced: .beads/redirect is there; a person can change or remove it" run "$B" create x
-check "a sync that exits 125: one NOT SYNCED line too, and the command's own exit code" '[ $rc -eq 0 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: nothing is synced: .beads/redirect is there; .*; your changes are safe on this machine" "$T/err"'
+check "a sync that is refused: one NOT SYNCED line that says it did not run, and the command's own exit code" '[ $rc -eq 0 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: the sync did not run: nothing is synced: .beads/redirect is there; .*; your changes are safe on this machine" "$T/err"'
 fresh; FAKE_REFUSED="the image is missing" run "$B" sync
-check "sync itself fails with exit 1 then" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: the image is missing" "$T/err"'
+check "sync itself fails with exit 1 then" '[ $rc -eq 1 ] && grep -q "^NOT SYNCED: the sync did not run: the image is missing" "$T/err"'
 fresh; FAKE_SYNC="this machine's copy and the tracker's disagree, so a person must decide: merge conflict" run "$B" sync
 check "a conflict: one line, a person decides" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && grep -q "^NOT SYNCED: .*disagree.*nothing was changed on either side.*a person" "$T/err"'
 check "it offers no command, so none that discards a side" '! has "run:" && ! has -- "--ours" && ! has -- "--theirs" && ! has strategy && ! has "beads.sh"'
@@ -347,12 +360,121 @@ for c in status sync list "create x" "dashboard start"; do
   old
   # shellcheck disable=SC2086 # the words of the command
   run "$B" $c
-  check "an old not-sent ($c): one mark, made while the old files are there, which are then removed" '[ "$(call mark | grep -vc -- --release)" -eq 1 ] && [ -e "$T/st/old-was-there" ] && [ ! -e "$T/data/not-sent" ] && [ ! -e "$T/data/lock" ] && [ ! -e "$T/data/last-sync" ]'
+  check "an old not-sent ($c): one mark, made while the old files are there, which are then removed" '[ "$(call mark | grep -vc -- --release)" -eq 1 ] && [ -e "$T/st/old-was-there" ] && [ ! -e "$T/data/not-sent" ] && [ -e "$T/data/lock" ] && [ ! -e "$T/data/last-sync" ]'
 done
 old; FAKE_MARK_FAILS=1 run "$B" status
 check "when mark fails they stay, and it says so" '[ -e "$T/data/not-sent" ] && [ -e "$T/data/lock" ] && [ -e "$T/data/last-sync" ] && has "not-sent"'
 fresh; run "$B" create x; run "$B" sync; run "$B" status; run "$B" dashboard start --write; run "$B" dashboard stop
 check "the script makes no lock, not-sent or last-sync in the data folder" '[ "$(ls -A "$T/data")" = .beads ]'
+
+echo "== the program is checked before its first use"
+mkdir -p "$T/bad"
+: >"$T/bad/empty"
+printf '#!/bin/bash\nexit 0\n' >"$T/bad/exit0"
+ln -sf "$(type -P true)" "$T/bad/true"
+printf '#!/bin/bash\ncat >/dev/null\n' >"$T/bad/the-pin" # the protocol on standard input, whatever its arguments
+printf '#!/bin/bash\necho "bifrost-beads: the commands are bd, sync, bootstrap, status and mark" >&2; exit 125\n' >"$T/bad/no-version"
+printf '#!/bin/bash\necho "bifrost-beads 0"\n' >"$T/bad/older"
+printf '#!/bin/bash\necho "bifrost-beads 1 or so"\n' >"$T/bad/other-line"
+printf '#!/bin/bash\necho hello; echo "bifrost-beads 1"\n' >"$T/bad/two-lines"
+printf '#!/bin/bash\necho "bifrost-beads 1"; exit 3\n' >"$T/bad/fails"
+printf '#!/bin/bash\nsleep 30; echo "bifrost-beads 1"\n' >"$T/bad/slow"
+chmod +x "$T/bad/"*
+for p in empty exit0 true the-pin no-version older other-line two-lines fails slow; do
+  cmds=(list "create x" sync setup "dashboard start --write"); [ "$p" != slow ] || cmds=(list)
+  for c in "${cmds[@]}"; do
+    fresh; agent off; touch "$T/data/not-sent"; start=$SECONDS
+    # shellcheck disable=SC2086 # the words of the command
+    run env BIFROST_BEADS_CMD="$T/bad/$p" "$B" $c
+    check "a program that is $p ($c): exit 2, it says old or broken, where and how to build; nothing is touched" '[ $rc -eq 2 ] && has "$T/bad/$p is too old for this script, or broken" && has "go build -C " && [ "$(runs)" -eq 0 ] && no_log ssh-agent && no_log ssh-add && [ -e "$T/data/not-sent" ] && [ $((SECONDS - start)) -lt 15 ]'
+  done
+done
+fresh; touch "$T/data/not-sent"; run env BIFROST_BEADS_CMD="$T/bad/exit0" "$B" status
+check "status shows such a program and why, and takes over no mark" '[ $rc -eq 3 ] && has "$T/bad/exit0 is too old" && [ -e "$T/data/not-sent" ] && has "database:" && has "dashboard:"'
+fresh; cp "$T/bifrost" "$T/bad/relative"; cd "$T/bad" || exit 1; run env BIFROST_BEADS_CMD=./relative "$B" list; cd "$T" || exit 1
+check "a program that is named by no absolute path is refused" '[ $rc -eq 2 ] && has "not an absolute path" && no_log program && [ "$(runs)" -eq 0 ]'
+fresh; FAKE_VERSION=2 run "$B" list
+check "a newer number is good" '[ $rc -eq 0 ]'
+fresh; run "$B" status
+check "status shows the program and its number" 'has "program:    $T/bifrost (bifrost-beads 1)"'
+
+echo "== the old lock"
+old; flock "$T/data/lock" sleep 20 & held=$!; sleep 0.3; run "$B" status
+check "while an older script holds its lock: the new mark is made, and the old files stay" '[ -e "$T/st/not-sent" ] && [ -e "$T/data/not-sent" ] && [ -e "$T/data/lock" ] && [ -e "$T/data/last-sync" ]'
+pkill -P "$held" 2>/dev/null; kill "$held" 2>/dev/null; wait "$held" 2>/dev/null
+run "$B" status
+check "when it is free, they are taken over" '[ ! -e "$T/data/not-sent" ] && [ -e "$T/data/lock" ]'
+old; FAKE_MARK_LOST=1 run "$B" status
+check "a mark that is not there after it was made: the old files stay" '[ -e "$T/data/not-sent" ] && [ -e "$T/data/last-sync" ] && has "not-sent"'
+
+echo "== a dashboard that an older script started"
+for c in status sync "create x" "dashboard status" "dashboard start"; do
+  fresh; echo rw >"$T/st/dash"
+  # shellcheck disable=SC2086 # the words of the command
+  run "$B" $c
+  check "it writes and has no hold ($c): the hold is made" '[ -e "$T/st/held" ]'
+  fresh; echo ro >"$T/st/dash"
+  # shellcheck disable=SC2086 # the words of the command
+  run "$B" $c
+  check "a read-only one gets none ($c)" '[ ! -e "$T/st/held" ]'
+done
+
+echo "== the time limit of a bd command"
+fresh; run "$B" create x
+check "a bd command has 120 seconds" 'call bd | grep -q -- "--limit 120 "'
+fresh; run "$B" create x --body-file -
+check "600 when it reads standard input" 'call bd | grep -q -- "--limit 600 "'
+for n in 124 130 137 143 255; do
+  fresh; FAKE_ENDED=$n run "$B" create x
+  check "a command that was ended ($n): no sync in this call, the mark stays, and it says so" '[ $rc -eq $n ] && [ "$(verbs)" = bd ] && marked && has "was ended" && has "may have made its change" && has "nothing was synced" && ! has "NOT SYNCED"'
+  fresh; FAKE_ENDED=$n run "$B" list
+  check "a reading command that was ended ($n)" '[ $rc -eq $n ] && has "was ended" && ! has "may have made"'
+done
+
+echo "== advice that fits this script"
+none="the pull failed: the remote holds no tracker data; if this tracker is new, bifrost-beads sync --first sends it; if not, check the setting remote"
+bare_repo="the pull failed: the remote is a Git repository with no commit; make its first commit, such as a README.md, then run bifrost-beads sync --first"
+other="the remote holds another tracker, so nothing was pushed; move this folder's .beads away and run bifrost-beads bootstrap"
+fits() { ! has -- "--first" && ! has bootstrap && ! has "bifrost-beads sync"; }
+for why in "$none" "$bare_repo"; do
+  fresh; FAKE_SYNC="$why" run "$B" sync
+  check "a remote with nothing on it: check the repository's name" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && has "acme/tracker holds no tracker" && has "check the repository" && has TRACKER_REPO && fits'
+done
+fresh; FAKE_SYNC="$other" run "$B" sync
+check "another tracker at the remote: a person must decide, and no command" '[ $rc -eq 1 ] && [ "$(grep -c "" "$T/err")" -eq 1 ] && has "another tracker" && has "a person must decide" && ! has "run:" && fits'
+for c in bootstrap "sync " federation; do
+  fresh
+  # shellcheck disable=SC2086 # the words of the command
+  run "$B" bd $c
+  check "bd $c is refused by the script, with its own advice" '[ $rc -eq 2 ] && quiet && ! has "bifrost-beads" && { has "beads.sh sync" || has "beads.sh setup"; }'
+done
+fresh; run "$B" --json bootstrap
+check "also after a flag" '[ $rc -eq 2 ] && quiet'
+fresh; run "$B" dolt remote reset-data x
+check "dolt remote reset-data too" '[ $rc -eq 2 ] && quiet'
+fresh; rm -r "$T/data/.beads"; FAKE_BOOT_FAILS=1 run "$B" setup
+check "a first copy that the engine stopped names no command of the program" '[ $rc -eq 1 ] && has "the engine stopped the first copy at its limit" && fits'
+
+echo "== a refusal"
+fresh; FAKE_VERSION=1 FAKE_BD_RC=120 run "$B" create x
+check "exit 120: the command did not run, no sync" '[ $rc -eq 120 ] && has "did not run" && ! has "may not have run" && [ "$(verbs)" = bd ]'
+fresh; rm "$T/st/image"; run "$B" create x
+check "for a missing image it names setup" '[ $rc -eq 3 ] && has "did not run" && has "beads.sh setup"'
+
+echo "== a data folder in a repository"
+for c in list "create x" sync status setup "dashboard start"; do
+  fresh; mkdir "$T/data/.git"
+  # shellcheck disable=SC2086 # the words of the command
+  run "$B" $c
+  check "one message for '$c', before anything starts" '[ $rc -eq 2 ] && has "lies in the repository $T/data" && has "choose another data folder" && [ "$(grep -c "" "$T/err")" -eq 1 ] && quiet && no_log podman && no_log ssh-add'
+done
+
+echo "== TRACKER_LOCK_WAIT"
+for v in soon -1 1.5 ""; do
+  fresh; TRACKER_LOCK_WAIT="$v" run "$B" create x
+  if [ -z "$v" ]; then check "an empty TRACKER_LOCK_WAIT is the default" '[ $rc -eq 0 ] && call bd | grep -q -- "--wait 60 "'
+  else check "TRACKER_LOCK_WAIT=$v is refused at the start" '[ $rc -eq 2 ] && has "TRACKER_LOCK_WAIT" && quiet && no_log ssh-add'; fi
+done
 
 echo "== bd did not run"
 fresh; touch "$T/st/engine-down"; run "$B" create x

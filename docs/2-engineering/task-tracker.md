@@ -1,7 +1,7 @@
 ---
 title: Use the company's task tracker
 status: accepted
-date: 2026-12-24
+date: 2026-12-26
 related: [host-setup.md, ../../AGENTS.md]
 style: procedure
 ---
@@ -55,9 +55,10 @@ Requirements:
 
 Procedure:
 
-WARNING: Before a `factory.yaml` names the company's database, each checkout that uses it must have this version of the
-script. An older script does not see the lock or the marks of `bifrost-beads`. To check a checkout, run
-`grep -l BIFROST_BEADS_CMD CHECKOUT/scripts/beads.sh`.
+WARNING: Before you use this version of the script for the first time, update every checkout and worktree of this machine
+that has `scripts/beads.sh`. An older script does not see the lock or the marks of `bifrost-beads`, so a sync of one of
+them can miss a change that another made. `git worktree list` names the worktrees of a checkout. To check one, run
+`grep -l BIFROST_BEADS_CMD CHECKOUT/scripts/beads.sh`: it prints the file only if the script is new enough.
 
 1. Open a terminal in the umbrella's checkout.
 2. Build `bifrost-beads`:
@@ -66,7 +67,10 @@ script. An older script does not see the lock or the marks of `bifrost-beads`. T
    go build -C products/yggdrasil/integrations/bifrost -o "$(go env GOPATH)/bin/bifrost-beads" ./trackers/beads/cmd/bifrost-beads
    ```
 
-3. Make sure that `$(go env GOPATH)/bin` is on your `PATH`, or set `BIFROST_BEADS_CMD` to the program.
+   A fresh worktree of the umbrella has an empty `products/yggdrasil`. Run the command in the umbrella's main checkout,
+   or build from the folder that the script's message names.
+3. Make sure that `$(go env GOPATH)/bin` is on your `PATH`, or set `BIFROST_BEADS_CMD` to the program. Use an absolute
+   path.
 4. Run `scripts/beads.sh setup`.
 5. Type a new passphrase when `ssh-keygen` asks for it. Do not leave it empty.
 6. Type the passphrase again when `ssh-add` asks for it.
@@ -77,8 +81,10 @@ script. An older script does not see the lock or the marks of `bifrost-beads`. T
 10. Answer the question about the start at login. The default is no.
 11. Read the last lines. `setup is done` means that all steps are complete. `left to do` lists the steps that are left.
 12. If a step is left, do it, then run `scripts/beads.sh setup` again. It skips each step that is complete.
-13. Run `scripts/beads.sh status`. It shows the agent, the image, the database, the sync check, the last sync and the dashboard.
-    The sync check reads `not known`: `bifrost-beads` checks the database folder only when it syncs.
+13. Run `scripts/beads.sh status`. It shows the agent, the image, the program, the database, the sync check, the last
+    sync and the dashboard. The sync check reads `not known`: `status` does not judge the database folder, because
+    `bifrost-beads` checks it only when it syncs. `status` can write marks: it takes over the mark of an older script, and
+    holds or releases the mark of the dashboard.
 
 ## Use it each day
 
@@ -104,9 +110,17 @@ Rules:
 If a line starts with `NOT SYNCED:`, your change is safe on your machine, but it is not in the shared copy. Do what the line
 says. The next sync that succeeds sends all the changes.
 
-Build `bifrost-beads` again after you update the checkout of yggdrasil.
+Build `bifrost-beads` again after you update the checkout of yggdrasil. Before the script uses the program, it asks for
+the number of its interface. If the program is too old or broken, the script stops before it touches anything, names the
+program and prints how to build it. A change of the program that does not change the number is not noticed: the old
+program then goes on as before.
 
-If a line says `the command did not run`, your change was not made. Correct the cause, then run the command again.
+If a line says `the command did not run` or `the sync did not run`, nothing was done. Correct the cause, then run the
+command again.
+
+A `bd` command has 120 seconds, or 600 seconds when it reads standard input. If a line says `the command was ended`, it
+passed that time or something killed it. It may have made its change, and nothing was synced. Look with
+`scripts/beads.sh list` or `scripts/beads.sh show ID`, then run `scripts/beads.sh sync`.
 
 If a line says `the command may not have run`, the connection to the engine was lost, and the script cannot know. Look with
 `scripts/beads.sh list` or `scripts/beads.sh show ID` before you run the command again, or you can make a task twice.
@@ -126,6 +140,13 @@ test databases: one machine deleted a task, and the other machine changed it. Af
 machine too, the next pull and push succeeded, and the changes of both machines to a different task were kept. That
 deletion gives up the changes to the deleted task, so read it first with `scripts/beads.sh show ID`. No other case was
 tested.
+
+A sync can also stop with one of these lines:
+
+- `holds another tracker`: the repository's tracker has no common history with your copy. Nothing was changed there. A
+  person must decide which of the two to keep.
+- `holds no tracker`: the repository has nothing to pull. Check the repository's name, in `TRACKER_REPO` or in the config
+  file.
 
 ## Use the dashboard
 
@@ -211,7 +232,7 @@ No other key, machine or repository is affected. The lost machine still has its 
 - **A sync goes to one remote only.** The database must have one remote, `origin`, which is the repository of the
   settings. See it with `scripts/beads.sh dolt remote list`.
 - **Time limits.** A pull and a push have 60 seconds each, and the engine stops the first clone after 600 seconds. A
-  `bd` command has no network and no agent's socket, and it has no time limit.
+  `bd` command has no network and no agent's socket, and it has 120 seconds, or 600 when it reads standard input.
 - **No usage statistics leave the containers.** The script switches them off in `bd` and in the dashboard.
 
 The WARNING in [Where things live](#where-things-live) applies to every container: the script mounts the socket only into the
