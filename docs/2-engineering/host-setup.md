@@ -149,7 +149,7 @@ Each script loads the file this number of times:
 
 | Script | Loads in each run |
 | --- | --- |
-| `scripts/ygg-proof-run.sh` | 4, or 3 when the run leaves no run folder, or 0 with `--dry-run` |
+| `scripts/ygg-proof-run.sh` | 4, or 3 when the run leaves no run folder; one more with `--build`; 0 with `--dry-run` |
 | `scripts/experiment-frozen-task.sh` | 2, or 4 when it approves the spec gate with `--spec-note` |
 | `scripts/ygg-gate-send.sh` | 1 |
 
