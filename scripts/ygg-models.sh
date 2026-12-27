@@ -422,7 +422,7 @@ refuse_if_used() {
   local others
   others="$(network_users)" || exit $?
   [ -z "$others" ] ||
-    die "other containers are on the network $network, so $1: $(printf '%s\n' "$others" | tr '\n' ' ')- let their runs end, then run this again (scripts/ygg-clean.sh removes the leftover containers of runs that have ended)"
+    die "other containers are on the network $network, so $1: $(printf '%s\n' "$others" | tr '\n' ' ')- let their runs end, then run this again (scripts/ygg-clean.sh names the leftover containers of runs that have ended, with the command that removes them)"
 }
 
 # read_sources FILE: fill src_model, src_repo, src_rev and src_path from `ygg models sources FILE`, each checked.
