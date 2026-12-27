@@ -52,17 +52,46 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
 4. Build `ygg`: `scripts/ygg-build.sh`.
 5. Run `ygg init`. Give it the work folder. It detects the engine socket, shows both answers and waits for your
    confirmation. It writes `~/.ygg/config.yaml` and `<work folder>/factory.yaml`. It never overwrites a file.
+   Then add the budget caps, the roles and the `realms` section to that `factory.yaml`, as
+   [The first factory.yaml](#the-first-factoryyaml) shows. `ygg` refuses to build or to run without them.
 6. Check that `ygg init` installed the devcontainer CLI: `<work folder>/dc/node_modules/.bin/devcontainer --version` prints `0.89.0`.
    If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
 8. Give `ygg` the credentials a real run needs, as [Credentials](#credentials) says.
-9. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
-   - `missing: toolkit`: install the NVIDIA container toolkit as the
-     [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
-   - `missing: spec` or `missing: stale spec`: run `scripts/ygg-gpu.sh setup`. It runs one `sudo nvidia-ctk cdi generate`.
-     Run it again after each driver update.
-10. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
-11. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
+9. Build the sandbox images: `ygg sandbox build --all --config <work folder>/factory.yaml`. Run it again after each
+   update of `ygg`. Until the images are there, `ygg doctor` reports an error for a `claude-code` role.
+10. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
+    - `missing: toolkit`: install the NVIDIA container toolkit as the
+      [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
+    - `missing: spec` or `missing: stale spec`: run `scripts/ygg-gpu.sh setup`. It runs one `sudo nvidia-ctk cdi generate`.
+      Run it again after each driver update.
+11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
+12. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
+
+## The first factory.yaml
+
+`ygg init` writes the `sandbox` section. Add these sections below it, in this order:
+
+```yaml
+budget:
+  per_run: { tokens: 1000000, turns: 500 }
+  per_day: { tokens: 4000000, turns: 2000 }
+roles:
+  planner: { agent: claude-code, model: sonnet }
+  implementer: { agent: claude-code, model: sonnet }
+  reviewer: { agent: claude-code, model: sonnet }
+realms:
+  dir: /home/example/ouroboric/products/yggdrasil/realms
+```
+
+| Section | Set |
+| --- | --- |
+| `budget` | your own caps. The numbers are examples, and `ygg` has no defaults. They count input and output tokens, not cache reads. A role that pays for each token, such as one on OpenRouter, also needs `usd` in both caps |
+| `roles` | an agent and a model for each role that your graph names. The models are examples too |
+| `realms` | the absolute path of the `realms/` folder in the `yggdrasil` checkout that you built `ygg` from, with its submodules checked out |
+
+A run also needs the graphs or libraries that it reads. `scripts/testdata/proof/factory.proof.example.yaml` is a
+complete example with `graphs` and `grader`; the words between two `@` signs are places to fill.
 
 ## Credentials
 
@@ -188,7 +217,7 @@ value of 8 characters or more, in the file or in your shell. Another value in th
 1. Copy `~/.ygg/` and, if you have one, `~/.ouroboric/`. Copy the spend journal too: without it the day's spend starts at
    zero on the new host, and the daily caps allow it a second time.
 2. Set `folder:` in `~/.ygg/config.yaml` to the new work folder, or run `ygg init` after you remove the file.
-3. Repeat steps 1 to 7 of the procedure.
+3. Repeat steps 1 to 7 and step 9 of the procedure.
 
 ## Files that name an operator
 
