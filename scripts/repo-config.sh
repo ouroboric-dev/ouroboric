@@ -10,7 +10,9 @@
 #                                 and orgs/local/, and refuses a name found in both. Sets RC_FILE (absolute),
 #                                 RC_REST (the other arguments) and RC_FROM (--config "$RC_FILE", to pass on).
 #   repo_config_load              checks RC_FILE and sets RC_ORG, RC_LICENCE, RC_DOCS_LICENCE, RC_DOCS_PATHS,
-#                                 RC_COPYRIGHT, RC_LICENCE_DIR, RC_ISSUES_ON, RC_CI and RC_OWNER (org or user).
+#                                 RC_COPYRIGHT, RC_LICENCE_DIR, RC_ISSUES_ON, RC_CI, RC_OWNER (org or user) and
+#                                 RC_PARENT (the layer above the org's repos, OWNER/NAME).
+#   repo_is_parent VALUE          whether VALUE has the form of a parent: OWNER/NAME of a repo on github.com.
 #   repo_after_create public|private REPO   prints the config's after-create message for REPO, if any.
 # Every error prints "repo-config: <message>" on stderr and exits 2.
 
@@ -20,14 +22,16 @@ RC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 rc_die() { echo "repo-config: $*" >&2; exit 2; }
 
+RC_PARENT_FORM='def is_parent: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+\\z") and (test("/\\.\\.?\\z|\\.git\\z"; "i") | not);'
+
 # The checks, as one jq program. It prints the first problem, or nothing.
 # \A and \z, not ^ and $: in jq's regexes, $ also matches before a newline.
 # shellcheck disable=SC2016  # jq source, not shell
-RC_CHECK='
+RC_CHECK="$RC_PARENT_FORM"'
   def isstr: type == "string";
   def name($re): isstr and test($re);
   def text: isstr and . != "" and (test("[\"\\\\\n]") | not);
-  ["org","owner","licence","docs_licence","docs_paths","copyright","licence_dir","issues_on","ci","after_create"] as $known
+  ["org","owner","licence","docs_licence","docs_paths","copyright","licence_dir","issues_on","ci","parent","after_create"] as $known
   | if type != "object" then "the config must be a JSON object"
     elif (keys - $known | length) > 0 then "unknown key: \(keys - $known | first)"
     elif (["org","licence","copyright"] - keys | length) > 0 then "missing required key: \(["org","licence","copyright"] - keys | first)"
@@ -42,6 +46,7 @@ RC_CHECK='
     elif has("licence_dir") and (.licence_dir | isstr and . != "" | not) then "licence_dir must be a non-empty string"
     elif has("issues_on") and ((.issues_on | type) != "array" or (.issues_on | all(name("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z")) | not)) then "issues_on must be an array of repo names"
     elif has("ci") and ((.ci | type) != "array" or (.ci | all(name("\\A[a-z0-9-]+\\z")) | not)) then "ci must be an array of names like reuse"
+    elif has("parent") and (.parent | is_parent | not) then "parent must be OWNER/NAME of a repo on github.com"
     elif has("after_create") and ((.after_create | type) != "object" or ((.after_create | keys) - ["public","private"] | length) > 0 or (.after_create | to_entries | all(.value | isstr) | not)) then "after_create must hold only public and private strings"
     else empty end'
 
@@ -91,6 +96,7 @@ repo_config_load() {
   RC_ISSUES_ON="$(jq -r '(.issues_on // []) | if length == 0 then "" else " " + join(" ") + " " end' "$RC_FILE")"
   RC_CI="$(jq -r '(.ci // []) | join(",")' "$RC_FILE")"
   RC_OWNER="$(jq -r '.owner // "org"' "$RC_FILE")"
+  RC_PARENT="$(jq -r '.parent // ""' "$RC_FILE")"
   RC_LICENCE_DIR=''
   dir="$(jq -r '.licence_dir // ""' "$RC_FILE")"
   if [ -n "$dir" ]; then
@@ -98,6 +104,8 @@ repo_config_load() {
     RC_LICENCE_DIR="$(cd "$dir" 2>/dev/null && pwd)" || rc_die "$RC_FILE: licence_dir does not exist: $dir"
   fi
 }
+
+repo_is_parent() { jq -ne --arg v "$1" "$RC_PARENT_FORM"' $v | is_parent' >/dev/null; }
 
 repo_after_create() {
   local msg

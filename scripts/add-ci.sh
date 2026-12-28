@@ -6,13 +6,17 @@
 # If any target exists, a folder it goes in is not a folder, or any piece breaks the format, it exits 2
 # and writes nothing. A piece without a final newline gets one.
 # Run by new-repo.sh; the founder can also run it on any existing folder.
-#   add-ci.sh (--org <name>|--config <path>) [--ci <piece>,...] [--upgrade] (--check | <dir>)
+#   add-ci.sh (--org <name>|--config <path>) [--ci <piece>,...] [--parent <owner>/<repo>] [--upgrade] (--check | <dir>)
 # --upgrade lets an existing .pre-commit-config.yaml be replaced, but only if it is byte for byte the old
 # gitleaks-only scaffold (templates/ci/upgrade/gitleaks-only.yaml); any other target must still not exist.
 # --add <piece>[,<piece>] appends the named pieces to the folder's existing .pre-commit-config.yaml and copies
 # their files; it writes nothing else, and gitleaks is not added. It exits 2 and writes nothing when the config is
 # missing, when a piece's repo URL is already in it, or when a piece file would overwrite a file. It does not
 # combine with --upgrade or --ci.
+# --parent <owner>/<repo> adds the piece layers, with --add too: the hook check-layers, with that name in place of the
+# piece's one mark @PARENT@. It names the layer above the repo, which is always on github.com. The piece without
+# --parent is refused, and so is a mark in another piece. The org config's "parent" is for new-repo.sh alone. The hook
+# passes only in a repo whose .ygg/guardrails/hierarchy.yaml names the same parent: this script does not write that file.
 # --check validates the pieces and writes nothing. ADD_CI_PIECES replaces the pieces folder.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,16 +24,19 @@ die() { echo "add-ci: $*" >&2; exit 2; }
 # shellcheck source=repo-config.sh
 . "$HERE/repo-config.sh"
 
-usage='usage: add-ci.sh (--org <name>|--config <path>) [--ci <piece>,...] [--upgrade] (--check | <dir>)
-       add-ci.sh (--org <name>|--config <path>) --add <piece>[,<piece>] (--check | <dir>)'
+usage='usage: add-ci.sh (--org <name>|--config <path>) [--ci <piece>,...] [--parent <owner>/<repo>] [--upgrade] (--check | <dir>)
+       add-ci.sh (--org <name>|--config <path>) --add <piece>[,<piece>] [--parent <owner>/<repo>] (--check | <dir>)'
 repo_config_args "$@"
 repo_config_load
-ci='' have_ci='' check='' upgrade='' add='' dir=''
+ci='' have_ci='' check='' upgrade='' add='' dir='' parent=''
 set -- "${RC_REST[@]}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --ci) [ $# -ge 2 ] && [ -n "$2" ] || die "--ci needs a value"; ci="$2"; have_ci=1; shift ;;
     --add) [ $# -ge 2 ] && [ -n "$2" ] || die "--add needs a value"; ci="$2"; add=1; shift ;;
+    --parent)
+      repo_is_parent "${2:-}" || die "--parent needs OWNER/NAME of a repo on github.com, not '${2:-}'"
+      parent="$2"; shift ;;
     --check) check=1 ;;
     --upgrade) upgrade=1 ;;
     -*) die "$usage" ;;
@@ -45,6 +52,7 @@ else
   [ -d "$dir" ] || die "$dir: no such folder"
 fi
 [ -n "$have_ci" ] || [ -n "$add" ] || ci="$RC_CI"
+[ -z "$parent" ] || ci="${ci:+$ci,}layers"
 pieces_dir="${ADD_CI_PIECES:-$HERE/templates/ci/pieces}"
 
 # The list: gitleaks first, then --ci in order, each name once. An empty item is an error.
@@ -74,7 +82,23 @@ for n in "${names[@]}"; do
   [[ "$rev" =~ $rev_re ]] || die "$n: rev must be a release tag such as v1.2.3, not '$rev'"
   grep -q '^    hooks:' "$f" || die "$n: it needs a line starting '    hooks:'"
   ! grep -q $'\t' "$f" || die "$n: it must not contain tabs"
+  marks="$(grep -oF '@PARENT@' "$f" | grep -c . || true)"
+  if [ "$n" = layers ]; then
+    [ "$marks" = 1 ] || die "$n: it needs the mark @PARENT@ exactly once"
+    [ -n "$parent" ] || die "$n: it needs --parent OWNER/NAME, the layer above the repo"
+  else
+    [ "$marks" = 0 ] || die "$n: only the piece layers may hold the mark @PARENT@"
+  fi
 done
+
+# write NAME: the piece's lines, with the parent in place of its mark. A piece's last line may lack its newline; add one,
+# so the next piece starts on its own line.
+write() {
+  {
+    cat -- "$pieces_dir/$1.yaml"
+    [ -z "$(tail -c 1 -- "$pieces_dir/$1.yaml")" ] || echo
+  } | sed "s|@PARENT@|$parent|"
+}
 
 # The files that pieces ship; two pieces must not ship the same path.
 extra=() src=()
@@ -110,10 +134,7 @@ if [ -n "$add" ]; then
   [ -z "$(tail -c 1 -- "$cfg")" ] || nl=1
   {
     [ -z "$nl" ] || echo
-    for n in "${names[@]}"; do
-      cat -- "$pieces_dir/$n.yaml"
-      [ -z "$(tail -c 1 -- "$pieces_dir/$n.yaml")" ] || echo
-    done
+    for n in "${names[@]}"; do write "$n"; done
   } >> "$cfg"
   for i in "${!extra[@]}"; do
     mkdir -p "$(dirname "$dir/${extra[$i]}")"
@@ -138,13 +159,9 @@ for f in "${targets[@]}"; do
   done
 done
 
-# A piece's last line may lack its newline; add one, so the next piece starts on its own line.
 {
   echo "repos:"
-  for n in "${names[@]}"; do
-    cat -- "$pieces_dir/$n.yaml"
-    [ -z "$(tail -c 1 -- "$pieces_dir/$n.yaml")" ] || echo
-  done
+  for n in "${names[@]}"; do write "$n"; done
 } > "$dir/.pre-commit-config.yaml"
 mkdir -p "$dir/.github/workflows"
 cp -- "$lint" "$dir/.github/workflows/lint.yml"

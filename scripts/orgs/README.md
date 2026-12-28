@@ -17,6 +17,7 @@ exit code 2.
 | `licence_dir` | no | Folder with the licence texts. A relative path counts from the config file's folder. Without it, the texts come from `reuse download` through uvx, which needs the network. ouroboric-dev's `../../LICENSES` resolves only inside the ouroboric repo. |
 | `issues_on` | no | Repos that keep GitHub issues on. All other repos have issues off. |
 | `ci` | no | Pieces of the base CI, such as `reuse` ([the pieces](../templates/ci/README.md)). If absent or empty, only gitleaks runs. |
+| `parent` | no | The layer above the org's repos, whose rules bind them: a repo on github.com, such as `ouroboric-dev/ouroboric`. `new-repo.sh` writes it into each new public repo ([how](../templates/ci/README.md#the-layer-above)). Leave it out when no repo stands above yours. For a private repo it is not used: name the parent with `--parent`. |
 | `after_create` | no | Messages for the founder after a repo is created: `public` and `private`. `{repo}` becomes the repo name. |
 
 With a `docs_licence`, `docs_paths` should cover `README.md`. The first commit of `new-repo.sh` holds that

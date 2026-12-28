@@ -220,6 +220,63 @@ check "--add copies the piece's files" caseadd7
 "$S" --org ouroboric-dev --add standards --check; rca10=$?
 check "--check validates --add's pieces" [ "$rca10" = 0 ]
 
+# The layers piece: check-layers with the repository's own parent in place of the piece's one mark.
+cat > "$T/layers.yaml" <<'PIECE'
+  - repo: https://github.com/ouroboric-dev/gungnir
+    rev: v0.1.0
+    hooks:
+      - id: check-layers
+        args: [--parent, org/top]
+PIECE
+cp "$T/ad1.before" "$T/standard" # a config with gitleaks and reuse
+la() { mkdir "$T/$1"; cp "$T/standard" "$T/$1/.pre-commit-config.yaml"; } # la NAME: a folder with that config
+same() { [ "$(files "$T/$1")" = "./.pre-commit-config.yaml " ] && cmp -s "$T/standard" "$T/$1/.pre-commit-config.yaml"; } # nothing was written
+la la1; "$S" --org ouroboric-dev --add layers --parent org/top "$T/la1"; rcl=$?
+caselayers1() {
+  [ "$rcl" = 0 ] && [ "$(files "$T/la1")" = "./.pre-commit-config.yaml " ] &&
+    cmp -s <(cat "$T/standard" "$T/layers.yaml") "$T/la1/.pre-commit-config.yaml"
+}
+check "the layers piece names its parent" caselayers1
+mkdir "$T/la2"; "$S" --org ouroboric-dev --parent org/top "$T/la2"; rcl=$?
+caselayers2() {
+  [ "$rcl" = 0 ] && [ "$(repos "$T/la2")" = "gitleaks reuse-tool markdownlint-cli2 actionlint gungnir " ] &&
+    [ -f "$T/la2/.github/workflows/lint.yml" ] && [ "$(tail -n 5 "$T/la2/.pre-commit-config.yaml")" = "$(cat "$T/layers.yaml")" ]
+}
+check "--parent without --add adds the layers piece to the config's pieces" caselayers2
+mkdir "$T/la3"; "$S" --org ouroboric-dev --ci layers,shell --parent org/top "$T/la3"
+check "--ci layers with --parent: the piece is there once" [ "$(repos "$T/la3")" = "gitleaks gungnir shellcheck-py " ]
+la la4; "$S" --org ouroboric-dev --add shell --parent org/top "$T/la4"
+check "--add of another piece with --parent adds both" [ "$(repos "$T/la4")" = "gitleaks reuse-tool shellcheck-py gungnir " ]
+la la5; mkdir "$T/la6"
+"$S" --org ouroboric-dev --add layers "$T/la5" 2>"$T/la5.err"; rcl=$?
+"$S" --org ouroboric-dev --ci layers "$T/la6" 2>"$T/la6.err"; rcl="$rcl$?"
+"$S" --org ouroboric-dev --ci layers --check 2>"$T/la7.err"; rcl="$rcl$?"
+caselayers3() { [ "$rcl" = 222 ] && same la5 && empty "$T/la6" && [ "$(cat "$T"/la[567].err | grep -c 'layers: .*--parent')" = 3 ]; }
+check "the layers piece without a parent is refused" caselayers3
+la la8
+caselayers4() {
+  local v
+  for v in '' org org/ /top org/top/x org/.. org/top.git -org/top https://github.com/org/top 'org/t&p' 'org/t|p' $'org/top\n' 'org/top x'; do
+    "$S" --org ouroboric-dev --add layers --parent "$v" "$T/la8" 2>"$T/la8.err"
+    if [ $? != 2 ] || ! same la8 || ! grep -q -- '--parent' "$T/la8.err"; then echo "     | '$v'"; return 1; fi
+  done
+  "$S" --org ouroboric-dev --add layers "$T/la8" --parent 2>/dev/null
+  [ $? = 2 ] && same la8
+}
+check "a parent of another form, or none: exit 2, nothing written" caselayers4
+# mark FIXTURE PIECE ARGS: a pieces folder whose PIECE has ARGS, and its run with --parent
+mark() {
+  fx "$1" "$2" "$good
+        args: [$3]"
+  [ "$2" = layers ] || cp "$PIECES/layers.yaml" "$T/$1/"
+  la "out-$1"
+  ADD_CI_PIECES="$T/$1" "$S" --org ouroboric-dev --add "$2" --parent org/top "$T/out-$1" 2>"$T/err-$1"
+  [ $? = 2 ] && same "out-$1" && grep -q "$2: .*@PARENT@" "$T/err-$1"
+}
+check "a mark in another piece is refused, and named" mark mk1 other "--of, @PARENT@"
+check "a layers piece with no mark is refused" mark mk2 layers "--children"
+check "a layers piece with two marks is refused" mark mk3 layers "--parent, @PARENT@, @PARENT@"
+
 # --check.
 mkdir "$T/chk"
 "$S" --org ouroboric-dev --check; c1=$?
@@ -233,7 +290,7 @@ check "--check validates and writes nothing" casechk
 all() {
   local p names=()
   for p in "$PIECES"/*.yaml; do p="$(basename "$p" .yaml)"; names+=("$p"); done
-  "$S" --org ouroboric-dev --ci "$(IFS=,; echo "${names[*]}")" --check
+  "$S" --org ouroboric-dev --ci "$(IFS=,; echo "${names[*]}")" --parent org/top --check
 }
 check "every shipped piece passes the contract" all
 
@@ -252,6 +309,7 @@ validate() { (cd "$R" && pc validate-config .pre-commit-config.yaml); }
 runall() { (cd "$R" && pc run --all-files >"$T/run.log" 2>&1) || { cat "$T/run.log"; return 1; }; }
 hist() { (cd "$R" && pc run --hook-stage manual gitleaks-history --all-files >"$T/hist.log" 2>&1) || { cat "$T/hist.log"; return 1; }; }
 check "pre-commit validate-config passes" validate
+check "and so with the layers piece" bash -c "cd '$T/la2' && uvx -q --from 'pre-commit==4.6.2' pre-commit validate-config .pre-commit-config.yaml"
 check "pre-commit run --all-files passes" runall
 check "gitleaks-history passes on the first commit" hist
 printf 'token = "ghp_%s"\n' "$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$R/leak.txt"

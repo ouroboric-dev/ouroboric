@@ -15,6 +15,7 @@ Every hook revision is pinned to a release tag.
 | `actions` | actionlint | |
 | `yaml` | yamllint | `.yamllint.yaml` |
 | `standards` | `check-standards` from ouroboric at `v0.1.0`, with `--root ouroboric-dev/ouroboric`: checks the repo against the standards of its chain (it fetches the public repos of the tree from GitHub) | |
+| `layers` | `check-layers` from gungnir, with `--parent` and the layer above the repo ([below](#the-layer-above)) | |
 
 `gitleaks` is always first, even when nobody lists it.
 
@@ -23,6 +24,26 @@ offline. For a quick or offline local run, skip it: `SKIP=check-standards pre-co
 
 `standards` is not in the org config's default list until `new-repo.sh` scaffolds an `AGENTS.md` with its
 `## Standards` chain (backlog B-402). Until then, add it to a repo with `add-ci.sh --add standards`.
+
+## The layer above
+
+A repo can stand under another one, its parent, whose rules bind it. Two files say so, and the hook `check-layers` holds
+them together: `.ygg/guardrails/hierarchy.yaml` names the parent, and the hook's `args` name it too, so that a change to
+one of them alone fails.
+
+- `new-repo.sh` writes both for a repo with a parent: that of `--parent <owner>/<repo>`, else the `parent` of the org
+  config. Then it prints the line that the parent's own `hierarchy.yaml` must hold under `children:`. The new repo's
+  `lint` fails until that line is there.
+- The config's `parent` is the company. For a repo that stands under another layer, name that layer, such as
+  `--parent ouroboric-dev/yggdrasil` for a part of the factory.
+- With no parent it writes neither, and says that the repo is under no layer: no rule from above binds it.
+- A private repo does not take the config's `parent`, because the parent would have to list it, and that list may be
+  public. Give `--parent` when the name may stand there; the script then warns.
+- `add-ci.sh --parent <owner>/<repo>` adds the piece `layers` and puts the name in it, with `--add` too. It does not
+  write `hierarchy.yaml`: in an existing repo, write that file as well.
+
+`check-layers` fetches the layers above, so it needs the network. For an offline run, skip it:
+`SKIP=check-layers pre-commit run ...`.
 
 ## Choosing pieces
 
@@ -40,6 +61,8 @@ A piece is one file in `pieces/`. `add-ci.sh` enforces these rules and names the
   `^v?[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z]+)*$` (a release tag, never a branch).
 - It has a line matching `^    hooks:`.
 - It has no tabs.
+- Only the piece `layers` holds the mark `@PARENT@`, and exactly once. `add-ci.sh` puts the value of `--parent` there, and
+  refuses the piece without it.
 
 Each line is indented as it will be under `repos:`, because `add-ci.sh` appends the files in order.
 
