@@ -6,7 +6,7 @@
 Prints, for the run RUN of the project DIR (the project, or the copy of it that the run works in; without --project ygg
 finds the run by its id):
   * what the run waits at (`ygg view status`; YGG_CMD names ygg, default `ygg`), with the code of that stop, which an
-    answer must carry; an older ygg prints none;
+    answer must carry; an older ygg prints none, and for a stop that takes no answer yet ygg says why (`answer:`);
   * the account of its latest gate file (`.factory/runs/RUN/gates`), what happened before the stop;
   * the open questions of the design (each object with an id and a question in the run's scratch output);
   * the backlog item (the brief of the run: --brief, else brief.md beside the project folder);
@@ -145,6 +145,8 @@ def main():
     seen = line_of(st, "seen")
     if seen:
         print("seen:     %s\n" % seen)
+    if line_of(st, "answer"):  # why the stop takes no answer yet
+        print("answer:   %s\n" % line_of(st, "answer"))
 
     gate = latest_gate(os.path.join(rundir, "gates"), waiting)
     print("## Gate file\n")

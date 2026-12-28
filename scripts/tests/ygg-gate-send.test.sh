@@ -36,11 +36,18 @@ case "$1 $2" in
     if [ -n "${FAKE_STATUS_ERR:-}" ]; then echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; fi
     echo "status $*" >>"$FAKE_STATUS"; echo "name:     folder:   /a/name"
     [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
-    echo "status:   stopped"; echo "waiting:  next-gate (spec)"; 
-    # FAKE_SEEN: the code of the stop; FAKE_SEEN_LATER: another one, from the second time that it is asked for.
+    echo "status:   stopped"; echo "waiting:  next-gate (spec)"
+    # FAKE_SEEN: the code of the stop; FAKE_SEEN_LATER: another one, from the second time that it is asked for;
+    # FAKE_STATE, a file: the code by now, or "none" when the run waits at no stop with a code.
     [ "$(wc -l <"$FAKE_STATUS")" -lt 2 ] || FAKE_SEEN="${FAKE_SEEN_LATER:-${FAKE_SEEN:-}}"
+    [ ! -e "$FAKE_STATE" ] || FAKE_SEEN="$(sed s/none// "$FAKE_STATE")"
     [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"; exit 0 ;;
 esac
+trap 'echo "ygg got TERM" >>"$FAKE_CALLS"; exit 7' TERM
+tr '\0' '\n' <"/proc/$PPID/environ" | grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' && echo "its parent has it" >>"$FAKE_CALLS"
+# FAKE_TAKES: what the run waits at once it took the answer, after FAKE_LATE seconds; "no" when it does not take it.
+sleep "${FAKE_LATE:-0}"
+[ "${FAKE_TAKES:=none}" = no ] || echo "$FAKE_TAKES" >"$FAKE_STATE"
 echo "ygg $*" >>"$FAKE_CALLS"
 for a in "$@"; do case "$prev" in --decisions) cp "$a" "$FAKE_DEC"; d="${a%.decisions.json}" ;; esac; prev="$a"; done
 [ -z "${FAKE_BLOCKS:-}" ] || mkdir "$d.exit.part" # the exit code cannot be written there
@@ -51,14 +58,14 @@ i=0; while [ -n "${FAKE_HOLD:-}" ] && [ ! -e "$FAKE_HOLD" ] && [ "$i" -lt 600 ];
 echo done >"$FAKE_DONE"; exit "${FAKE_RC:-0}"
 E2
 chmod +x "$T/engine.sh" "$T/bin/ygg"
-export YGG_ENGINE_SH="$T/engine.sh" YGG_CMD="$T/bin/ygg" FAKE_CALLS="$CALLS" FAKE_DEC="$T/sent.json" FAKE_DONE="$T/done" FAKE_STATUS="$T/status"
+export YGG_ENGINE_SH="$T/engine.sh" YGG_CMD="$T/bin/ygg" FAKE_CALLS="$CALLS" FAKE_DEC="$T/sent.json" FAKE_DONE="$T/done" FAKE_STATUS="$T/status" FAKE_STATE="$T/state"
 LOG="$T/work/gate-decisions.jsonl"
 printf '%s' '{"decisions":[{"id":"q1","text":"No ygg gpu.","source":{"file":"docs/p.md","quote":"No `ygg gpu` command and no `--fix`"}}]}' >"$T/ok.json"
 a=(--project "$P" --root "$T/root")
 
 ends() { local i=0; while [ ! -e "$1" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; [ -e "$1" ]; } # FILE is there in a minute
 FAKE_HOLD="$T/go" YGG_SEND_SETTLE=1 run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
-check "an approval with a grounded answer is sent, exit 0" test "$rc" -eq 0
+check "an approval with a grounded answer is handed to ygg; with no code to look at it is not known to be taken, exit 3" bash -c '[ "$1" -eq 3 ] && grep -q "handed to ygg run approve" "$2" && grep -q "not known to be taken" "$3"' _ "$rc" "$T/out" "$T/err"
 check "it returns before ygg ends (detached)" test ! -e "$T/done"
 touch "$T/go"
 check "and ygg goes on to its end after that" ends "$T/done"
@@ -98,7 +105,7 @@ check "an approval with a file that holds a reason is refused, exit 2, and nothi
 run "${a[@]}" reject run-1 ui-gate "$T/reason.json"
 sleep 2
 check "a rejection with a file that holds a reason is sent with it" bash -c '[ "$1" -eq 0 ] && grep -q "\"reason\": \"Draw it again.\"" "$2"' _ "$rc" "$T/sent.json"
-check "and the log has the reason and its source" bash -c 'tail -1 "$1" | grep -q "\"reason\": {\"text\": \"Draw it again.\", \"source\""' _ "$LOG"
+check "and the log has the reason and its source" bash -c 'grep "ui-gate" "$1" | grep -q "\"reason\": {\"text\": \"Draw it again.\", \"source\""' _ "$LOG"
 
 rm -f "$T/done"; : >"$CALLS"
 run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
@@ -157,7 +164,8 @@ coded() { # CODE FILE: ok.json for the stop of that code
 }
 coded "$NOW" "$T/now.json"; coded "$OLD" "$T/old.json"
 printf 'touch "%s"\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T/loaded" "$SECRET" >"$YGG_HOME/factory.env"
-sending() { : >"$CALLS"; rm -f "$LOG" "$T/loaded" "$T/sent.json" "$T/status" "$T/done"; find "$P/.." -maxdepth 1 -name 'gate-send-*' -exec rm -r {} +; FAKE_SEEN="${CODE-$NOW}" run "${a[@]}" "$@"; }
+clean() { : >"$CALLS"; rm -f "$LOG" "$T/loaded" "$T/sent.json" "$T/status" "$T/state" "$T/done"; find "$P/.." -maxdepth 1 -name 'gate-send-*' -exec rm -r {} +; }
+sending() { clean; FAKE_SEEN="${CODE-$NOW}" run "${a[@]}" "$@"; }
 # exit 2 with TEXT; nothing is sent, logged, written or loaded, and the code of the stop is not printed
 refused() { [ "$rc" -eq 2 ] && grep -q -F -- "$1" "$T/err" && [ ! -s "$CALLS" ] && [ ! -e "$LOG" ] && [ ! -e "$T/loaded" ] && [ -z "$(find "$P/.." -maxdepth 1 -name 'gate-send-*')" ] && hasnt "$NOW"; }
 q='No `ygg gpu` command and no `--fix`'
@@ -201,46 +209,107 @@ sending --wait 20 --ids q1 approve run-1 proposal-gate "$T/filled.json"
 check "the pack's skeleton, filled in, is sent with the code that the pack read" grep -q -F "run-1 proposal-gate --seen $NOW --decisions" "$CALLS"
 CODE="$OLD" sending --ids q1 approve run-1 proposal-gate "$T/filled.json"
 check "and is refused when the run waits at another stop by then" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ] && ! grep -q "$4" "$5"' _ "$rc" "$CALLS" "$LOG" "$OLD" "$T/err"
-FAKE_SEEN_LATER="$OLD" sending approve run-1 proposal-gate "$T/now.json"
-check "ygg prints another code from its second status on: the answer keeps its own" bash -c '[ "$1" -eq 0 ] && grep -q -F -e "run-1 proposal-gate --seen $3 --decisions" "$2" && ! grep -q "$4" "$2" "$5"' _ "$rc" "$CALLS" "$NOW" "$OLD" "$LOG"
+FAKE_SEEN_LATER="$OLD" sending --wait 20 approve run-1 proposal-gate "$T/now.json"
+check "ygg prints another code from its second status on: the answer keeps its own" bash -c 'grep -q -F -e "run-1 proposal-gate --seen $2 --decisions" "$1" && ! grep -q "$3" "$1" "$4"' _ "$CALLS" "$NOW" "$OLD" "$LOG"
 FAKE_SEEN_LATER="$OLD" sending --wait 20 --seen "$NOW" --cite docs/p.md --quote "$q" reject run-1 loop-gate --reason "Keep it out."
-check "and so with a reason and --wait, and the new code is not printed" bash -c '[ "$1" -eq 0 ] && grep -q -F -e "run-1 loop-gate --seen $3 --reason" "$2" && ! grep -q "$4" "$2" "$5" "$6" "$7"' _ "$rc" "$CALLS" "$NOW" "$OLD" "$LOG" "$T/out" "$T/err"
+check "and so with a reason and --wait, and the new code is not printed" bash -c 'grep -q -F -e "run-1 loop-gate --seen $2 --reason" "$1" && ! grep -q "$3" "$1" "$4" "$5" "$6"' _ "$CALLS" "$NOW" "$OLD" "$LOG" "$T/out" "$T/err"
 for f in old ok; do
   sending approve run-1 proposal-gate "$T/$f.json"
   check "the refusal says to start again, and that the stop may be one for a person ($f.json)" bash -c 'grep "start again" "$1" | grep -q "for a person"' _ "$T/err"
 done
 
-# ygg itself may refuse the answer (exit 2): it was not taken, and the script says so.
+# What became of the answer is read from the run: does it still wait at the answer's code? The log holds facts: the
+# answer, and the exit code of ygg once it ended, which outlives the script.
 WHY="ygg: what run run-1 showed at this stop changed since: docs/spec.md. The answer was not given."
-not_taken() { # ygg was asked once; its reason is shown, and logged after the answer, as refused
-  [ "$rc" -eq 2 ] && [ "$(grep -c "^ygg run" "$CALLS")" -eq 1 ] && grep -q -F -- "$WHY" "$T/err" && hasnt "ygg-gate-send: sent" &&
-    [ "$(wc -l <"$LOG")" -eq 2 ] && grep -q '"answers"' <<<"$(head -n 1 "$LOG")" &&
-    tail -n 1 "$LOG" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if sys.argv[1] in d.get("refused", "") and (d["run"], d["gate"], d["seen"]) == ("run-1", "proposal-gate", sys.argv[2]) and "answers" not in d else 1)' "$WHY" "$NOW"
+until_true() { local i=0; until "$@"; do [ "$i" -lt 600 ] || return 1; sleep 0.1; i=$((i + 1)); done; } # in a minute
+exitfile() { find "$P/.." -maxdepth 1 -name 'gate-send-*.exit' | grep .; }
+logged() { # N [CODE]: ygg's exit code N is kept, and in the log after the answer's line
+  until_true exitfile >/dev/null && [ "$(cat "$(exitfile)")" = "$1" ] && [ "$(wc -l <"$LOG")" -eq 2 ] && ! grep -q refused "$LOG" &&
+    grep -q '"answers"' <<<"$(head -n 1 "$LOG")" &&
+    python3 -I -c 'import json,sys; d=json.loads(sys.argv[3]); sys.exit(0 if (d["run"], d["gate"], d.get("seen", ""), d["exit"]) == ("run-1", "proposal-gate", sys.argv[2], int(sys.argv[1])) and d["time"] and "answers" not in d else 1)' "$1" "${2-$NOW}" "$(tail -n 1 "$LOG")"
 }
-FAKE_RC=2 FAKE_SAYS="$WHY" sending approve run-1 proposal-gate "$T/now.json"
-check "ygg refuses the answer: exit 2, its reason is shown and logged" not_taken
-check "and it says who records the stop again" bash -c 'grep "a person" "$1" | grep -q "ygg run resume run-1"' _ "$T/err"
-FAKE_RC=2 FAKE_SAYS="$WHY" sending --wait 20 approve run-1 proposal-gate "$T/now.json"
-check "and so with --wait" not_taken
-FAKE_RC=2 FAKE_SAYS="$WHY Read it with --seen $NOW, or seen: $OLD." FAKE_LEAKS=1 sending approve run-1 proposal-gate "$T/now.json"
-check "a code and a credential in the text of a refusal are not passed on" bash -c '[ "$1" -eq 2 ] && grep -q "changed since" "$2" && ! grep -q -e "$4" -e "$5" -e "$6" "$2" "$3" && ! grep -q -e "--seen $4" -e "$5" -e "$6" "$7"' _ "$rc" "$T/err" "$T/out" "$NOW" "$OLD" "$SECRET" "$LOG"
-CODE='' FAKE_RC=2 FAKE_SAYS="ygg: run run-1 was stopped by an older ygg" sending approve run-1 proposal-gate "$T/ok.json"
-check "a stop with no code that ygg takes no answer for: exit 2, and logged as refused" bash -c '[ "$1" -eq 2 ] && grep -q "by an older ygg" "$2" && tail -n 1 "$3" | grep -q "\"refused\"" && ! grep -q "\"seen\"" "$3"' _ "$rc" "$T/err" "$LOG"
+says() { grep -q -F -- "$1" "$T/out" "$T/err"; }
+not_taken() { [ "$rc" -eq 2 ] && says "run run-1 did not take the answer" && ! says "took the answer" && [ "$(grep -c "^ygg run" "$CALLS")" -eq 1 ]; }
+FAKE_TAKES=no FAKE_RC=2 FAKE_SAYS="$WHY" sending approve run-1 proposal-gate "$T/now.json"
+check "ygg refuses and the run still waits at the code: not taken, exit 2" not_taken
+check "with ygg's reason" says "$WHY"
+check "and who records the stop again" bash -c 'grep "a person" "$1" | grep -q "ygg run resume run-1"' _ "$T/err"
+check "the log has the answer, and the exit code of ygg" logged 2
+FAKE_TAKES=no FAKE_RC=2 FAKE_LEAKS=1 FAKE_SAYS="ygg: read it with --seen $NOW, or seen: $OLD." sending approve run-1 proposal-gate "$T/now.json"
+check "of ygg's output only its own last line is shown, with no code" bash -c 'grep -q "ygg: read it with --seen <code>, or seen: <code>." "$1" && ! grep -q -e "$3" -e "$4" -e "$5" "$1" "$2"' _ "$T/err" "$T/out" "$NOW" "$OLD" "$SECRET"
+FAKE_TAKES=no FAKE_RC=2 FAKE_LEAKS=1 sending approve run-1 proposal-gate "$T/now.json"
+check "and with no such line, only the path of the output" bash -c 'grep -q "gate-send-proposal-gate-.*[.]txt" "$1" && ! grep -q "saw" "$1" "$2"' _ "$T/err" "$T/out"
+FAKE_TAKES=no sending approve run-1 proposal-gate "$T/now.json"
+check "ygg ends with 0 and the run still waits at the code: not taken" not_taken
 sending approve run-1 proposal-gate "$T/now.json"
-check "ygg ends at once with 0: sent, with one line in the log" bash -c '[ "$1" -eq 0 ] && grep -q "ygg-gate-send: sent" "$2" && [ "$(wc -l <"$3")" -eq 1 ]' _ "$rc" "$T/out" "$LOG"
-FAKE_RC=3 sending approve run-1 proposal-gate "$T/now.json"
-check "and so when the run stopped again (3)" bash -c '[ "$1" -eq 0 ] && grep -q "ygg-gate-send: sent" "$2" && [ "$(wc -l <"$3")" -eq 1 ]' _ "$rc" "$T/out" "$LOG"
-rm -f "$T/go"; FAKE_HOLD="$T/go" YGG_SEND_SETTLE=1 sending approve run-1 proposal-gate "$T/now.json"
-check "ygg runs on: sent, exit 0, and it is not ended with the script" bash -c '[ "$1" -eq 0 ] && grep -q "ygg-gate-send: sent" "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/done"
+check "the run no longer waits at the code: taken, exit 0" bash -c '[ "$1" -eq 0 ] && grep -q "run run-1 took the answer" "$2"' _ "$rc" "$T/out"
+check "and the log has the exit code" logged 0
+check "the process that starts ygg has no credential of the file" bash -c 'grep -q "credential set" "$1" && ! grep -q "its parent has it" "$1"' _ "$CALLS"
+FAKE_TAKES="$OLD" FAKE_RC=3 sending approve run-1 proposal-gate "$T/now.json"
+check "and so when it waits at its next stop, whose code is not printed" bash -c '[ "$1" -eq 0 ] && grep -q "run run-1 took the answer" "$2" && ! grep -q "$4" "$2" "$3"' _ "$rc" "$T/out" "$T/err" "$OLD"
+until_true exitfile >/dev/null; rm -f "$T/go"; FAKE_HOLD="$T/go" FAKE_RC=2 sending approve run-1 proposal-gate "$T/now.json"
+check "the answer is taken and ygg runs on: the script says so and ends" bash -c '[ "$1" -eq 0 ] && grep -q "run run-1 took the answer" "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/done"
 touch "$T/go"
-check "and it comes to its end" ends "$T/done"
-FAKE_BLOCKS=1 sending approve run-1 proposal-gate "$T/now.json"
-check "ygg ended and its exit code is lost: exit 2, and it says that the outcome is not known" bash -c '[ "$1" -eq 2 ] && grep -q "not known" "$2"' _ "$rc" "$T/err"
+check "a crash of ygg after that, with 2: the log has the 2, and nothing says that the answer was refused" logged 2
+rm -f "$T/go"; FAKE_HOLD="$T/go" FAKE_TAKES=no YGG_SEND_SETTLE=1 sending approve run-1 proposal-gate "$T/now.json"
+check "the limit passes: exit 3, not known to be taken, with where to look, and nobody reports it as answered" bash -c '[ "$1" -eq 3 ] && grep "handed to ygg, but not known to be taken" "$2" | grep "gate-send-proposal-gate-.*[.]exit" | grep "ygg view status run-1" | grep -q "do not report it as answered until then"' _ "$rc" "$T/err"
+touch "$T/go"; check "and ygg goes on to its end" logged 0
+rm -f "$T/go"; { sleep 3; touch "$T/go"; } &
+FAKE_HOLD="$T/go" FAKE_TAKES=no FAKE_RC=2 FAKE_SAYS="$WHY" YGG_SEND_SETTLE=1 sending --wait 60 approve run-1 proposal-gate "$T/now.json"
+check "a refusal that comes only during --wait: not taken" not_taken
+FAKE_BLOCKS=1 FAKE_TAKES=no sending approve run-1 proposal-gate "$T/now.json"
+check "ygg ended and its exit code is lost: not known, exit 3" bash -c '[ "$1" -eq 3 ] && grep -q "not known to be taken" "$2"' _ "$rc" "$T/err"
+# With a ygg that prints no code, the exit code is all there is.
+CODE='' FAKE_RC=2 FAKE_SAYS="ygg: run run-1 was stopped by an older ygg" sending approve run-1 proposal-gate "$T/ok.json"
+check "no code, and ygg ends with 2: not taken" not_taken
+check "and the log has it, with no code" logged 2 ''
+CODE='' FAKE_RC=3 sending approve run-1 proposal-gate "$T/ok.json"
+check "no code, and ygg ends with 3: taken" bash -c '[ "$1" -eq 0 ] && grep -q "took the answer" "$2"' _ "$rc" "$T/out"
+
+# The script in the background, in a process group of its own, and a ygg that runs until go is there. group: its leader.
+background() { clean; rm -f "$T/go"; FAKE_HOLD="$T/go" FAKE_SEEN="$NOW" setsid "$S" "${a[@]}" "$@" >"$T/out" 2>"$T/err" & group=$!; }
+at_ygg() { grep -q "^ygg run" "$CALLS"; }
+for sig in KILL HUP; do
+  FAKE_TAKES=no FAKE_RC=3 background approve run-1 proposal-gate "$T/now.json"
+  until_true at_ygg
+  check "what is handed over is said before the wait ($sig)" bash -c 'grep "handed to ygg run approve" "$1" | grep "output in " | grep -q "logged in "' _ "$T/out"
+  kill "-$sig" -- "-$group"; wait "$group" 2>/dev/null
+  touch "$T/go"
+  check "the script's process group ends by $sig while it waits: ygg runs on to its end, and its exit code is kept" logged 3
+done
+FAKE_TAKES=no background approve run-1 proposal-gate "$T/now.json"
+until_true at_ygg
+number="$(sed -n 's/.*(process \([0-9][0-9]*\)).*/\1/p' "$T/out")"
+[ -z "$number" ] || kill -TERM "$number"
+[ -n "$number" ] || touch "$T/go"
+wait "$group"; rc=$?
+check "a TERM to the number that is printed reaches ygg" grep -q "ygg got TERM" "$CALLS"
+check "and its exit code is kept" logged 7
+check "and the answer was not taken" bash -c '[ "$1" -eq 2 ]' _ "$rc"
+
+# The credentials file is loaded in the process that becomes ygg.
+printf 'sleep 4\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
+FAKE_LATE=1 YGG_SEND_SETTLE=4 sending approve run-1 proposal-gate "$T/now.json"
+check "a slow load of the credentials file does not count for the limit" bash -c '[ "$1" -eq 0 ] && grep -q "took the answer" "$2"' _ "$rc" "$T/out"
+until_true exitfile >/dev/null
+printf 'i=0; while [ ! -e "%s" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T/load" "$SECRET" >"$YGG_HOME/factory.env"
+FAKE_TAKES=no FAKE_RC=2 background approve run-1 proposal-gate "$T/now.json"
+until_true grep -q "handed to ygg" "$T/out"
+echo "$OLD" >"$T/state"; n="$(wc -l <"$T/status")"
+asked_again() { [ "$(wc -l <"$T/status")" -gt "$((n + 1))" ]; }
+until_true asked_again; touch "$T/load"; until_true at_ygg; sleep 2; touch "$T/go"; wait "$group"; rc=$?
+check "another answer came first: ygg ended with 2 and the run is elsewhere, exit 2, and no claim" bash -c '[ "$1" -eq 2 ] && grep "exit code 2" "$2" | grep "no longer waits" | grep -q "start again" && ! grep -q -e "took the answer" -e "$4" "$2" "$3"' _ "$rc" "$T/err" "$T/out" "$OLD"
+for c in "CLAUDE_CODE_OAUTH_TOKEN=$SECRET (" "exit 0"; do
+  printf '%s\n' "$c" >"$YGG_HOME/factory.env"
+  sending approve run-1 proposal-gate "$T/now.json"
+  check "a credentials file that cannot be loaded (${c%%[= ]*}): not taken, ygg is not started, the file is named" bash -c '[ "$1" -eq 2 ] && ! grep -q "^ygg run" "$2" && grep "did not take the answer" "$3" | grep -q -F -- "$4" && ! grep -q -F -- "$5" "$3" "$6"' _ "$rc" "$CALLS" "$T/err" "$YGG_HOME/factory.env" "$SECRET" "$T/out"
+  check "and the log says so" bash -c 'tail -n 1 "$1" | grep "\"exit\": 99" | grep -q "credentials file could not be loaded"' _ "$LOG"
+done
 YGG_SEND_SETTLE=soon sending approve run-1 proposal-gate "$T/now.json"
 check "a YGG_SEND_SETTLE that is no number is refused" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ]' _ "$rc" "$CALLS" "$LOG"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
 
-rm -f "$YGG_HOME/factory.env"
+rm -f "$YGG_HOME/factory.env" "$T/state"
 run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
 check "with no credentials file it still sends (a run that needs none), and says so" bash -c '[ "$1" -eq 0 ] && grep -q -i "no credentials file" "$2"' _ "$rc" "$T/err"
 

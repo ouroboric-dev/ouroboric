@@ -18,24 +18,22 @@
 # --seen CODE with a note or a reason. That code goes to ygg, as --seen. When the run waits at a stop with another code,
 # or the stop has a code and the answer none, nothing is sent (exit 2): the pack must be read again, and a new answer
 # made. When ygg prints no code, an answer has none and is sent without it.
-# Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
-# the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"`, the answers
-# with their sources and the code of the stop, so a person reviews every delegated answer in one place. Then
+# Then the answer is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run, the
+# project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"`, the answers with
+# their sources and the code of the stop, so a person reviews every delegated answer in one place. When ygg ended, a
+# line with the run, the gate, the code and its exit code follows ("exit": N).
 # `ygg run approve|reject` is started detached (setsid) through ygg-engine.sh: the node after a gate runs inside that
-# command, so it must not depend on the caller's time limit. The credentials file (ygg_home/factory.env) is optional: when it is there it is
-# loaded in the subshell of that command only and never printed (one that does not load: exit 2, nothing sent). A
-# detached ygg has no terminal, so a secret tool that the config names as a credential's command must be unlocked.
-# Its output is in the work folder (the project folder's parent): gate-send-GATE-TIME-PID.txt, beside the file given to
-# ygg and, once it ended, gate-send-GATE-TIME-PID.exit with its exit code.
-# ygg refuses an answer (exit code 2) before it does anything with it, as when something that the stop showed changed. So
-# the script waits for ygg to end, at most YGG_SEND_SETTLE seconds (10): on a refusal it prints the last lines of the
-# output, with no code of a stop and no value of a secret in the environment, appends a line to LOG with them as
-# "refused", and exits 2. An answer that is taken goes on after the script ended, in a process group of its own.
-# --wait SECONDS waits for that command to end (the run is then at its next stop, or done), at most SECONDS, then prints
-# the `ygg view status` lines of the run.
+# command, so it must not depend on the caller's time limit. The credentials file (ygg_home/factory.env) is optional. It
+# is loaded only in the process that becomes ygg, and never printed; exit code 99 says that it could not be loaded, and
+# ygg was not started. That process has no terminal, so a secret tool that the file or the config names must be unlocked.
+# In the work folder (the project folder's parent), gate-send-GATE-TIME-PID.txt has the output, and .exit the exit code.
+# The script then asks `ygg view status` whether the run still waits at the answer's code, and says whether the run took
+# the answer. With a ygg that prints no code, ygg's exit code decides. It looks for YGG_SEND_SETTLE seconds (60) from the
+# start of ygg, or for SECONDS of --wait when that is more. --wait SECONDS also waits for ygg to end (the run is then at
+# its next stop, or done), and prints the `ygg view status` lines of the run.
 # YGG_CMD names ygg (default `ygg`), YGG_ENGINE_SH the engine script (default ygg-engine.sh beside this one); --folder
-# is passed to ygg-engine.sh. Exit 0 sent, 1 an answer is not grounded, 2 a refusal (usage, no project, no run, another
-# stop, or ygg's own) or an outcome that is not known.
+# is passed to ygg-engine.sh. Exit 0 the run took the answer, 1 an answer is not grounded, 2 not sent or not taken, 3
+# handed to ygg, but not known to be taken.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=yggdrasil-scripts.sh
@@ -44,7 +42,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$YGG_SCRIPTS/lib/ygg-home.sh"
 engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
 usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--seen CODE] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
-die() { echo "ygg-gate-send: $*" >&2; exit "${2:-2}"; }
+die() { echo "ygg-gate-send: $1" >&2; exit "${2:-2}"; }
 project="" root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote='' seen=''
 pos=()
 while [ $# -gt 0 ]; do
@@ -69,8 +67,9 @@ done
 action="${pos[0]}" run="${pos[1]}" gate="${pos[2]}" decisions="${pos[3]:-}"
 case "$action" in approve | reject) ;; *) usage ;; esac
 case "$wait" in '' | *[!0-9]*) usage ;; esac
-settle="${YGG_SEND_SETTLE:-10}"
-case "$settle" in *[!0-9]*) die "YGG_SEND_SETTLE is a number of seconds, not '$settle'" ;; esac
+limit="${YGG_SEND_SETTLE:-60}"
+case "$limit" in *[!0-9]*) die "YGG_SEND_SETTLE is a number of seconds, not '$limit'" ;; esac
+[ "$wait" -le "$limit" ] || limit="$wait"
 named=()
 if [ -n "$project" ]; then
   [ -d "$project" ] || die "no project folder $project"
@@ -133,9 +132,9 @@ if [ "$seen" != "$stop" ]; then
   not_this_stop "the answer is for another stop than the one that run $run waits at: it was not sent; $again"
 fi
 
-# the log: one line a delegated answer
+# the log: one line a delegated answer; about is what the line at the end of ygg repeats of it
 [ -n "$log" ] || log="$(dirname "$work")/gate-decisions.jsonl"
-python3 -I -c '
+about="$(python3 -I -c '
 import json, sys, datetime
 f = json.load(open(sys.argv[1]))
 d = f["decisions"]
@@ -146,7 +145,8 @@ if "reason" in f:
     line["reason"] = {"text": f["reason"], "source": f["reason-source"]}
 if sys.argv[6]:
     line["seen"] = sys.argv[6]
-open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log" "$seen"
+open(sys.argv[5], "a").write(json.dumps(line) + "\n")
+print(json.dumps({k: line[k] for k in ("run", "gate", "seen") if k in line}))' "$cited" "$run" "$gate" "$action" "$log" "$seen")"
 
 args=(run "$action" --project "$at" "$run" "$gate")
 [ -z "$seen" ] || args+=(--seen "$seen")
@@ -158,61 +158,68 @@ fenv="$(ygg_home)/factory.env"
 [ -f "$fenv" ] || echo "ygg-gate-send: no credentials file at $fenv: sent without it (a session takes its credential from the config's command or this shell's environment)" >&2
 eng=("$engine_sh" run)
 [ -z "$folder" ] || eng+=(--folder "$folder")
-# Runs ygg, then leaves its exit code in a file, for a script that may have ended by then. After a refusal the file has
-# the last lines of the output too. They are cleaned here, where the values of the credentials file are known.
+# Starts the rest of its arguments, passes a TERM on, and keeps the exit code: in the log, then in the file .exit.
 runner='
-import os, re, subprocess, sys
-end = sys.argv[1]
+import datetime, json, os, signal, subprocess, sys
+end, log, line = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+ygg = subprocess.Popen(sys.argv[4:])
+signal.signal(signal.SIGTERM, lambda *_: ygg.send_signal(signal.SIGTERM))
+rc = ygg.wait()
+rc = rc if rc >= 0 else 128 - rc
+line.update(time=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), exit=rc)
+if rc == 99:
+    line["error"] = "the credentials file could not be loaded"
 try:
-    rc = subprocess.call(sys.argv[2:])
-except OSError as e:
-    print(e, file=sys.stderr, flush=True)
-    rc = 2
-why = ""
-if rc == 2:
-    with open(re.sub("[.]exit$", ".txt", end), encoding="utf-8", errors="replace") as f:
-        why = "\n".join([line.rstrip() for line in f if line.strip()][-5:])
-    name = re.compile("TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.I)
-    for v in sorted((v for k, v in os.environ.items() if name.search(k) and len(v) >= 8), key=len, reverse=True):
-        why = why.replace(v, "[REDACTED]")
-    why = re.sub(r"(?<![\w-])[0-9a-f]{8}(?![\w-])", "<code>", why)
-with open(end + ".part", "w", encoding="utf-8") as f:
-    f.write("%d\n%s\n" % (rc, why))
-os.rename(end + ".part", end)'
-SECONDS=0
+    with open(log, "a") as f:
+        f.write(json.dumps(line) + "\n")
+finally:
+    with open(end + ".part", "w") as f:
+        f.write("%d\n" % rc)
+    os.rename(end + ".part", end)'
+# shellcheck disable=SC2016 # expanded by the shells they start
+load='trap "exit 99" EXIT; YGG_LOAD_ENV_FILE="$1" . "$2" || exit 99; trap - EXIT; shift 2; exec "$@"' mark="ygg-gate-send: ygg starts" begin='echo "$0"; exec "$@"'
 # shellcheck disable=SC2086 # YGG_CMD may be several words
-pid="$( (
-  # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-  YGG_LOAD_ENV_FILE="$fenv" . "$YGG_SCRIPTS/lib/load-env.sh" || exit 2
-  setsid nohup python3 -I -c "$runner" "$ended" "${eng[@]}" -- ${YGG_CMD:-ygg} "${args[@]}" >"$out" 2>&1 &
-  echo $!
-) )" || die "not sent: the credentials file $fenv could not be loaded"
-# SECONDS since the start: waits until ygg ended, at most so long, and ends the script when the answer was not taken.
-settled() {
-  local why gone=0
-  while [ ! -f "$ended" ] && kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$1" ]; do sleep 0.2; done
-  kill -0 "$pid" 2>/dev/null || gone=1 # asked first: the file of a process that is gone is there or never comes
-  if [ ! -f "$ended" ]; then
-    [ "$gone" -eq 0 ] || die "ygg ended and left no exit code, so whether run $run took the answer is not known; $again"
-    return 0
-  fi
-  [ "$(head -n 1 "$ended")" = 2 ] || return 0
-  why="$(tail -n +2 "$ended")"
-  python3 -I -c '
-import json, sys, datetime
-line = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "run": sys.argv[2],
-        "gate": sys.argv[3], "action": sys.argv[4], "refused": sys.argv[1]}
-if sys.argv[6]:
-    line["seen"] = sys.argv[6]
-open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$why" "$run" "$gate" "$action" "$log" "$seen"
-  echo "ygg-gate-send: ygg refused the answer, so run $run did not take it (logged in $log):" >&2
-  printf '%s\n' "$why" >&2
-  die "do not send it again while that is so. When something changed since the stop, or an older ygg made it, a person decides, and runs: ygg run resume $run"
+setsid nohup python3 -I -c "$runner" "$ended" "$log" "$about" bash -c "$load" _ "$fenv" "$YGG_SCRIPTS/lib/load-env.sh" \
+  "${eng[@]}" -- bash -c "$begin" "$mark" ${YGG_CMD:-ygg} "${args[@]}" >"$out" 2>&1 &
+pid=$!
+echo "ygg-gate-send: handed to ygg run $action of $run at $gate (process $pid); output in $out; logged in $log"
+
+# What became of the answer is read from the run: a crash ends with exit code 2 as a refusal does.
+rc="" begun="" other="" since=$SECONDS
+look() { # rc: ygg's exit code; where: here (the run waits at the answer's code), gone, unknown, or none (ygg prints no code)
+  kill -0 "$pid" 2>/dev/null || rc=lost
+  [ ! -f "$ended" ] || rc="$(cat "$ended")" # read before the run, so that what the run says after it is final
+  where=none
+  # shellcheck disable=SC2086
+  if [ -z "$seen" ]; then :
+  elif ! said="$(${YGG_CMD:-ygg} view status --project "$at" "$run" 2>/dev/null)"; then where=unknown
+  elif [ "$(line_of seen)" = "$seen" ]; then where=here
+  else where=gone; fi
+  if [ -z "$begun" ] && grep -q -x -F "$mark" "$out"; then begun=1 since=$SECONDS; fi
+  [ -n "$begun" ] || [ "$where" != gone ] || other=1 # ygg did not start yet: another answer was taken
 }
-settled "$settle"
-echo "ygg-gate-send: sent ygg run $action of $run at $gate (process group $pid); output in $out; logged in $log"
+not_taken() {
+  local why
+  why="$(LC_ALL=C sed -n -E '/^ygg(-engine)?: /{:a; s/(^|[^[:alnum:]_-])[0-9a-f]{8}($|[^[:alnum:]_-])/\1<code>\2/; ta; p}' "$out" | tail -n 1)"
+  [ "$rc" != 99 ] || why="the credentials file $fenv could not be loaded"
+  die "run $run did not take the answer: ${why:-see $out}
+Do not send it again while that is so. When something changed since the stop, or an older ygg made it, a person decides, and runs: ygg run resume $run"
+}
+taken=""
+while look; do
+  case "$rc:$where:$begun:$other" in
+    [0-9]*:*::* | [0-9]*:here:* | 2:none:*) not_taken ;;
+    2:gone:*) die "ygg ended with exit code 2, and run $run no longer waits at the stop of the answer; $again" ;;
+    *:gone:1: | [0-9]*:none:*) taken=1; break ;;
+    [0-9l]*) break ;;
+  esac
+  [ -z "$begun" ] || [ $((SECONDS - since)) -lt "$limit" ] || break
+  for _ in 1 2 3 4 5; do [ -f "$ended" ] || sleep 0.2; done
+done
+[ -z "$taken" ] || echo "ygg-gate-send: run $run took the answer"
 if [ "$wait" -gt 0 ]; then
-  settled "$wait"
+  while [ ! -f "$ended" ] && kill -0 "$pid" 2>/dev/null && [ $((SECONDS - since)) -lt "$wait" ]; do sleep 1; done
   # shellcheck disable=SC2086
   ${YGG_CMD:-ygg} view status --project "$at" "$run" 2>&1 | grep -E '^(status|waiting|now|usage):' || true
 fi
+[ -n "$taken" ] || die "handed to ygg, but not known to be taken: look at $ended (ygg's exit code, once it ended) and at \`ygg view status $run\`, and do not report it as answered until then" 3

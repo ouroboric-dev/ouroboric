@@ -47,6 +47,7 @@ echo "status:   stopped"; echo "waiting:  proposal-gate (design)"
 # FAKE_SEEN: the code of the stop; FAKE_SEEN_LATER: another one, from the second time that it is asked for.
 [ "$(wc -l <"$FAKE_ASKED")" -lt 2 ] || FAKE_SEEN="${FAKE_SEEN_LATER:-${FAKE_SEEN:-}}"
 [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"
+[ -z "${FAKE_ANSWER:-}" ] || echo "answer:   $FAKE_ANSWER"
 E2
 chmod +x "$T/bin/ygg"
 export YGG_CMD="$T/bin/ygg" FAKE_ASKED="$T/asked"
@@ -72,6 +73,8 @@ check "the pack names the rule: no accepted artifact, no answer" has "needs-huma
 skeleton() { sed -n '/^```json$/,/^```$/p' "$T/out" | sed '1d;$d'; }
 skeleton_seen() { skeleton | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("seen")))'; }
 check "with a ygg that prints no code: the skeleton has none, and the pack does not speak of it" bash -c '[ "$1" = null ] && ! grep -q -i "seen\|the code of" "$2"' _ "$(skeleton_seen)" "$T/out"
+FAKE_ANSWER="this stop takes no answer yet. This records it: ygg run resume run-1" run "${args[@]}"
+check "a stop that takes no answer yet: ygg's line about it is shown, and there is no code" bash -c 'grep -q -x "answer:   this stop takes no answer yet. This records it: ygg run resume run-1" "$1" && [ "$2" = null ]' _ "$T/out" "$(skeleton_seen)"
 rm -f "$T/asked"; FAKE_SEEN=4f0c9a2e FAKE_SEEN_LATER=0badc0de run "${args[@]}"
 check "the status is asked for once, so what the pack shows is one stop's" test "$(wc -l <"$T/asked")" -eq 1
 check "the code of the stop is printed with what the run waits at" bash -c 'grep -A 3 "^waiting:  proposal-gate (design)$" "$1" | grep -q -x "seen:     4f0c9a2e"' _ "$T/out"
