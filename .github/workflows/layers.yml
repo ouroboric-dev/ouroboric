@@ -1,0 +1,25 @@
+# The daily check of the layers: the hook check-layers, from the top of the tree down. It finds a repository that
+# dropped its link to the layer above, which that repository's own lint cannot report. It runs every day and on
+# demand, never on a pull request, where lint runs the same hook. It reads public repositories and has no secret.
+# GitHub starts a scheduled run late, sometimes by hours, and tells one person of a failed one: whoever last changed
+# the schedule or enabled the workflow, if they asked for such messages in their own settings.
+# The pr-bot can't change this file (it has no workflows permission); the founder pushes changes to it.
+name: layers
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: check the layers
+        env:
+          PRE_COMMIT: pipx run pre-commit==4.6.2  # the version of lint.yml: change both together
+        run: make check-layers
