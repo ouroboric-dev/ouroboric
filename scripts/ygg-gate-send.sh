@@ -9,6 +9,11 @@
 # `needs-human` answer, or, with --ids, a question of the gate that no answer names. --root is where the cited files
 # are read from (default: the current folder). The file of a rejection may hold a "reason" with its "reason-source";
 # an approval with such a file is refused (exit 2).
+# The run is found by `ygg view status`: its `folder:` line names the run's records, in the project or in the copy of it
+# that the run works in, and the answer is sent to the run in that folder. Its `project:` line names the project folder,
+# which decides where the output and the log go. --project names the project or the copy; without it ygg finds the run by
+# its id. When ygg prints no `folder:` line, the run is looked for in DIR (default: the current folder), which is then the
+# project folder. When `ygg view status` fails, nothing is sent (exit 2, with its reason).
 # Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
 # the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"` and the answers
 # with their sources, so a person reviews every delegated answer in one place. Then `ygg run approve|reject` is
@@ -29,7 +34,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
 usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
 die() { echo "ygg-gate-send: $*" >&2; exit "${2:-2}"; }
-project=. root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote=''
+project="" root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote=''
 pos=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,9 +57,25 @@ done
 action="${pos[0]}" run="${pos[1]}" gate="${pos[2]}" decisions="${pos[3]:-}"
 case "$action" in approve | reject) ;; *) usage ;; esac
 case "$wait" in '' | *[!0-9]*) usage ;; esac
-[ -d "$project" ] || die "no project folder $project"
-project="$(cd "$project" && pwd)"
-[ -d "$project/.factory/runs/$run" ] || die "no run $run in $project"
+named=()
+if [ -n "$project" ]; then
+  [ -d "$project" ] || die "no project folder $project"
+  named=(--project "$(cd "$project" && pwd)")
+fi
+project="$(cd "${project:-.}" && pwd)"
+# shellcheck disable=SC2086 # YGG_CMD may be several words
+said="$(${YGG_CMD:-ygg} view status ${named[@]+"${named[@]}"} "$run" 2>&1)" || die "ygg view status refused run $run: $said"
+line_of() { sed -n "s/^$1: *//p" <<<"$said" | head -n 1; } # NAME: the text of the first line of that name
+records="$(line_of folder)" at="$project" # at: the folder that holds the run's records, in .factory/runs
+if [ -n "$records" ]; then
+  project="$(line_of project)"
+  [ -d "$records" ] || die "the folder of run $run, $records, is not there"
+  at="${records%/.factory/runs/"$run"}"
+  [ "$at" != "$records" ] || die "$records is not a folder of the records of run $run"
+  [ -d "$project" ] || die "the project of run $run, $project, is not there"
+elif [ ! -d "$project/.factory/runs/$run" ] || [ -e "$(dirname "$project")/copy.json" ]; then
+  die "no run $run in $project"
+fi
 [ -z "$overrule" ] || [ "$action" = reject ] || usage
 text="$note$reason"
 if [ -n "$decisions" ]; then
@@ -92,7 +113,7 @@ if "reason" in f:
     line["reason"] = {"text": f["reason"], "source": f["reason-source"]}
 open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log"
 
-args=(run "$action" --project "$project" "$run" "$gate")
+args=(run "$action" --project "$at" "$run" "$gate")
 if [ -n "$decisions" ]; then args+=(--decisions "$stripped")
 elif [ "$action" = approve ]; then args+=(--note "$text")
 else args+=(--reason "$text"); [ -z "$overrule" ] || args+=(--overrule "$overrule")
@@ -113,5 +134,5 @@ if [ "$wait" -gt 0 ]; then
   i=0
   while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$wait" ]; do sleep 1; i=$((i + 1)); done
   # shellcheck disable=SC2086
-  ${YGG_CMD:-ygg} view status --project "$project" "$run" 2>&1 | grep -E '^(status|waiting|now|usage):' || true
+  ${YGG_CMD:-ygg} view status --project "$at" "$run" 2>&1 | grep -E '^(status|waiting|now|usage):' || true
 fi

@@ -31,7 +31,11 @@ E2
 cat >"$T/bin/ygg" <<'E2'
 #!/bin/sh
 case "$1 $2" in
-  "view status") echo "status:   stopped"; echo "waiting:  next-gate (spec)"; exit 0 ;;
+  "view status")
+    if [ -n "${FAKE_STATUS_ERR:-}" ]; then echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; fi
+    echo "status $*" >>"$FAKE_STATUS"; echo "name:     folder:   /a/name"
+    [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
+    echo "status:   stopped"; echo "waiting:  next-gate (spec)"; exit 0 ;;
 esac
 echo "ygg $*" >>"$FAKE_CALLS"
 for a in "$@"; do case "$prev" in --decisions) cp "$a" "$FAKE_DEC" ;; esac; prev="$a"; done
@@ -39,7 +43,7 @@ for a in "$@"; do case "$prev" in --decisions) cp "$a" "$FAKE_DEC" ;; esac; prev
 sleep 1; echo done >"$FAKE_DONE"
 E2
 chmod +x "$T/engine.sh" "$T/bin/ygg"
-export YGG_ENGINE_SH="$T/engine.sh" YGG_CMD="$T/bin/ygg" FAKE_CALLS="$CALLS" FAKE_DEC="$T/sent.json" FAKE_DONE="$T/done"
+export YGG_ENGINE_SH="$T/engine.sh" YGG_CMD="$T/bin/ygg" FAKE_CALLS="$CALLS" FAKE_DEC="$T/sent.json" FAKE_DONE="$T/done" FAKE_STATUS="$T/status"
 LOG="$T/work/gate-decisions.jsonl"
 printf '%s' '{"decisions":[{"id":"q1","text":"No ygg gpu.","source":{"file":"docs/p.md","quote":"No `ygg gpu` command and no `--fix`"}}]}' >"$T/ok.json"
 a=(--project "$P" --root "$T/root")
@@ -95,6 +99,47 @@ run "${a[@]}" approve run-1
 check "a missing gate is a usage error, exit 2" test "$rc" -eq 2
 run --project "$T/nowhere" --root "$T/root" approve run-1 proposal-gate "$T/ok.json"
 check "a project that does not exist is refused, exit 2" test "$rc" -eq 2
+run --project "$P" --root "$T/root" approve run-404 proposal-gate "$T/ok.json"
+check "a run that is nowhere is refused, exit 2" bash -c '[ "$1" -eq 2 ] && grep -q "no run run-404 in" "$2"' _ "$rc" "$T/err"
+
+# A run that works in a copy: its records are in the folder that ygg view status prints, and none are in the project.
+CP="$T/work/first/project"; COPY="$T/work/runs/run-7/slotbook"; mkdir -p "$CP" "$COPY/.factory/runs/run-7"
+copied() { : >"$CALLS"; rm -f "$T/done" "$T/status" "$LOG"; FAKE_PROJECT="$CP" FAKE_FOLDER="${FOLDER:-$COPY/.factory/runs/run-7}" run "$@"; }
+sent_from_project() { # the run answered is the copy's; the folder of the output and of the log is the project's
+  [ "$rc" -eq 0 ] && grep -q -F "ygg run approve --project $COPY run-7 proposal-gate --decisions $T/work/first/gate-send-" "$CALLS" &&
+    grep -q '"run": "run-7"' "$LOG" && [ "$(ls "$T/work/runs/run-7")" = slotbook ]
+}
+copied --project "$CP" --root "$T/root" --wait 20 approve run-7 proposal-gate "$T/ok.json"
+check "a run in a copy is found by the folder line of ygg view status, and sent" sent_from_project
+check "ygg was asked about the project that --project names" bash -c 'head -n 1 "$1" | grep -q -F -x "status view status --project $2 run-7"' _ "$T/status" "$CP"
+check "and at the end about the folder that holds the records" bash -c 'tail -n 1 "$1" | grep -q -F -x "status view status --project $2 run-7"' _ "$T/status" "$COPY"
+mkdir -p "$CP/.factory/runs/run-7"
+copied --project "$CP" --root "$T/root" --wait 20 approve run-7 proposal-gate "$T/ok.json"
+check "an id that is in place and in a copy: the run answered is the one whose records ygg named" sent_from_project
+rm -r "$CP/.factory"
+FOLDER="$T/root/docs" copied --project "$CP" --root "$T/root" approve run-7 proposal-gate "$T/ok.json"
+check "a folder that is not the records of that run is refused, exit 2, and nothing is sent or logged" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ]' _ "$rc" "$CALLS" "$LOG"
+copied --project "$COPY" --root "$T/root" --wait 20 approve run-7 proposal-gate "$T/ok.json"
+check "--project with the copy itself: nothing is written into the folder of the run's copy" sent_from_project
+copied --root "$T/root" --wait 20 approve run-7 proposal-gate "$T/ok.json"
+check "with no --project the run is found by its id" sent_from_project
+check "and ygg was asked with no --project" bash -c 'head -n 1 "$1" | grep -q -x "status view status run-7"' _ "$T/status"
+FOLDER="$T/work/gone/.factory/runs/run-7" copied --project "$CP" --root "$T/root" approve run-7 proposal-gate "$T/ok.json"
+check "a folder that is not there is refused, exit 2, and nothing is sent or logged" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ]' _ "$rc" "$CALLS" "$LOG"
+FAKE_STATUS_ERR="run run-7 is a run of another project" run --project "$CP" --root "$T/root" approve run-7 proposal-gate "$T/ok.json"
+check "when ygg finds no such run, its reason is shown" bash -c '[ "$1" -eq 2 ] && grep -q "refused run run-7: ygg: run run-7 is a run of another project" "$2"' _ "$rc" "$T/err"
+
+# ygg may refuse a run on purpose, as one whose id two projects hold: its refusal is the script's.
+printf 'touch "%s"\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T/loaded" "$SECRET" >"$YGG_HOME/factory.env"
+: >"$CALLS"; rm -f "$LOG"; before="$(ls "$T/work/backlog-B-9-abc")"
+FAKE_STATUS_ERR="more than one project holds run-1" run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
+check "ygg view status fails and the run folder is there: refused, exit 2, with ygg's reason" bash -c '[ "$1" -eq 2 ] && grep -q "ygg view status refused run run-1: ygg: more than one project holds run-1" "$2"' _ "$rc" "$T/err"
+sleep 1
+check "and nothing is sent, logged or written, and the credentials file is not loaded" bash -c '[ ! -s "$1" ] && [ ! -e "$2" ] && [ ! -e "$3" ] && [ "$4" = "$5" ]' _ "$CALLS" "$LOG" "$T/loaded" "$before" "$(ls "$T/work/backlog-B-9-abc")"
+(cd "$P" && FAKE_STATUS_ERR="more than one project holds run-1" run --root "$T/root" approve run-1 proposal-gate "$T/ok.json"; exit "$rc")
+check "and so with no --project, in the project's folder" test "$?" -eq 2
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
+
 rm -f "$YGG_HOME/factory.env"
 run "${a[@]}" approve run-1 proposal-gate "$T/ok.json"
 check "with no credentials file it still sends (a run that needs none), and says so" bash -c '[ "$1" -eq 0 ] && grep -q -i "no credentials file" "$2"' _ "$rc" "$T/err"

@@ -3,7 +3,8 @@
 
   ygg-gate-pack.py [--project DIR] [--yggdrasil DIR] [--brief FILE] RUN
 
-Prints, for the run RUN of the project DIR (default: the current folder):
+Prints, for the run RUN of the project DIR (the project, or the copy of it that the run works in; without --project ygg
+finds the run by its id):
   * what the run waits at (`ygg view status`; YGG_CMD names ygg, default `ygg`);
   * the account of its latest gate file (`.factory/runs/RUN/gates`), what happened before the stop;
   * the open questions of the design (each object with an id and a question in the run's scratch output);
@@ -13,6 +14,9 @@ Prints, for the run RUN of the project DIR (default: the current folder):
   * for each question, the lines of those artifacts that hold a term it writes in backticks;
   * the decisions files of the work folder's parent (earlier answers);
   * a skeleton of the cited decisions file that `ygg-gate-check.py` checks.
+The run's records are in the folder that the `folder:` line of `ygg view status` names, in the project or in a copy; the
+brief and the earlier answers are beside the project, which its `project:` line names. When ygg prints no such line,
+both are taken from DIR (default: the current folder).
 It decides nothing. The rule it ends with: an answer quotes an accepted artifact or is `needs-human`; a question
 whose answer would leave an accepted proposal, spec or plan is asked of a person. No model runs, and nothing is
 written. Exit 0, 2 a refusal (usage, no project, no run).
@@ -44,12 +48,22 @@ def read(path):
 
 
 def status(project, run):
-    cmd = os.environ.get("YGG_CMD", "ygg").split() + ["view", "status", "--project", project, run]
+    """What ygg view status prints, or None and why it failed. project is None when the caller named none."""
+    cmd = os.environ.get("YGG_CMD", "ygg").split() + ["view", "status"]
+    cmd += (["--project", project] if project else []) + [run]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e)
+    if r.returncode != 0:
+        return None, (r.stderr.strip().splitlines() or ["it gave no reason"])[-1]
+    return r.stdout, ""
+
+
+def line_of(text, name):
+    """The text of the first line `name: text`, or None."""
+    m = re.search(r"^%s: *(.+)$" % name, text or "", re.M)
+    return m.group(1) if m else None
 
 
 def latest_gate(gates, waiting):
@@ -91,7 +105,7 @@ def questions(rundir):
 
 def main():
     ap = argparse.ArgumentParser(add_help=False, usage="ygg-gate-pack.py [--project DIR] [--yggdrasil DIR] [--brief FILE] RUN")
-    ap.add_argument("--project", default=".")
+    ap.add_argument("--project")
     ap.add_argument("--yggdrasil", default=os.path.join(HERE, "..", "products", "yggdrasil"))
     ap.add_argument("--brief")
     ap.add_argument("run", nargs="?")
@@ -101,19 +115,24 @@ def main():
         die("usage: " + ap.usage)
     if not a.run:
         die("usage: " + ap.usage)
-    project = os.path.abspath(a.project)
-    rundir = os.path.join(project, ".factory", "runs", a.run)
+    project = os.path.abspath(a.project or ".")
     if not os.path.isdir(project):
         die("no project folder " + project)
-    if not os.path.isdir(rundir):
-        die("no run %s in %s" % (a.run, project))
-
-    st = status(project, a.run)
+    st, why = status(project if a.project else None, a.run)
+    rundir = line_of(st, "folder")
+    if rundir:
+        project = line_of(st, "project") or project
+        if not os.path.isdir(rundir):
+            die("the folder of run %s, %s, is not there" % (a.run, rundir))
+    else:
+        rundir = os.path.join(project, ".factory", "runs", a.run)
+        if not os.path.isdir(rundir):
+            die("no run %s in %s%s" % (a.run, project, ": " + why if why else ""))
     print("# Gate pack for run %s\n" % a.run)
     print("## Waiting at\n")
     waiting = None
     if st is None:
-        print("(ygg view status failed; the newest gate file is used)\n")
+        print("(ygg view status failed: %s; the newest gate file is used)\n" % why)
     else:
         for line in st.splitlines():
             if line.startswith("waiting:"):

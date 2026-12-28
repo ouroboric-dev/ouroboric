@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Clean up after runs that have ended: `ygg doctor` on each project, which removes the empty pods and the
-# leftover containers of that project's runs.
+# Find what runs that have ended left in the engine: `ygg doctor` on each project, which names the empty pods, the
+# leftover containers and the gateways' containers and networks of that project's runs. It removes nothing: the summary
+# gives the command that does, `ygg run clean --project P --config C --apply` (without --apply it prints its plan).
 #   ygg-clean.sh [--dry-run] [--folder DIR] [--keep PROJECT]... [PROJECT...]
 # The projects are the PROJECTs named, or every folder that holds .factory/runs at DIR, DIR/NAME or DIR/NAME/SUB
 # (default: the work folder, as lib/ygg-home.sh resolves it), so DIR/smoke-real-TIME/project and DIR/proof-NAME-TIME/project. DIR/hidden-suites and
-# DIR/dc are never entered. A PROJECT (and a --keep) is a name under DIR, else a folder. --keep P also keeps every
+# DIR/dc are never entered. A run may work in a copy of its project, which holds the run's records:
+# DIR/runs/ID/NAME, with DIR/runs/ID/copy.json, which names the project. Each copy is looked at as a project of its own,
+# with the same care about a live run. A --keep of a project keeps its copies, and a PROJECT that has runs only in copies
+# stands for them. A PROJECT (and a --keep) is a name under DIR, else a folder. --keep P also keeps every
 # project inside the folder P, so `--keep DIR/proof-r1-X` keeps that proof run's project. A PROJECT or --keep under
 # DIR/hidden-suites is refused by its path, before the folder is entered.
 #   * A project is skipped when a run of it is live, or when the script cannot tell; the summary says which. For the
@@ -23,10 +27,11 @@
 #     start, the script refuses (exit 2) before any doctor runs; when the list cannot be read later, it skips the
 #     project.
 #   * The config is the one a run recorded (config_path in its run.json, newest run first), else PROJECT/factory.yaml
-#     or factory.yaml beside the project. A project with no config is skipped with a message.
+#     or factory.yaml beside the project. For a copy it is the recorded one alone, since the files in a copy are the
+#     run's work. A project with no config is skipped with a message.
 #   * It runs `ygg doctor --project P --config C` (YGG_CMD, default ygg), with the engine environment of
-#     ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it). The summary lists the projects cleaned, kept, skipped (and why)
-#     and failed, and the pods and containers doctor said it removed.
+#     ygg-engine.sh (YGG_ENGINE_CHECK=0 skips it). The summary lists the projects checked, kept, skipped (and why)
+#     and failed, what doctor said that their runs left, and for each project the command that removes it.
 #   * --dry-run lists the doctor commands it would run and changes nothing; it does not call the engine.
 # It never deletes a run folder, a project or an image, and never starts, stops or restarts the engine.
 # Exit: 0 done, 1 a doctor failed, 2 a refusal. For tests: YGG_LOCKS_FILE (default /proc/locks) and YGG_PROC_DIR
@@ -261,13 +266,39 @@ live_of() {
   live="$unsure"
 }
 
+# is_copy PROJECT: 0 when it is the copy of a project that a run works in: DIR/runs/ID/NAME, or a folder beside a
+# copy.json, wherever its work folder is.
+is_copy() { [ -e "${1%/*}/copy.json" ] || [[ $1 == "$dir"/runs/*/* && $1 != "$dir"/runs/*/*/* ]]; }
+# project_of PROJECT: print the project that a copy is of, as its copy.json names it, else PROJECT itself.
+project_of() {
+  local of=""
+  if is_copy "$1"; then
+    of="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["project"])' "${1%/*}/copy.json" 2>/dev/null)" ||
+      { of=""; echo "ygg-clean: cannot tell which project the copy $1 is of: ${1%/*}/copy.json cannot be read" >&2; }
+    under_hidden "$(lexical "$of")" || [ ! -d "$of" ] || of="$(cd -P "$of" && pwd -P)"
+  fi
+  echo "${of:-$1}"
+}
+# The copies that hold a run's records. One that is being made holds none yet. ygg makes no link here, so none is followed.
+copies=()
+for sub in "$dir"/runs/*/*/; do
+  sub="${sub%/}"
+  if [ -L "$sub" ] || [ -L "${sub%/*}" ]; then continue; fi
+  [ ! -d "$sub/.factory/runs" ] || copies+=("$sub")
+done
+
 # The projects. The folders under DIR are walked by name, so a folder that is skipped is never listed.
 projects=()
 if [ "${#named[@]}" -gt 0 ]; then
   for n in "${named[@]}"; do
     p="$(abs "$n")" || { r=$?; [ "$r" -ne 2 ] || exit 2; fail "no folder $dir/$n (nor $n)"; }
-    [ -d "$p/.factory/runs" ] || fail "$p holds no .factory/runs, so it is not a project"
-    projects+=("$p")
+    if [ -d "$p/.factory/runs" ]; then projects+=("$p"); continue; fi
+    found=0
+    for c in "${copies[@]}"; do
+      [ "$(project_of "$c")" = "$p" ] || continue
+      projects+=("$c"); found=1
+    done
+    [ "$found" -eq 1 ] || fail "$p holds no .factory/runs, and no copy in $dir/runs is of it, so it is not a project"
   done
 else
   [ ! -d "$dir/.factory/runs" ] || projects+=("$dir")
@@ -280,6 +311,7 @@ else
       [ ! -d "$sub/.factory/runs" ] || projects+=("$sub")
     done
   done
+  projects+=("${copies[@]}")
 fi
 keep_abs=()
 for k in "${keeps[@]}"; do
@@ -302,17 +334,22 @@ config_of() {
     c="$(sed -n 's/^.*"config_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' "${rs[i]}run.json" | head -n 1 || true)"
     if [ -n "$c" ] && [ -f "$c" ]; then echo "$c"; return 0; fi
   done
+  ! is_copy "$p" || return 1
   for c in "$p/factory.yaml" "$(dirname "$p")/factory.yaml"; do
     if [ -f "$c" ]; then echo "$c"; return 0; fi
   done
   return 1
 }
 
-cleaned=() kept=() skipped=() failed=() removed=() rc=0
+command_line() { local t; t="$(printf '%q ' "${ygg_arr[@]}" "$@")"; echo "${t% }"; } # the ygg command, to copy
+
+checked=() kept=() skipped=() failed=() left=() commands=() rc=0
 for p in "${projects[@]}"; do
-  is_kept=0
+  is_kept=0 of="$p"
+  [ "${#keep_abs[@]}" -eq 0 ] || of="$(project_of "$p")"
   for k in "${keep_abs[@]}"; do
     case "$p" in "$k" | "$k"/*) is_kept=1 ;; esac
+    case "$of" in "$k" | "$k"/*) is_kept=1 ;; esac
   done
   if [ "$is_kept" -eq 1 ]; then kept+=("$p"); echo "ygg-clean: keeping $p"; continue; fi
   live_of "$p"
@@ -320,30 +357,36 @@ for p in "${projects[@]}"; do
     skipped+=("$p: $live"); echo "ygg-clean: skipping $p: $live"; continue
   fi
   if ! conf="$(config_of "$p")"; then
-    skipped+=("$p: no config found (no config_path in a run.json, no factory.yaml in or beside the project)")
+    skipped+=("$p: no config found (no config_path of a run.json is there$(is_copy "$p" || echo ', no factory.yaml in or beside the project'))")
     echo "ygg-clean: skipping $p: no config found"; continue
   fi
   if [ "$dry" -eq 1 ]; then
-    echo "ygg-clean: would run: $ygg doctor --project $p --config $conf"; cleaned+=("$p (dry run)"); continue
+    echo "ygg-clean: would run: $(command_line doctor --project "$p" --config "$conf")"; checked+=("$p (dry run)"); continue
   fi
   echo "ygg-clean: ygg doctor on $p"
   code=0
   out="$("${ygg_arr[@]}" doctor --project "$p" --config "$conf" 2>&1)" || code=$?
   printf '%s\n' "$out"
-  # doctor says "WARN  pods: run ID left the empty pod NAME (STATE); removed it", and the same of a container.
-  while IFS= read -r line; do removed+=("$p: $line"); done < <(printf '%s\n' "$out" | sed -n 's/^WARN[[:space:]]*[a-z]*: \(.*; removed it\)$/\1/p')
-  if [ "$code" -ne 0 ]; then failed+=("$p (ygg doctor exit $code)"); rc=1; else cleaned+=("$p"); fi
+  # doctor says "WARN  pods: run ID left the empty pod NAME (STATE); run: ygg run clean --project P", and the same of a
+  # container, a process and a gateway. Of a gateway that still runs or is paused it says why it is left alone.
+  while IFS= read -r line; do left+=("$p: $line"); done < <(printf '%s\n' "$out" |
+    sed -n -E -e 's/^WARN[[:space:]]+[^:]+: (.*); run: ygg run clean( .*)?$/\1/p' -e 's/^WARN[[:space:]]+gateways: (the gateway .* left alone.*)$/\1/p')
+  # ygg run clean leaves such a gateway too, so its command is given only where doctor names it.
+  ! grep -q -E '^WARN .*; run: ygg run clean( |$)' <<<"$out" || commands+=("$(command_line run clean --project "$p" --config "$conf" --apply)")
+  if [ "$code" -ne 0 ]; then failed+=("$p (ygg doctor exit $code)"); rc=1; else checked+=("$p"); fi
 done
 
 echo "ygg-clean: summary$([ "$dry" -eq 1 ] && echo ' (dry run: nothing was changed)')"
-for x in "${cleaned[@]}"; do echo "  cleaned: $x"; done
+for x in "${checked[@]}"; do echo "  checked: $x"; done
 for x in "${kept[@]}"; do echo "  kept: $x"; done
 for x in "${skipped[@]}"; do echo "  skipped: $x"; done
 for x in "${failed[@]}"; do echo "  failed: $x"; done
-if [ "${#removed[@]}" -gt 0 ]; then
-  echo "  pods and containers doctor removed:"
-  for x in "${removed[@]}"; do echo "    $x"; done
+if [ "${#left[@]}" -gt 0 ]; then
+  echo "  left by runs that have ended (nothing was removed):"
+  for x in "${left[@]}"; do echo "    $x"; done
+  [ "${#commands[@]}" -eq 0 ] || echo "  to remove what they left (without --apply, ygg prints its plan and changes nothing):"
+  for x in "${commands[@]}"; do echo "    $x"; done
 elif [ "$dry" -eq 0 ]; then
-  echo "  pods and containers doctor removed: none reported"
+  echo "  left by runs that have ended: nothing that doctor named"
 fi
 exit "$rc"

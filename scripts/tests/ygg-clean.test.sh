@@ -3,7 +3,7 @@
 # Made-up projects with run folders and a fake `ygg` that logs its calls. A live run is a real flock on its lock
 # file (flock(1)), as ygg takes it, read back from /proc/locks. The whole test runs under env -i (hermetic.sh): no
 # engine, no real ygg, nothing outside its folder is touched.
-# shellcheck disable=SC2329 # check calls has and hasnt by name
+# shellcheck disable=SC2016,SC2329 # the $ in the patterns is literal; check calls has and hasnt by name
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 YGG_SCRIPTS_FROM="$HERE/.." # the umbrella's scripts folder
@@ -74,8 +74,25 @@ mkproject smoke-open 20261024-000010-444444
 mkdir -p "$YGG_PROC_DIR/4244/fd"
 ln -s "$D/smoke-open/project/.factory/runs/20261024-000010-444444/lock" "$YGG_PROC_DIR/4244/fd/7"
 
-# The fake ygg: logs its arguments; doctor of smoke-b reports a removed pod and a removed grader; FAKE_DOCTOR_RC
-# sets its exit.
+# Runs that work in a copy: DIR/runs/ID/NAME, with copy.json beside NAME. The project they are of has no .factory/runs.
+CA=20261227-000001-aaaaaa CL=20261227-000002-bbbbbb CB=20261227-000003-cccccc CN=20261227-000004-dddddd
+mkcopy() { # ID PROJECT: the copy of a run of PROJECT, with the config that the run recorded
+  local c="$D/runs/$1/slotbook"
+  mkdir -p "$c/.factory/runs/$1" "$c/.factory/locks"; : >"$c/.factory/runs/$1/lock"
+  printf '{\n  "version": 1,\n  "run": "%s",\n  "project": "%s",\n  "name": "slotbook"\n}\n' "$1" "$2" >"$D/runs/$1/copy.json"
+  printf '{\n  "id": "%s",\n  "config_path": "%s"\n}\n' "$1" "$T/recorded.yaml" >"$c/.factory/runs/$1/run.json"
+}
+mkdir -p "$D/first/project" "$D/second/project"
+mkcopy "$CA" "$D/first/project"
+mkcopy "$CL" "$D/first/project"; hold "$D/runs/$CL/slotbook/.factory/runs/$CL/lock"
+mkcopy "$CB" "$D/first/project"; hold "$D/runs/$CB/slotbook/.factory/locks/runs.lock"
+mkcopy "$CN" "$D/second/project"; printf '{}\n' >"$D/runs/$CN/slotbook/.factory/runs/$CN/run.json"; printf 'sandbox: {}\n' >"$D/runs/$CN/slotbook/factory.yaml"
+CS=20261227-000006-ffffff; mkcopy "$CS" "$D/second/project"
+ln -s slotbook "$D/runs/$CA/linked"; ln -s "$CA" "$D/runs/20261227-000007-aaaaaa" # links to a copy and to a run's folder
+mkdir -p "$D/runs/20261227-000005-eeeeee/slotbook" "$D/runs/my notes" # a copy that is being made, and a person's folder
+
+# The fake ygg: logs its arguments; doctor of smoke-b names an empty pod and a grader that a run left, and doctor of the
+# copy CA a gateway, as odin's leftover.advice does; FAKE_DOCTOR_RC sets its exit.
 FB="$T/fakebin"; mkdir -p "$FB"
 cat >"$FB/ygg" <<'EOF2'
 #!/usr/bin/env bash
@@ -83,9 +100,16 @@ echo "ygg $*" >>"$FAKE_LOG"
 if [ "$1" = doctor ]; then
   echo "OK    config: fake"
   case "$*" in *smoke-b*)
-    echo "WARN  pods: run 20261024-000002-bbbbbb left the empty pod pod_abc123 (Created); removed it"
-    echo "WARN  graders: run 20261024-000002-bbbbbb left the grader container 0123456789ab (exited); removed it"
+    echo "WARN  pods: run 20261024-000002-bbbbbb left the empty pod pod_abc123 (Created); run: ygg run clean --project P"
+    echo "WARN  graders: run 20261024-000002-bbbbbb left the grader container 0123456789ab (exited); run: ygg run clean --project P"
+    echo "WARN  sandboxes: container 999999999999 of run 20261024-000099-999999 belongs to another project; ygg run clean in that project removes it"
     echo "OK    pods: 1 empty pod(s) of ygg runs" ;;
+  *20261227-000006-ffffff*)
+    echo "WARN  gateways: the gateway container ygg-gateway-z of run 20261227-000006-ffffff is running, so a ygg may be working on the run, and it is left alone. After a ygg that ended seconds ago: run this again" ;;
+  *20261227-000001-aaaaaa*)
+    echo "WARN  gateways: run 20261227-000001-aaaaaa left the gateway container ygg-gateway-x (exited); run: ygg run clean --project P"
+    echo "WARN  gateways: run 20261227-000001-aaaaaa left the gateway network ygg-gw-x; run: ygg run clean --project P"
+    echo "WARN  gateways: the gateway container ygg-gateway-y of run 20261227-000001-aaaaaa is running, so a ygg may be working on the run, and it is left alone. After a ygg that ended seconds ago: run this again" ;;
   esac
   exit "${FAKE_DOCTOR_RC:-0}"
 fi
@@ -106,6 +130,7 @@ check "a dry run exits 0" test "$rc" -eq 0
 check "a dry run runs no ygg" bash -c "[ ! -s '$FAKE_LOG' ]"
 check "a dry run changes no file or folder" test "$before" = "$(snap)"
 check "it lists the doctor it would run" has "would run: ygg doctor --project $D/smoke-a/project --config $D/smoke-a/factory.yaml"
+check "it lists the doctor of a copy that a run worked in, with the config of the run" has "would run: ygg doctor --project $D/runs/$CA/slotbook --config $T/recorded.yaml"
 check "it says the summary is of a dry run" has "summary (dry run: nothing was changed)"
 check "it never names hidden-suites" hasnt "hidden-suites"
 check "it never takes a folder that is no project" bash -c "! grep -q -F '$D/empty' '$T/out' && ! grep -q -F '$D/dc/' '$T/out'"
@@ -127,9 +152,26 @@ check "and the summary names the process" has "skipped: $D/smoke-open/project: r
 check "a project with no config is skipped, with a message" has "skipped: $D/smoke-noconf/project: no config found"
 check "the run's recorded config is used" grep -q -F "ygg doctor --project $D/smoke-rec/project --config $T/recorded.yaml" "$FAKE_LOG"
 check "hidden-suites is never cleaned or named" bash -c "! grep -q hidden-suites '$FAKE_LOG' && ! grep -q hidden-suites '$T/out'"
-check "the summary lists the cleaned projects" has "cleaned: $D/smoke-b/project"
-check "the summary lists the pods doctor removed" has "$D/smoke-b/project: run 20261024-000002-bbbbbb left the empty pod pod_abc123 (Created); removed it"
-check "and the leftover containers it removed" has "left the grader container 0123456789ab (exited); removed it"
+check "the summary lists the projects doctor looked at" has "checked: $D/smoke-b/project"
+check "the summary lists the pods that ended runs left" has "    $D/smoke-b/project: run 20261024-000002-bbbbbb left the empty pod pod_abc123 (Created)"
+check "and the leftover containers" has "    $D/smoke-b/project: run 20261024-000002-bbbbbb left the grader container 0123456789ab (exited)"
+check "but not those of another project" hasnt "    $D/smoke-b/project: container 999999999999"
+check "it names the command that removes them, once a project, with the config" bash -c '[ "$(grep -c -F -x "    ygg run clean --project $1/smoke-b/project --config $1/smoke-b/factory.yaml --apply" "$2")" = 1 ]' _ "$D" "$T/out"
+check "and not for a project with nothing left" hasnt "ygg run clean --project $D/smoke-a/project"
+check "it says that nothing was removed" has "nothing was removed"
+# --- the copies that runs work in
+check "doctor ran for the copy of an ended run" grep -q -F -x "ygg doctor --project $D/runs/$CA/slotbook --config $T/recorded.yaml" "$FAKE_LOG"
+check "a gateway container and its network that a killed ygg left are in the summary" bash -c 'grep -q -F -x "    $1: run $2 left the gateway container ygg-gateway-x (exited)" "$3" && grep -q -F -x "    $1: run $2 left the gateway network ygg-gw-x" "$3"' _ "$D/runs/$CA/slotbook" "$CA" "$T/out"
+check "and one that still runs, with why it is left alone" has "    $D/runs/$CA/slotbook: the gateway container ygg-gateway-y of run $CA is running, so a ygg may be working on the run"
+check "with the command that removes them" has "    ygg run clean --project $D/runs/$CA/slotbook --config $T/recorded.yaml --apply"
+check "a gateway that still runs is named, and there is no command, since ygg run clean leaves it" bash -c 'grep -q -F "    $1: the gateway container ygg-gateway-z of run" "$2" && ! grep -q "^    ygg run clean --project $1 " "$2"' _ "$D/runs/$CS/slotbook" "$T/out"
+check "a link in runs is passed over" bash -c '! grep -q "/linked\|20261227-000007-aaaaaa" "$1" "$2"' _ "$FAKE_LOG" "$T/out"
+check "a copy whose run is live is not looked at" bash -c '! grep -q "$1" "$2"' _ "$CL" "$FAKE_LOG"
+check "and the summary says why" has "skipped: $D/runs/$CL/slotbook: run $CL is live (a process holds its lock)"
+check "a copy whose runs lock is held is not looked at" bash -c '! grep -q "$1" "$2"' _ "$CB" "$FAKE_LOG"
+check "and the summary says why (runs lock)" has "skipped: $D/runs/$CB/slotbook: a ygg process holds the project's runs lock"
+check "a copy whose run recorded no config is skipped: a factory.yaml in it is the run's work, not the operator's" bash -c '! grep -q "$1" "$2" && grep -q "skipped: .*/$1/slotbook: no config found" "$3"' _ "$CN" "$FAKE_LOG" "$T/out"
+check "a folder under runs that holds no run is not named" bash -c '! grep -q "20261227-000005-eeeeee\|my notes" "$1"' _ "$T/out"
 check "no ygg verb but doctor was called" bash -c "! grep -v '^ygg doctor ' '$FAKE_LOG' | grep -q ."
 check "no run folder was deleted" bash -c "[ -d '$D/smoke-a/project/.factory/runs/20261024-000001-aaaaaa' ] && [ -d '$D/smoke-b/project/.factory/runs/20261024-000002-bbbbbb' ]"
 
@@ -138,6 +180,12 @@ check "no run folder was deleted" bash -c "[ -d '$D/smoke-a/project/.factory/run
 run "$S/ygg-clean.sh" --folder "$D" --keep proof-keep --keep smoke-a
 check "--keep by name works" bash -c "! grep -q 'proof-keep' '$FAKE_LOG' && ! grep -q 'smoke-a' '$FAKE_LOG'"
 check "and the others are still cleaned" grep -q -F "smoke-b/project" "$FAKE_LOG"
+: >"$FAKE_LOG"
+run "$S/ygg-clean.sh" --folder "$D" --keep first
+check "--keep of a project keeps the copies its runs work in" bash -c '! grep -q "$1" "$2" && grep -q -F "kept: $3" "$4"' _ "$CA" "$FAKE_LOG" "$D/runs/$CA/slotbook" "$T/out"
+: >"$FAKE_LOG"
+run "$S/ygg-clean.sh" --folder "$D" --keep "runs/$CA"
+check "--keep of a run's folder keeps its copy" bash -c '! grep -q "$1" "$2"' _ "$CA" "$FAKE_LOG"
 run "$S/ygg-clean.sh" --folder "$D" --keep nothing-here
 check "a --keep that names no folder is a refusal" bash -c "[ $rc -eq 2 ] && grep -q 'nothing-here' '$T/out'"
 
@@ -176,6 +224,22 @@ check "a named project is the only one cleaned" bash -c "[ \$(wc -l <'$FAKE_LOG'
 : >"$FAKE_LOG"
 run "$S/ygg-clean.sh" --folder "$D" "$D/smoke-live/project"
 check "a named project with a live run is still skipped" bash -c "[ ! -s '$FAKE_LOG' ] && grep -q 'is live' '$T/out'"
+: >"$FAKE_LOG"
+run "$S/ygg-clean.sh" --folder "$D" "$D/first/project"
+check "a named project whose runs all work in copies: its copies are looked at, with the same care, and no other's" bash -c '[ "$1" -eq 0 ] && [ "$(cat "$2")" = "ygg doctor --project $3 --config $4" ] && grep -q "run $5 is live" "$6" && ! grep -q "$7" "$6"' _ "$rc" "$FAKE_LOG" "$D/runs/$CA/slotbook" "$T/recorded.yaml" "$CL" "$T/out" "$CN"
+: >"$FAKE_LOG"; mkdir -p "$T/other"; ln -s "$D/runs/$CN/slotbook" "$T/other/link"
+run "$S/ygg-clean.sh" --folder "$T/other" "$D/runs/$CN/slotbook"
+check "a copy under another --folder: its own factory.yaml is not used" bash -c '[ ! -s "$1" ] && grep -q "$2/slotbook: no config found" "$3"' _ "$FAKE_LOG" "$CN" "$T/out"
+run "$S/ygg-clean.sh" --folder "$T/other" link
+check "and so for a link to it" bash -c '[ ! -s "$1" ] && grep -q "$2/slotbook: no config found" "$3"' _ "$FAKE_LOG" "$CN" "$T/out"
+mkproject "spa ced" 20261024-000012-666666
+run "$S/ygg-clean.sh" --folder "$D" --dry-run "$D/spa ced/project"
+check "a dry run quotes the command that it would run" has "would run: ygg doctor --project $D/spa\\ ced/project --config $D/spa\\ ced/factory.yaml"
+printf 'not json\n' >"$D/runs/$CS/copy.json"
+run "$S/ygg-clean.sh" --folder "$D" --dry-run --keep first
+check "a copy.json that cannot be read is named" has "cannot tell which project the copy $D/runs/$CS/slotbook is of: $D/runs/$CS/copy.json cannot be read"
+run "$S/ygg-clean.sh" --folder "$D" "$D/empty"
+check "a named folder with no run in it and no copy is a refusal" bash -c '[ "$1" -eq 2 ] && grep -q "so it is not a project" "$2"' _ "$rc" "$T/out"
 run "$S/ygg-clean.sh" --folder "$D" "$D/nothing/project"
 check "a named folder that is no project is a refusal" test "$rc" -eq 2
 

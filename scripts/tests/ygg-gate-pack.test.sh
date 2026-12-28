@@ -39,10 +39,14 @@ printf '{"decisions":[{"id":"owner-q1","text":"An earlier answer."}]}' >"$T/work
 mkdir -p "$T/bin"
 cat >"$T/bin/ygg" <<'E2'
 #!/bin/sh
-echo "run:      run-1"; echo "status:   stopped"; echo "waiting:  proposal-gate (design)"
+[ -z "${FAKE_STATUS_ERR:-}" ] || { echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; }
+echo "$*" >"$FAKE_ASKED"
+echo "run:      run-1"; echo "name:     folder:   /a/name"
+[ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
+echo "status:   stopped"; echo "waiting:  proposal-gate (design)"
 E2
 chmod +x "$T/bin/ygg"
-export YGG_CMD="$T/bin/ygg"
+export YGG_CMD="$T/bin/ygg" FAKE_ASKED="$T/asked"
 args=(--project "$W/project" --yggdrasil "$T" "$R")
 
 run "${args[@]}"
@@ -67,6 +71,25 @@ run --project "$T/nowhere" --yggdrasil "$T" "$R"
 check "a project that does not exist is refused, exit 2" test "$rc" -eq 2
 run
 check "no argument is a usage error, exit 2" test "$rc" -eq 2
+# A run that works in a copy: its records are in the folder that ygg view status prints; the brief is beside the project.
+C="$T/work/runs/$R/slotbook"; W2="$T/work/first"; mkdir -p "$C/.factory/runs" "$W2/project"
+cp -R "$W/project/.factory/runs/$R" "$C/.factory/runs/$R"; cp "$W/brief.md" "$W2/brief.md"
+export FAKE_PROJECT="$W2/project" FAKE_FOLDER="$C/.factory/runs/$R"
+whole() { [ "$rc" -eq 0 ] && has "it asks q1" && has "q2: Where does zebra go?" && has "the accepted change [the commands]" && has "decisions-old.json" && has "$C/.factory/runs/$R/gates/proposal-gate-1.md"; }
+run --project "$W2/project" --yggdrasil "$T" "$R"
+check "a run in a copy: the gate and the questions are the copy's, the brief and the earlier answers the project's" whole
+run --project "$C" --yggdrasil "$T" "$R"
+check "and so with --project the copy itself" whole
+run --yggdrasil "$T" "$R"
+check "and with no --project, by the run's id" bash -c '[ "$1" = "view status $2" ]' _ "$(cat "$T/asked")" "$R"
+check "and the pack is the same" whole
+FAKE_FOLDER="$T/gone/.factory/runs/$R" run --project "$W2/project" --yggdrasil "$T" "$R"
+check "a folder that is not there is refused, exit 2" test "$rc" -eq 2
+unset FAKE_PROJECT FAKE_FOLDER
+FAKE_STATUS_ERR="run run-1 is a run of another project" run --project "$W2/project" --yggdrasil "$T" "$R"
+check "when ygg finds no such run, its reason is shown" bash -c '[ "$1" -eq 2 ] && grep -q "no run run-1 in $2: ygg: run run-1 is a run of another project" "$3"' _ "$rc" "$W2/project" "$T/err"
+FAKE_STATUS_ERR="a made-up failure" run "${args[@]}"
+check "a run in place is read when ygg view status fails" bash -c '[ "$1" -eq 0 ] && grep -q "ygg view status failed: ygg: a made-up failure" "$2"' _ "$rc" "$T/out"
 rm "$W/brief.md"
 run "${args[@]}"
 check "a work folder with no brief still gives the gate and the questions" bash -c '[ "$1" -eq 0 ] && grep -q "it asks q1" "$2"' _ "$rc" "$T/out"
