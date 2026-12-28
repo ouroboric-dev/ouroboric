@@ -28,9 +28,10 @@
 # ygg was not started. That process has no terminal, so a secret tool that the file or the config names must be unlocked.
 # In the work folder (the project folder's parent), gate-send-GATE-TIME-PID.txt has the output, and .exit the exit code.
 # The script then asks `ygg view status` whether the run still waits at the answer's code, and says whether the run took
-# the answer. With a ygg that prints no code, ygg's exit code decides. It looks for YGG_SEND_SETTLE seconds (60) from the
-# start of ygg, or for SECONDS of --wait when that is more. --wait SECONDS also waits for ygg to end (the run is then at
-# its next stop, or done), and prints the `ygg view status` lines of the run.
+# the answer. With a ygg that prints no code, the run took it when it is no longer stopped, else ygg's exit code decides.
+# It looks for YGG_SEND_SETTLE seconds (60) from the start of ygg, or for SECONDS of --wait when that is more, and gives
+# the credentials file YGG_SEND_LOAD seconds (300) before that. --wait SECONDS also waits for ygg to end (the run is
+# then at its next stop, or done), and prints the `ygg view status` lines of the run.
 # YGG_CMD names ygg (default `ygg`), YGG_ENGINE_SH the engine script (default ygg-engine.sh beside this one); --folder
 # is passed to ygg-engine.sh. Exit 0 the run took the answer, 1 an answer is not grounded, 2 not sent or not taken, 3
 # handed to ygg, but not known to be taken.
@@ -67,8 +68,8 @@ done
 action="${pos[0]}" run="${pos[1]}" gate="${pos[2]}" decisions="${pos[3]:-}"
 case "$action" in approve | reject) ;; *) usage ;; esac
 case "$wait" in '' | *[!0-9]*) usage ;; esac
-limit="${YGG_SEND_SETTLE:-60}"
-case "$limit" in *[!0-9]*) die "YGG_SEND_SETTLE is a number of seconds, not '$limit'" ;; esac
+limit="${YGG_SEND_SETTLE:-60}" load_limit="${YGG_SEND_LOAD:-300}" # a credential's command has five minutes
+case "$limit$load_limit" in *[!0-9]*) die "YGG_SEND_SETTLE and YGG_SEND_LOAD are numbers of seconds, not '$limit' and '$load_limit'" ;; esac
 [ "$wait" -le "$limit" ] || limit="$wait"
 named=()
 if [ -n "$project" ]; then
@@ -186,14 +187,14 @@ echo "ygg-gate-send: handed to ygg run $action of $run at $gate (process $pid); 
 
 # What became of the answer is read from the run: a crash ends with exit code 2 as a refusal does.
 rc="" begun="" other="" since=$SECONDS
-look() { # rc: ygg's exit code; where: here (the run waits at the answer's code), gone, unknown, or none (ygg prints no code)
+look() { # rc: ygg's exit code; where: here (the run waits at the answer's code), gone (or is no longer stopped), unknown,
+  # or none (it is stopped, and ygg prints no code)
   kill -0 "$pid" 2>/dev/null || rc=lost
   [ ! -f "$ended" ] || rc="$(cat "$ended")" # read before the run, so that what the run says after it is final
-  where=none
   # shellcheck disable=SC2086
-  if [ -z "$seen" ]; then :
-  elif ! said="$(${YGG_CMD:-ygg} view status --project "$at" "$run" 2>/dev/null)"; then where=unknown
-  elif [ "$(line_of seen)" = "$seen" ]; then where=here
+  if ! said="$(${YGG_CMD:-ygg} view status --project "$at" "$run" 2>/dev/null)"; then where=unknown
+  elif [ -z "$seen" ] && [ "$(line_of status)" = stopped ]; then where=none
+  elif [ -n "$seen" ] && [ "$(line_of seen)" = "$seen" ]; then where=here
   else where=gone; fi
   if [ -z "$begun" ] && grep -q -x -F "$mark" "$out"; then begun=1 since=$SECONDS; fi
   [ -n "$begun" ] || [ "$where" != gone ] || other=1 # ygg did not start yet: another answer was taken
@@ -213,7 +214,7 @@ while look; do
     *:gone:1: | [0-9]*:none:*) taken=1; break ;;
     [0-9l]*) break ;;
   esac
-  [ -z "$begun" ] || [ $((SECONDS - since)) -lt "$limit" ] || break
+  [ $((SECONDS - since)) -lt $((begun ? limit : load_limit)) ] || break
   for _ in 1 2 3 4 5; do [ -f "$ended" ] || sleep 0.2; done
 done
 [ -z "$taken" ] || echo "ygg-gate-send: run $run took the answer"

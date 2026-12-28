@@ -35,10 +35,12 @@ case "$1 $2" in
   "view status")
     if [ -n "${FAKE_STATUS_ERR:-}" ]; then echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; fi
     echo "status $*" >>"$FAKE_STATUS"; echo "name:     folder:   /a/name"
+    if [ -n "${FAKE_STATUS_ERR_LATER:-}" ] && grep -q "^ygg run" "$FAKE_CALLS"; then echo "ygg: $FAKE_STATUS_ERR_LATER" >&2; exit 2; fi
     [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
+    if grep -q -s -x running "$FAKE_STATE"; then echo "status:   running"; exit 0; fi
     echo "status:   stopped"; echo "waiting:  next-gate (spec)"
     # FAKE_SEEN: the code of the stop; FAKE_SEEN_LATER: another one, from the second time that it is asked for;
-    # FAKE_STATE, a file: the code by now, or "none" when the run waits at no stop with a code.
+    # FAKE_STATE, a file: the code by now, "none" when the run waits at a stop with no code, or "running".
     [ "$(wc -l <"$FAKE_STATUS")" -lt 2 ] || FAKE_SEEN="${FAKE_SEEN_LATER:-${FAKE_SEEN:-}}"
     [ ! -e "$FAKE_STATE" ] || FAKE_SEEN="$(sed s/none// "$FAKE_STATE")"
     [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"; exit 0 ;;
@@ -259,7 +261,12 @@ FAKE_HOLD="$T/go" FAKE_TAKES=no FAKE_RC=2 FAKE_SAYS="$WHY" YGG_SEND_SETTLE=1 sen
 check "a refusal that comes only during --wait: not taken" not_taken
 FAKE_BLOCKS=1 FAKE_TAKES=no sending approve run-1 proposal-gate "$T/now.json"
 check "ygg ended and its exit code is lost: not known, exit 3" bash -c '[ "$1" -eq 3 ] && grep -q "not known to be taken" "$2"' _ "$rc" "$T/err"
-# With a ygg that prints no code, the exit code is all there is.
+FAKE_STATUS_ERR_LATER="the disk is full" sending approve run-1 proposal-gate "$T/now.json"
+check "the status fails once the answer is handed over: not known, exit 3, and no claim" bash -c '[ "$1" -eq 3 ] && grep -q "not known to be taken" "$2" && ! grep -q "took the answer" "$2" "$3"' _ "$rc" "$T/err" "$T/out"
+# With a ygg that prints no code, the exit code decides, or that the run is no longer stopped.
+rm -f "$T/go"; CODE='' FAKE_HOLD="$T/go" FAKE_TAKES=running YGG_SEND_SETTLE=20 sending approve run-1 proposal-gate "$T/ok.json"
+check "no code, and the run is no longer stopped: taken, while ygg runs on" bash -c '[ "$1" -eq 0 ] && grep -q "took the answer" "$2" && [ ! -e "$3" ]' _ "$rc" "$T/out" "$T/done"
+touch "$T/go"; until_true exitfile >/dev/null
 CODE='' FAKE_RC=2 FAKE_SAYS="ygg: run run-1 was stopped by an older ygg" sending approve run-1 proposal-gate "$T/ok.json"
 check "no code, and ygg ends with 2: not taken" not_taken
 check "and the log has it, with no code" logged 2 ''
@@ -293,6 +300,10 @@ FAKE_LATE=1 YGG_SEND_SETTLE=4 sending approve run-1 proposal-gate "$T/now.json"
 check "a slow load of the credentials file does not count for the limit" bash -c '[ "$1" -eq 0 ] && grep -q "took the answer" "$2"' _ "$rc" "$T/out"
 until_true exitfile >/dev/null
 printf 'i=0; while [ ! -e "%s" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T/load" "$SECRET" >"$YGG_HOME/factory.env"
+YGG_SEND_LOAD=2 sending approve run-1 proposal-gate "$T/now.json"
+check "the credentials file hangs, so ygg never starts: the script ends, with not known, exit 3" bash -c '[ "$1" -eq 3 ] && grep -q "not known to be taken" "$2" && [ ! -s "$3" ]' _ "$rc" "$T/err" "$CALLS"
+touch "$T/load"; check "and ygg starts when it is loaded after all" logged 0
+rm -f "$T/load"
 FAKE_TAKES=no FAKE_RC=2 background approve run-1 proposal-gate "$T/now.json"
 until_true grep -q "handed to ygg" "$T/out"
 echo "$OLD" >"$T/state"; n="$(wc -l <"$T/status")"
