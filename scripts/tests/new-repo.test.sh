@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for new-repo.sh against a fake GitHub API, local bare repos and a setup stub.   scripts/tests/new-repo.test.sh
+# shellcheck disable=SC2329  # the case functions are called by check
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NEW="$HERE/../new-repo.sh"
@@ -33,6 +34,7 @@ export NEW_REPO_SETUP="$T/setup"
 FILES='.github/workflows/lint.yml
 .markdownlint.yaml
 .pre-commit-config.yaml
+.ygg/guardrails/hierarchy.yaml
 LICENSE
 LICENSES/AGPL-3.0-only.txt
 LICENSES/CC-BY-4.0.txt
@@ -40,12 +42,29 @@ README.md
 REUSE.toml'
 PRBOT='https://github.com/organizations/ouroboric-dev/settings/installations, ouroboric-pr-bot, Configure, Repository access.'
 
+# in_layer GIT_DIR [PARENT]: the first commit names PARENT in the hierarchy file and in the hook; without PARENT, it has neither.
+in_layer() {
+  local config
+  config="$(git -C "$1" show main:.pre-commit-config.yaml)" || return 1
+  if [ $# = 1 ]; then
+    [ -z "$(git -C "$1" ls-tree -r --name-only main .ygg)" ] && ! grep -q -e check-layers -e PARENT <<<"$config"
+  else
+    [ "$(git -C "$1" show main:.ygg/guardrails/hierarchy.yaml | grep -v '^#')" = "$(printf 'version: 1\nparent: https://github.com/%s.git' "$2")" ] &&
+      [ "$(grep -A 1 -x '      - id: check-layers' <<<"$config" | tail -n 1)" = "        args: [--parent, $2]" ] && ! grep -q PARENT <<<"$config"
+  fi
+}
+under() { # OWNER/REPO PARENT: what the script says about the layer above
+  printf 'new-repo: %s is under %s, and its lint fails until %s lists it. Add this line under children: in .ygg/guardrails/hierarchy.yaml there (a submodule serves too):\n  - https://github.com/%s.git\n' \
+    "${1#*/}" "$2" "$2" "$1"
+}
+NONE='is under no layer: no rule from above binds it, and no layer checks it'
+
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev alpha "The alpha repo." beta "The beta repo." \
   <<<"typed input" > "$T/out" 2> "$T/err"; rc=$?
 check "two new repos: exit 0" [ "$rc" = 0 ]
 for r in alpha beta; do
   check "$r: main holds one commit" [ "$(git -C "$B/$r.git" rev-list --count main 2>/dev/null)" = 1 ]
-  check "$r: the commit holds exactly the licences, the base CI and the README" \
+  check "$r: the commit holds exactly the licences, the base CI, the hierarchy file and the README" \
     [ "$(git -C "$B/$r.git" ls-tree -r --name-only main 2>/dev/null)" = "$FILES" ]
   check "$r: the commit message is 'Licences and base CI'" \
     [ "$(git -C "$B/$r.git" log -1 --format=%s main 2>/dev/null)" = "Licences and base CI" ]
@@ -54,9 +73,13 @@ check "the README holds the repo's name and description" \
   [ "$(git -C "$B/alpha.git" show main:README.md 2>/dev/null)" = "$(printf '# alpha\n\nThe alpha repo.')" ]
 check "setup runs once per repo, after its commit, with an empty stdin" \
   [ "$(cat "$T/setup.log")" = "$(printf 'alpha 1 0\nbeta 1 0')" ]
-check "it prints the progress lines and the pr-bot message for each public repo" \
-  [ "$(cat "$T/out")" = "$(printf 'new-repo: %s: created\nnew-repo: %s: first commit pushed\nnew-repo: %s: protected\nAdd %s to the pr-bot: %s\n' \
-    alpha alpha alpha alpha "$PRBOT" beta beta beta beta "$PRBOT")" ]
+check "a new repo names its layer" in_layer "$B/alpha.git" ouroboric-dev/ouroboric
+check "it prints the progress lines, the line for the layer above and the pr-bot message for each public repo" \
+  [ "$(cat "$T/out")" = "$(for r in alpha beta; do
+    printf 'new-repo: %s: created\nnew-repo: %s: first commit pushed\n' "$r" "$r"
+    under "ouroboric-dev/$r" ouroboric-dev/ouroboric
+    printf 'new-repo: %s: protected\nAdd %s to the pr-bot: %s\n' "$r" "$r" "$PRBOT"
+  done)" ]
 check "the token is never printed" bash -c "! grep -q '$TOKEN' '$T/out' '$T/err'"
 
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --private gamma "The gamma repo." </dev/null > "$T/out" 2> "$T/err"; rc=$?
@@ -65,6 +88,14 @@ check "--private creates a private repo" \
   [ "$(grep '"method": "POST"' "$T/log" | tail -1 | jq -r '.body|fromjson|.visibility')" = private ]
 check "--private: the 'Never add' message" grep -qx 'Never add gamma to the pr-bot: agents must not see this repo.' "$T/out"
 check "--private: setup runs after the commit" grep -qx 'gamma 1 0' "$T/setup.log"
+check "a private repo gets no parent from the config" in_layer "$B/gamma.git"
+check "and the script says that it is under no layer" grep -qx "new-repo: gamma $NONE" "$T/out"
+GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --private --parent org/top theta "The theta repo." </dev/null > "$T/out" 2> "$T/err"; rc=$?
+check "--private --parent: exit 0, and the repo is under a layer" bash -c "[ $rc = 0 ] && ! grep -q 'under no layer' '$T/out'"
+check "the parent of the command line is in the hierarchy file and in the hook" in_layer "$B/theta.git" org/top
+check "and the line for that layer is printed" [ "$(sed -n 3,4p "$T/out")" = "$(under ouroboric-dev/theta org/top)" ]
+GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --ci reuse --parent org/top iota "The iota repo." </dev/null > "$T/out" 2> "$T/err"
+check "--parent comes before the config's parent, and --ci does not drop the hook" in_layer "$B/iota.git" org/top
 
 printf '{"org":"ouroboric-dev"}\n' > "$T/bad.json"
 before="$(posts)"
@@ -79,6 +110,14 @@ check "no GH_TOKEN: exit 2, nothing is created" bash -c "[ $rc = 2 ] && [ '$befo
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --cl reuse widget "A widget." >> "$T/out" 2> "$T/err1"; rc=$?
 check "an unknown option: exit 2, nothing is created" bash -c "[ $rc = 2 ] && [ '$before' = $(posts) ]"
 check "an unknown option is named" grep -q 'unknown option: --cl' "$T/err1"
+no_layer() { # ARGS...: a run that is refused with exit 2 before a repo is made, with a word about the parent
+  GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev "$@" >> "$T/out" 2> "$T/err2" </dev/null
+  [ $? = 2 ] && [ "$before" = "$(posts)" ] && grep -q parent "$T/err2" && ! grep -q 'unknown option' "$T/err2"
+}
+check "a parent of another form: exit 2, nothing is created" no_layer --parent org delta "D."
+check "an empty parent: exit 2, nothing is created" no_layer --parent "" delta "D."
+check "a repo that would be its own parent: exit 2, nothing is created" no_layer --parent Ouroboric-dev/Delta epsilon "E." delta "D."
+check "--ci layers for a repo with no parent: exit 2, nothing is created" no_layer --private --ci layers delta "D."
 check "a refused run prints no progress" [ ! -s "$T/out" ]
 check "a refused run never prints the token" bash -c "! grep -q '$TOKEN' '$T/out' '$T/err'"
 
@@ -111,6 +150,7 @@ check "a failed setup: exit with its code" [ "$rc" = 7 ]
 check "a failed setup: stderr says zeta is not protected" grep -qx \
   'new-repo: zeta was created, but setup-repo.sh failed. It is not protected and agents must not get it yet. Delete it, or push a first commit and run setup-repo.sh.' "$T/err"
 check "a failed setup: it never says protected" bash -c "! grep -q protected '$T/out'"
+check "a failed setup: the line for the layer above is printed" [ "$(tail -n 2 "$T/out")" = "$(under ouroboric-dev/zeta ouroboric-dev/ouroboric)" ]
 
 # An operator's user config, end to end: the example, copied into local/ as an operator would.
 O="$T/orgs"; mkdir -p "$O/local/someone"
@@ -132,5 +172,8 @@ check "a user config: REUSE.toml names the proprietary licence and the operator"
     git -C '$U' show main:REUSE.toml | grep -q 'SPDX-FileCopyrightText = \"[0-9]* Someone\"'"
 check "a user config: setup runs on the user's repo" grep -qx -- "--config $O/local/someone.json mu" "$T/user-setup.log"
 check "a user config: the message says agents can't reach it" grep -q "agents can't reach it" "$T/out"
+GH_TOKEN=$TOKEN REPO_ORGS_DIR="$O" NEW_REPO_SETUP="$T/user-setup" "$NEW" --org someone nu "The nu repo." </dev/null > "$T/out" 2> "$T/err"
+check "a config with no parent: a public repo has no layer" in_layer "$T/git/someone/nu.git"
+check "and the script says so" grep -qx "new-repo: nu $NONE" "$T/out"
 
 exit $fail

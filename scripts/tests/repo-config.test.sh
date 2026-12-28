@@ -14,7 +14,7 @@ load() {
     repo_config_args "$@"
     repo_config_load
     printf '%s\n' "ORG=$RC_ORG" "LIC=$RC_LICENCE" "DLIC=$RC_DOCS_LICENCE" "PATHS=$RC_DOCS_PATHS" \
-      "CR=$RC_COPYRIGHT" "DIR=$RC_LICENCE_DIR" "ISSUES=$RC_ISSUES_ON" "CI=$RC_CI" )
+      "CR=$RC_COPYRIGHT" "DIR=$RC_LICENCE_DIR" "ISSUES=$RC_ISSUES_ON" "CI=$RC_CI" "PARENT=$RC_PARENT" )
 }
 # refused ARGS...: exit 2, and stderr starts with "repo-config:".
 refused() {
@@ -34,7 +34,8 @@ PATHS=\"docs/**\", \"README.md\", \"AGENTS.md\"
 CR=Bruno Guilhermo de Barros Valério
 DIR=$(cd "$HERE/../../LICENSES" && pwd)
 ISSUES= yggdrasil asgard 
-CI=reuse,markdown,actions"
+CI=reuse,markdown,actions
+PARENT=ouroboric-dev/ouroboric"
 check "licence_dir is the umbrella's LICENSES" \
   [ "$(load --org ouroboric-dev | sed -n 's/^DIR=//p')" = "$(cd "$HERE/../../LICENSES" && pwd)" ]
 check "the holder keeps its accent" \
@@ -53,7 +54,7 @@ check "RC_REST and RC_FROM are set" bash -c "
   [ \"\${RC_REST[*]}\" = 'a b' ] && [ \"\${RC_FROM[*]}\" = \"--config $T/min.json\" ] && [ \"\$RC_FILE\" = '$T/min.json' ]"
 check "a minimal config loads with empty defaults" bash -c "
   . '$HERE/../repo-config.sh'; repo_config_args --config '$T/min.json'; repo_config_load
-  [ -z \"\$RC_DOCS_LICENCE\$RC_LICENCE_DIR\$RC_ISSUES_ON\" ] && [ -z \"\$RC_CI\" ]"
+  [ -z \"\$RC_DOCS_LICENCE\$RC_LICENCE_DIR\$RC_ISSUES_ON\" ] && [ -z \"\$RC_CI\" ] && [ -z \"\$RC_PARENT\" ]"
 
 check "no --org or --config is refused" refused
 cfg m '{"org": "acme", "licence": "MIT"}'
@@ -123,6 +124,21 @@ check "an owner that is not a string is refused" refused --config "$T/m.json"
 check "the user example is a user, with its licence text and no docs licence" bash -c "
   . '$HERE/../repo-config.sh'; repo_config_args --config '$HERE/../orgs/examples/user.json'; repo_config_load
   [ \"\$RC_OWNER\" = user ] && [ -s \"\$RC_LICENCE_DIR/\$RC_LICENCE.txt\" ] && [ -z \"\$RC_DOCS_LICENCE\" ]"
+
+# parent: the layer above the org's repos, OWNER/NAME on github.com.
+parents() {
+  local v
+  for v in acme/top a-b/.github A.c/x_y.z acme/github; do
+    cfg m "{$base, \"parent\": \"$v\"}"
+    [ "$(load --config "$T/m.json" | sed -n 's/^PARENT=//p')" = "$v" ] || { echo "     | $v is refused"; return 1; }
+  done
+  for v in '""' 1 null '["acme/top"]' '"acme"' '"acme/"' '"/top"' '"acme/top/x"' '"-acme/top"' '"acme/."' '"acme/.."' '"acme/top.git"' \
+    '"acme/top.GIT"' '"https://github.com/acme/top"' '"acme/to p"' '"acme/top\n"' '"acme/t|p"' '"acme/@PARENT@"'; do
+    cfg m "{$base, \"parent\": $v}"
+    refused --config "$T/m.json" || { echo "     | $v is accepted"; return 1; }
+  done
+}
+check "parent has the form OWNER/NAME" parents
 
 # An operator's own config lives in orgs/local/, which git ignores; --org finds it there.
 mkdir -p "$T/o/local"
