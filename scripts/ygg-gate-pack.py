@@ -5,7 +5,8 @@
 
 Prints, for the run RUN of the project DIR (the project, or the copy of it that the run works in; without --project ygg
 finds the run by its id):
-  * what the run waits at (`ygg view status`; YGG_CMD names ygg, default `ygg`);
+  * what the run waits at (`ygg view status`; YGG_CMD names ygg, default `ygg`), with the code of that stop, which an
+    answer must carry; an older ygg prints none;
   * the account of its latest gate file (`.factory/runs/RUN/gates`), what happened before the stop;
   * the open questions of the design (each object with an id and a question in the run's scratch output);
   * the backlog item (the brief of the run: --brief, else brief.md beside the project folder);
@@ -13,7 +14,8 @@ finds the run by its id):
     (default: products/yggdrasil of this tree), found or missing;
   * for each question, the lines of those artifacts that hold a term it writes in backticks;
   * the decisions files of the work folder's parent (earlier answers);
-  * a skeleton of the cited decisions file that `ygg-gate-check.py` checks.
+  * a skeleton of the cited decisions file that `ygg-gate-check.py` checks, with the code of the stop as "seen".
+The code is read before the rest, so an answer with it is refused when the run came to another stop in the meantime.
 The run's records are in the folder that the `folder:` line of `ygg view status` names, in the project or in a copy; the
 brief and the earlier answers are beside the project, which its `project:` line names. When ygg prints no such line,
 both are taken from DIR (default: the current folder).
@@ -140,6 +142,9 @@ def main():
                 waiting = line.split(":", 1)[1].split()[0] if line.split(":", 1)[1].split() else None
         if waiting is None:
             print("(the run waits at nothing)\n")
+    seen = line_of(st, "seen")
+    if seen:
+        print("seen:     %s\n" % seen)
 
     gate = latest_gate(os.path.join(rundir, "gates"), waiting)
     print("## Gate file\n")
@@ -212,11 +217,14 @@ def main():
 
     print("## Decisions skeleton (ygg-gate-check.py checks it; ygg takes the stripped file)\n")
     print("```json")
-    skel = {"decisions": [{"id": qid, "text": "", "source": {"file": "", "quote": ""}} for qid in qs]}
+    skel = {"seen": seen} if seen else {}
+    skel["decisions"] = [{"id": qid, "text": "", "source": {"file": "", "quote": ""}} for qid in qs]
     print(json.dumps(skel, indent=2))
     print("```\n")
     print("The rule: an answer quotes an accepted artifact (`source`), or is `\"needs-human\": true` and a person answers it.")
     print("A question whose answer would leave an accepted proposal, spec or plan is a question for a person.")
+    if seen:
+        print("The answer is for the stop above only: the file keeps its code in \"seen\"; a note or a reason is sent with --seen %s." % seen)
 
 
 if __name__ == "__main__":

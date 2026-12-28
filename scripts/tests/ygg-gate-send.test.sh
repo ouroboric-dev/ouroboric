@@ -35,7 +35,7 @@ case "$1 $2" in
     if [ -n "${FAKE_STATUS_ERR:-}" ]; then echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; fi
     echo "status $*" >>"$FAKE_STATUS"; echo "name:     folder:   /a/name"
     [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
-    echo "status:   stopped"; echo "waiting:  next-gate (spec)"; exit 0 ;;
+    echo "status:   stopped"; echo "waiting:  next-gate (spec)"; [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"; exit 0 ;;
 esac
 echo "ygg $*" >>"$FAKE_CALLS"
 for a in "$@"; do case "$prev" in --decisions) cp "$a" "$FAKE_DEC" ;; esac; prev="$a"; done
@@ -138,6 +138,59 @@ sleep 1
 check "and nothing is sent, logged or written, and the credentials file is not loaded" bash -c '[ ! -s "$1" ] && [ ! -e "$2" ] && [ ! -e "$3" ] && [ "$4" = "$5" ]' _ "$CALLS" "$LOG" "$T/loaded" "$before" "$(ls "$T/work/backlog-B-9-abc")"
 (cd "$P" && FAKE_STATUS_ERR="more than one project holds run-1" run --root "$T/root" approve run-1 proposal-gate "$T/ok.json"; exit "$rc")
 check "and so with no --project, in the project's folder" test "$?" -eq 2
+printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
+
+# The code of the stop that the answer is for: the one that the pack read. An older ygg prints none.
+NOW=4f0c9a2e OLD=0badc0de
+coded() { # CODE FILE: ok.json for the stop of that code
+  python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["seen"]=sys.argv[2]; json.dump(d, open(sys.argv[3], "w"))' "$T/ok.json" "$1" "$2"
+}
+coded "$NOW" "$T/now.json"; coded "$OLD" "$T/old.json"
+printf 'touch "%s"\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T/loaded" "$SECRET" >"$YGG_HOME/factory.env"
+sending() { : >"$CALLS"; rm -f "$LOG" "$T/loaded" "$T/sent.json" "$P"/../gate-send-*; FAKE_SEEN="${CODE-$NOW}" run "${a[@]}" "$@"; }
+# exit 2 with TEXT; nothing is sent, logged, written or loaded, and the code of the stop is not printed
+refused() { [ "$rc" -eq 2 ] && grep -q -F -- "$1" "$T/err" && [ ! -s "$CALLS" ] && [ ! -e "$LOG" ] && [ ! -e "$T/loaded" ] && [ -z "$(find "$P/.." -maxdepth 1 -name 'gate-send-*')" ] && hasnt "$NOW"; }
+q='No `ygg gpu` command and no `--fix`'
+CODE='' sending --wait 20 approve run-1 proposal-gate "$T/ok.json"
+check "a ygg that prints no code gets no --seen, and the log has none" bash -c 'grep -q "ygg run approve .* run-1 proposal-gate --decisions" "$1" && ! grep -q -e --seen "$1" && grep -q proposal-gate "$2" && ! grep -q seen "$2"' _ "$CALLS" "$LOG"
+sending --wait 20 approve run-1 proposal-gate "$T/now.json"
+check "a file that holds the code of the stop is sent with it" grep -q -F "ygg run approve --project $P run-1 proposal-gate --seen $NOW --decisions" "$CALLS"
+check "ygg's own file does not hold the code" bash -c '! grep -q seen "$1"' _ "$T/sent.json"
+check "the log says which stop was answered" grep -q "\"seen\": \"$NOW\"" "$LOG"
+sending --wait 20 --seen "$NOW" --cite docs/p.md --quote "$q" approve run-1 proposal-gate --note "Go on."
+check "a note is sent with the code that --seen gives" grep -q -F "ygg run approve --project $P run-1 proposal-gate --seen $NOW --note Go on." "$CALLS"
+check "and it is in the log" grep -q "\"seen\": \"$NOW\"" "$LOG"
+sending --wait 20 --seen "$NOW" --cite docs/p.md --quote "$q" reject run-1 loop-gate --reason "Keep it out."
+check "and so is a reason" grep -q -F "ygg run reject --project $P run-1 loop-gate --seen $NOW --reason Keep it out." "$CALLS"
+sending approve run-1 proposal-gate "$T/ok.json"
+check "the stop has a code and the file has none: refused, and the pack is named" refused "ygg-gate-pack.py"
+sending --cite docs/p.md --quote "$q" reject run-1 loop-gate --reason "Keep it out."
+check "the stop has a code and a reason came with none: refused, and the pack is named" refused "ygg-gate-pack.py"
+sending approve run-1 proposal-gate "$T/old.json"
+check "the answer is for an earlier stop: refused, and the pack is named" refused "ygg-gate-pack.py"
+check "and it says that the answer is for another stop" bash -c 'grep -q "another stop" "$1"' _ "$T/err"
+sending --seen "$OLD" --cite docs/p.md --quote "$q" approve run-1 proposal-gate --note "Go on."
+check "and so with a note" refused "another stop"
+sending --seen "$NOW" approve run-1 proposal-gate "$T/old.json"
+check "--seen and a file that holds another code: refused" refused "two codes"
+CODE='' sending approve run-1 proposal-gate "$T/now.json"
+check "the answer has a code and ygg prints none for the run: refused" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ] && grep -q "ygg-gate-pack.py" "$4"' _ "$rc" "$CALLS" "$LOG" "$T/err"
+sending approve run-1 proposal-gate "$T/bad.json"
+check "an answer that is not grounded is still exit 1" bash -c '[ "$1" -eq 1 ] && [ ! -s "$2" ] && [ ! -e "$3" ]' _ "$rc" "$CALLS" "$LOG"
+# From the pack to the send: the skeleton that the pack prints, filled in, is what the send takes.
+mkdir -p "$P/.factory/runs/run-1/scratch/n/out"
+printf '{"open_questions":[{"id":"q1","question":"May it stay?"}]}' >"$P/.factory/runs/run-1/scratch/n/out/d.json"
+FAKE_SEEN="$NOW" python3 -I "$HERE/../ygg-gate-pack.py" --project "$P" --yggdrasil "$T" run-1 >"$T/pack.txt" 2>&1
+sed -n '/^```json$/,/^```$/p' "$T/pack.txt" | sed '1d;$d' | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+for e in d["decisions"]:
+    e.update(text="No.", source={"file": "docs/p.md", "quote": sys.argv[1]})
+json.dump(d, open(sys.argv[2], "w"))' "$q" "$T/filled.json"
+sending --wait 20 --ids q1 approve run-1 proposal-gate "$T/filled.json"
+check "the pack's skeleton, filled in, is sent with the code that the pack read" grep -q -F "run-1 proposal-gate --seen $NOW --decisions" "$CALLS"
+CODE="$OLD" sending --ids q1 approve run-1 proposal-gate "$T/filled.json"
+check "and is refused when the run waits at another stop by then" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ] && [ ! -e "$3" ] && ! grep -q "$4" "$5"' _ "$rc" "$CALLS" "$LOG" "$OLD" "$T/err"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$SECRET" >"$YGG_HOME/factory.env"
 
 rm -f "$YGG_HOME/factory.env"

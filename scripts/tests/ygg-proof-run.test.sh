@@ -7,7 +7,7 @@
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
 # Sections: refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
-# continue reject decisions score retry nofile.
+# continue reject seen decisions score retry nofile.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -130,6 +130,11 @@ case "$1" in
     exit 0 ;;
   grade | report | status)
     echo "$1 output"
+    # FAKE_SEEN: the code of the stop, as a newer ygg prints it; FAKE_STATUS_ERR: ygg refuses the run.
+    if [ "$1" = status ]; then
+      [ -z "${FAKE_STATUS_ERR:-}" ] || { echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; }
+      [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"
+    fi
     [ -z "${FAKE_PLANT:-}" ] || echo "$1 leaked $FAKE_PLANT"
     exit 0 ;;
   record)
@@ -964,6 +969,46 @@ clearlogs; runc cont --continue RUN-1 --resume --dry-run
 check "--continue on a proof.meta with a bad reviewer_reasoning is refused" refusesc "reviewer reasoning"
 cp "$T/meta.keep" "$W/proof.meta"
 
+fi
+
+if shard seen; then
+# --- the code of the stop (ygg's --seen): what ygg view status prints for the run, or nothing with an older ygg
+nothing_ran() { [ "$rc" -eq 2 ] && has "$1" && [ -z "$(calls)" ] && [ ! -e "$T/timeout.args" ] && cmp -s "$W/run.txt" "$T/run.before"; }
+seenc() { clearlogs; cp "$W/run.txt" "$T/run.before"; FAKE_SEEN="${CODE-4f0c9a2e}" runc cont --continue RUN-1 "$@"; }
+fresh; FAKE_RUN_RC=3 run proof --name go; W="$(RUND)"
+check "a run that stops, with a ygg that prints no code: no command has --seen" hasnt "--seen"
+CODE='' seenc --approve ship-gate --note ok
+check "and --approve passes none" grep -q -x -F "approve RUN-1 ship-gate --project $W/project --note ok" "$T/ygg.calls"
+CODE='' seenc --approve ship-gate --seen 4f0c9a2e
+check "--seen when ygg prints no code for the run: refused before anything starts" nothing_ran "no code"
+fresh; FAKE_SEEN=4f0c9a2e FAKE_RUN_RC=3 run proof --name go; W="$(RUND)"
+check "a run that stops at a stop with a code: this script's two commands have it" bash -c 'grep -F -- "--continue RUN-1 --reject ship-gate --seen 4f0c9a2e --reason \"...\"" "$1" | grep -q -F -- "--folder $2" && tail -n 1 "$1" | grep -q -F -- "--continue RUN-1 --approve ship-gate --seen 4f0c9a2e --folder"' _ "$T/out" "$D"
+check "and so have the two raw ones" bash -c 'grep -q -F "run approve RUN-1 ship-gate --seen 4f0c9a2e --project" "$1" && grep -q -F "run reject RUN-1 ship-gate --seen 4f0c9a2e --reason" "$1"' _ "$T/out"
+seenc --approve ship-gate --seen 4f0c9a2e --note ok
+check "--approve --seen: ygg run approve gets the code" grep -q -x -F "approve RUN-1 ship-gate --seen 4f0c9a2e --project $W/project --note ok" "$T/ygg.calls"
+seenc --approve ship-gate --seen 4f0c9a2e --decisions "$T/dec.yaml"
+check "--approve --seen with --decisions" grep -q -x -F "approve RUN-1 ship-gate --seen 4f0c9a2e --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
+seenc --reject ship-gate --seen 4f0c9a2e --reason why
+check "--reject --seen: ygg run reject gets the code" grep -q -x -F "reject RUN-1 ship-gate --seen 4f0c9a2e --reason why --project $W/project" "$T/ygg.calls"
+seenc --reject ship-gate --seen 4f0c9a2e --decisions "$T/dec.yaml"
+check "--reject --seen with --decisions" grep -q -x -F "reject RUN-1 ship-gate --seen 4f0c9a2e --project $W/project --decisions $T/dec.yaml" "$T/ygg.calls"
+seenc --approve ship-gate --seen 4f0c9a2e --dry-run
+check "--seen --dry-run: the command shows it" bash -c 'grep "would run: timeout" "$1" | grep -q -F -- "approve RUN-1 ship-gate --seen 4f0c9a2e"' _ "$T/out"
+seenc --approve ship-gate
+check "the stop has a code and --seen is not given: refused before anything starts" nothing_ran "--seen"
+check "and the code of the stop is not printed" hasnt 4f0c9a2e
+seenc --reject ship-gate --reason why
+check "and so for a rejection" nothing_ran "--seen"
+seenc --approve ship-gate --seen 0badc0de
+check "--seen with the code of another stop: refused before anything starts" nothing_ran "another stop"
+check "and the code of the stop is not printed" hasnt 4f0c9a2e
+FAKE_STATUS_ERR="a made-up failure" seenc --approve ship-gate --seen 4f0c9a2e
+check "ygg view status fails: refused before anything starts, with its reason" nothing_ran "a made-up failure"
+seenc --resume
+check "--resume needs no code" bash -c '[ "$1" -eq 0 ] && grep -q "^resume RUN-1 --project" "$2" && ! grep -q -e --seen "$2"' _ "$rc" "$T/ygg.calls"
+seenc --resume --seen 4f0c9a2e; check "--seen with --resume: refused" refusesc "--seen goes with --approve or --reject"
+seenc --retry gallery-T003 --seen 4f0c9a2e; check "--seen with --retry: refused" refusesc "--seen goes with --approve or --reject"
+clearlogs; runc cont --seen 4f0c9a2e; check "--seen without --continue: refused" refusesc "go with --continue"
 fi
 
 if shard decisions; then

@@ -44,6 +44,7 @@ echo "$*" >"$FAKE_ASKED"
 echo "run:      run-1"; echo "name:     folder:   /a/name"
 [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
 echo "status:   stopped"; echo "waiting:  proposal-gate (design)"
+[ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"
 E2
 chmod +x "$T/bin/ygg"
 export YGG_CMD="$T/bin/ygg" FAKE_ASKED="$T/asked"
@@ -64,6 +65,15 @@ check "a question whose terms are in no artifact says so" has "q2: no line of th
 check "an earlier decisions file is listed" has "decisions-old.json"
 check "a skeleton of the decisions file is printed, one entry per question" bash -c 'grep -q "\"id\": \"q1\"" "$1" && grep -q "\"id\": \"q2\"" "$1" && grep -q "\"quote\"" "$1"' _ "$T/out"
 check "the pack names the rule: no accepted artifact, no answer" has "needs-human"
+
+# The code of the stop: ygg prints one, or an older ygg prints none.
+skeleton() { sed -n '/^```json$/,/^```$/p' "$T/out" | sed '1d;$d'; }
+skeleton_seen() { skeleton | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("seen")))'; }
+check "with a ygg that prints no code: the skeleton has none, and the pack does not speak of it" bash -c '[ "$1" = null ] && ! grep -q -i "seen\|the code of" "$2"' _ "$(skeleton_seen)" "$T/out"
+FAKE_SEEN=4f0c9a2e run "${args[@]}"
+check "the code of the stop is printed with what the run waits at" bash -c 'grep -A 3 "^waiting:  proposal-gate (design)$" "$1" | grep -q -x "seen:     4f0c9a2e"' _ "$T/out"
+check "and the skeleton holds it" test "$(skeleton_seen)" = '"4f0c9a2e"'
+check "and the pack says how an answer that is no file carries it" has "--seen 4f0c9a2e"
 
 run --project "$W/project" --yggdrasil "$T" nope
 check "a run that does not exist is refused, exit 2" test "$rc" -eq 2

@@ -31,6 +31,7 @@ case "${1:-} ${2:-}" in
   "project init") shift 2; set -- starter "$@" ;;
   "library pin") shift 2; set -- pin "$@" ;;
 esac
+[ -z "${FAKE_CALLS:-}" ] || echo "$*" >>"$FAKE_CALLS"
 cmd="$1"; shift
 project=""
 while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2 ;; --json | --disposable-clone) shift ;; --*) shift 2 ;; *) shift ;; esac; done
@@ -47,6 +48,9 @@ case "$cmd" in
       exit 4 ;;
     esac
     exit "${FAKE_FREE_RC:-4}" ;;
+  status)
+    [ -z "${FAKE_STATUS_ERR:-}" ] || { echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; }
+    echo "status:   stopped"; [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN" ;;
   metrics) echo '{"time": {"active_ms": 4200}, "usage": {"cost_usd": 0}}' ;;
 esac
 EOF2
@@ -120,6 +124,16 @@ clearwork; rm -f "$T/tool.runs"; build --out "$T/f18" --env "$T/env-count"
 check "a command in the file runs 2 times when the source run does not stop" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 2 ]' _ "$rc" "$T/tool.runs"
 clearwork; rm -f "$T/tool.runs"; FAKE_SPEC_STOP=1 build --out "$T/f19" --env "$T/env-count" --spec-note "a made-up note"
 check "a command in the file runs 4 times when the spec gate is approved" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 4 ]' _ "$rc" "$T/tool.runs"
+# The approval of the spec gate carries the code of the source run's stop, which an older ygg does not print.
+export FAKE_CALLS="$T/calls"
+at_spec_gate() { clearwork; : >"$FAKE_CALLS"; FAKE_SPEC_STOP=1 build --out "$1" --spec-note "a made-up note"; }
+FAKE_SEEN=4f0c9a2e at_spec_gate "$T/f23"
+check "the approval of the spec gate has the code of the source run's stop" bash -c '[ "$1" -eq 0 ] && grep -q -E "^approve 20261217-000000-aaaaaa spec-gate --seen 4f0c9a2e --note a made-up note --project .*/source/project$" "$2"' _ "$rc" "$FAKE_CALLS"
+at_spec_gate "$T/f24"
+check "a ygg that prints no code: the approval has none" bash -c '[ "$1" -eq 0 ] && grep -q -E "^approve 20261217-000000-aaaaaa spec-gate --note a made-up note --project .*/source/project$" "$2"' _ "$rc" "$FAKE_CALLS"
+FAKE_STATUS_ERR="a made-up failure" at_spec_gate "$T/f25"
+check "ygg view status fails: exit 1, nothing is approved, and the reason can be read" bash -c '[ "$1" -eq 1 ] && ! grep -q "^approve" "$2" && grep -q "a made-up failure" "$3"' _ "$rc" "$FAKE_CALLS" "$T/out"
+unset FAKE_CALLS
 # A command in the file that needs a secret-named variable of the shell: it answers in the filter as it does in the run.
 TOOLED=tool-made-up-VALUE-9
 printf '#!/bin/sh\n[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 1\necho %s\n' "$TOOLED" > "$T/tool"; chmod +x "$T/tool"

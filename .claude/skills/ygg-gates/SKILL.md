@@ -25,10 +25,10 @@ command nobody approved was built, merged and had to be undone.
 python3 -I scripts/ygg-gate-pack.py --project PROJECT RUN
 ```
 
-`PROJECT` is `WORKFOLDER/backlog-B-nnn-XXXXXX/project`. The pack says what the run waits at, what happened, the open
-questions with their ids, the backlog item, the accepted artifacts the item links to, the lines of those that hold the
-terms of each question, and the earlier decisions of the work folder. Read the linked artifacts themselves, not only
-the lines: a line is a hint, not the context.
+`PROJECT` is `WORKFOLDER/backlog-B-nnn-XXXXXX/project`. The pack says what the run waits at, with the code of that
+stop (`seen:`), what happened, the open questions with their ids, the backlog item, the accepted artifacts the item
+links to, the lines of those that hold the terms of each question, and the earlier decisions of the work folder. Read
+the linked artifacts themselves, not only the lines: a line is a hint, not the context.
 
 ## 2. Sort each question
 
@@ -45,10 +45,11 @@ conflict between two documents, quote both and say which wins and why.
 
 ## 3. Write the cited decisions file
 
-One entry per question, with the id the gate gives it:
+One entry per question, with the id the gate gives it, and the code from the pack in `"seen"`:
 
 ```json
-{"decisions": [{"id": "q1", "text": "No: do not edit the folder.",
+{"seen": "CODE",
+ "decisions": [{"id": "q1", "text": "No: do not edit the folder.",
                 "source": {"file": "docs/2-engineering/changes/…/proposal.md", "quote": "words the file holds"}}]}
 ```
 
@@ -68,8 +69,12 @@ python3 -I scripts/ygg-gate-check.py --root ROOT --ids q1,q2,q3 decisions-cited.
 
 ```sh
 scripts/ygg-gate-send.sh --project PROJECT --root ROOT --ids q1,q2,q3 [--wait 600] approve RUN GATE decisions-cited.json
-scripts/ygg-gate-send.sh --project PROJECT --root ROOT reject RUN GATE --reason "…" [--overrule F1,F2] --cite FILE --quote "…"
+scripts/ygg-gate-send.sh --project PROJECT --root ROOT --seen CODE reject RUN GATE --reason "…" [--overrule F1,F2] --cite FILE --quote "…"
 ```
+
+An answer counts only for the stop that you read. `CODE` comes from the pack that you answer, never from
+`ygg view status`. When the script says that the run waits at another stop, run the pack again and answer what it shows:
+never put a new code on an old answer. When the pack prints no code (an older `ygg`), leave out `"seen"` and `--seen`.
 
 Never `ygg run approve` or `reject` by hand in a command with a time limit: the node after a gate runs inside that
 command, and a timeout cancels the run (it did, once). The script logs the answer to `gate-decisions.jsonl` beside

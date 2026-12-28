@@ -9,6 +9,7 @@
 # realms' contract check fails one without, so a task with a contract of the old plan could never land.
 # --spec-note TEXT: the spec's conformance reviewer may find a deviation from the design, which stops the run at the spec
 # gate (an unattended run stops there too). With the note, the script approves that gate with it, as the operator would,
+# with the code of that stop (--seen) when ygg prints one,
 # and the run goes on; without it the source run ends there and the script says so. The note is the fixture author's
 # decision, and belongs in the task's description.
 # DIR is the frozen task folder: DIR/project (the project paused at the first session of every task) and DIR/factory.yaml
@@ -210,12 +211,15 @@ for line in sys.stdin.buffer:
   R="$(run_dir "$work/source/project")"
   if [ -n "$spec_note" ] && [ -n "$R" ] && grep -q "stopped at approval point spec-gate" "$work/source/run.txt"; then
     echo "experiment-frozen-task: the run stopped at the spec gate; approving it with the note"
+    # The approval is for this stop, named by its code; an older ygg prints none.
+    "$ygg" view status "${R##*/}" --project "$work/source/project" >"$work/source/status.txt" 2>&1 || { echo "experiment-frozen-task: ygg view status refused the source run: $(cat "$work/source/status.txt")" >&2; exit 1; }
+    code="$(sed -n 's/^seen: *//p' "$work/source/status.txt" | head -n 1)"
     approve_source() {
       (
         { set +x; } 2>/dev/null
         # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
         YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-        timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate --note "$spec_note" --project "$work/source/project"
+        timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate ${code:+--seen "$code"} --note "$spec_note" --project "$work/source/project"
       )
     }
     set +e

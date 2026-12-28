@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Send an agent's answer to the gate a run stopped at: checked, logged, then sent detached in the engine's environment.
-#   ygg-gate-send.sh [--project DIR] [--root DIR] [--ids q1,q2] [--folder DIR] [--log FILE] [--wait SECONDS]
+#   ygg-gate-send.sh [--project DIR] [--root DIR] [--ids q1,q2] [--seen CODE] [--folder DIR] [--log FILE] [--wait SECONDS]
 #                    approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule F1,F2]
 #                                             --cite FILE --quote TEXT)
 # DECISIONS.json is a cited decisions file (ygg-gate-check.py): each answer quotes an accepted artifact. A note or a
@@ -14,11 +14,15 @@
 # which decides where the output and the log go. --project names the project or the copy; without it ygg finds the run by
 # its id. When ygg prints no `folder:` line, the run is looked for in DIR (default: the current folder), which is then the
 # project folder. When `ygg view status` fails, nothing is sent (exit 2, with its reason).
+# An answer is for one stop, named by the code that ygg-gate-pack.py printed with it: "seen" in DECISIONS.json, or
+# --seen CODE with a note or a reason. That code goes to ygg, as --seen. When the run waits at a stop with another code,
+# or the stop has a code and the answer none, nothing is sent (exit 2): the pack must be read again. With an older ygg,
+# which prints no code, an answer has none and is sent without it.
 # Then one line is appended to LOG (default: gate-decisions.jsonl in the folder above the work folder of the run,
-# the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"` and the answers
-# with their sources, so a person reviews every delegated answer in one place. Then `ygg run approve|reject` is
-# started detached (setsid) through ygg-engine.sh: the node after a gate runs inside that command, so it must not
-# depend on the caller's time limit. The credentials file (ygg_home/factory.env) is optional: when it is there it is
+# the project folder's parent's parent): the time, the run, the gate, the action, `"answered_by": "agent"`, the answers
+# with their sources and the code of the stop, so a person reviews every delegated answer in one place. Then
+# `ygg run approve|reject` is started detached (setsid) through ygg-engine.sh: the node after a gate runs inside that
+# command, so it must not depend on the caller's time limit. The credentials file (ygg_home/factory.env) is optional: when it is there it is
 # loaded in the subshell of that command only and never printed (one that does not load: exit 2, nothing sent). A
 # detached ygg has no terminal, so a secret tool that the config names as a credential's command must be unlocked.
 # Its output is in the work folder (the project folder's parent): gate-send-GATE-TIME.txt, beside the file given to ygg. --wait SECONDS waits for that command to end (the run is then
@@ -32,15 +36,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
 . "$YGG_SCRIPTS/lib/ygg-home.sh"
 engine_sh="${YGG_ENGINE_SH:-$YGG_SCRIPTS/ygg-engine.sh}"
-usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
+usage() { echo "usage: ygg-gate-send.sh [--project DIR] [--root DIR] [--ids IDS] [--seen CODE] [--folder DIR] [--log FILE] [--wait SECONDS] approve|reject RUN GATE (DECISIONS.json | --note TEXT | --reason TEXT [--overrule IDS] --cite FILE --quote TEXT)" >&2; exit 2; }
 die() { echo "ygg-gate-send: $*" >&2; exit "${2:-2}"; }
-project="" root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote=''
+project="" root=. ids='' folder='' log='' wait=0 note='' reason='' overrule='' cite='' quote='' seen=''
 pos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || usage; project="$2"; shift 2 ;;
     --root) [ $# -ge 2 ] || usage; root="$2"; shift 2 ;;
     --ids) [ $# -ge 2 ] || usage; ids="$2"; shift 2 ;;
+    --seen) [ $# -ge 2 ] || usage; seen="$2"; shift 2 ;;
     --folder) [ $# -ge 2 ] || usage; folder="$2"; shift 2 ;;
     --log) [ $# -ge 2 ] || usage; log="$2"; shift 2 ;;
     --wait) [ $# -ge 2 ] || usage; wait="$2"; shift 2 ;;
@@ -98,7 +103,24 @@ chk=(python3 -I "$HERE/ygg-gate-check.py" --root "$root" --strip "$stripped")
 if [ "$action" = approve ] && python3 -I -c 'import json,sys; sys.exit(0 if "reason" in json.load(open(sys.argv[1])) else 1)' "$cited" 2>/dev/null; then
   die "$cited holds a reason: only a rejection takes one"
 fi
-"${chk[@]}" "$cited" || { rm -f -- "$stripped"; [ "$cited" = "$decisions" ] || rm -f -- "$cited"; exit 1; }
+unwrite() { rm -f -- "$stripped"; [ "$cited" = "$decisions" ] || rm -f -- "$cited"; }
+"${chk[@]}" "$cited" || { unwrite; exit 1; }
+
+# The code of the stop. The one that is sent is the one that came with the answer; the one of the run's stop is only
+# compared with it, and never printed: an answer to an earlier stop must not pass because its sender looked it up here.
+not_this_stop() { unwrite; die "$*"; }
+in_file="$(python3 -I -c '
+import json, sys
+s = json.load(open(sys.argv[1])).get("seen") or ""
+print(s if isinstance(s, str) else json.dumps(s))' "$cited")" || not_this_stop "$cited cannot be read"
+[ -z "$seen" ] || [ -z "$in_file" ] || [ "$seen" = "$in_file" ] || not_this_stop "--seen and the \"seen\" of $decisions are two codes: an answer is for one stop"
+seen="${seen:-$in_file}" stop="$(line_of seen)"
+pack="run $HERE/ygg-gate-pack.py"
+if [ "$seen" != "$stop" ]; then
+  [ -n "$stop" ] || not_this_stop "the answer has the code of a stop, and ygg prints none for run $run: $pack to see what it waits at"
+  [ -n "$seen" ] || not_this_stop "the stop of run $run has a code and the answer has none: $pack, answer what it shows, and keep the code that it prints (\"seen\" in the file, or --seen)"
+  not_this_stop "the answer is for another stop than the one that run $run waits at: $pack, and answer what it shows"
+fi
 
 # the log: one line a delegated answer
 [ -n "$log" ] || log="$(dirname "$work")/gate-decisions.jsonl"
@@ -111,9 +133,12 @@ line = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT
         "answers": [{"id": e["id"], "text": e["text"], "source": e["source"]} for e in d]}
 if "reason" in f:
     line["reason"] = {"text": f["reason"], "source": f["reason-source"]}
-open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log"
+if sys.argv[6]:
+    line["seen"] = sys.argv[6]
+open(sys.argv[5], "a").write(json.dumps(line) + "\n")' "$cited" "$run" "$gate" "$action" "$log" "$seen"
 
 args=(run "$action" --project "$at" "$run" "$gate")
+[ -z "$seen" ] || args+=(--seen "$seen")
 if [ -n "$decisions" ]; then args+=(--decisions "$stripped")
 elif [ "$action" = approve ]; then args+=(--note "$text")
 else args+=(--reason "$text"); [ -z "$overrule" ] || args+=(--overrule "$overrule")

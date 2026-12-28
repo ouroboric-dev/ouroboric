@@ -100,6 +100,9 @@
 # steps 8 and 9, with the baseline the proof run recorded unless --baseline names another. The raw `ygg run approve`,
 # `ygg run reject` and `ygg run resume` commands are printed too, as a fallback: they run without the wall clock, the filter
 # or the report.
+# --seen CODE goes with --approve and --reject, and on to ygg: the code of the stop that the answer is for. The commands of
+# step 9 hold it, and `ygg view status` prints it. An answer with the code of another stop, or with none when the stop has
+# one, is refused before anything starts. An older ygg prints no code: then no command holds one, and an answer needs none.
 # The stale-binary guard: the ygg on PATH, or YGG_CMD when it is one executable file (a second ygg built beside the
 # one on PATH: `ygg-build.sh --out FILE --beside-path`), must have build facts (BINARY.build.txt, written by
 # scripts/ygg-build.sh) that name the HEAD of the umbrella's odin (--yggdrasil DIR/odin) and the binary's SHA-256.
@@ -122,7 +125,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 usage() {
   echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
-  echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] | --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
+  echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--seen CODE] [--note TEXT | --decisions FILE] | --reject GATE [--seen CODE] (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
   echo "                        [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]" >&2
   exit 2
 }
@@ -135,7 +138,7 @@ private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; w
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
 models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0 escalation_stop=0
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
-cont="" gate_in="" reject_in="" retry_in="" retry_set=0 reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
+cont="" gate_in="" reject_in="" seen="" seen_set=0 retry_in="" retry_set=0 reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
 designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
@@ -156,6 +159,7 @@ while [ $# -gt 0 ]; do
     --reject) [ $# -ge 2 ] || usage; reject_in="$2"; shift 2 ;;
     --retry) [ $# -ge 2 ] || usage; retry_in="$2"; retry_set=1; shift 2 ;;
     --reason) [ $# -ge 2 ] || usage; reason="$2"; reason_set=1; shift 2 ;;
+    --seen) [ $# -ge 2 ] || usage; seen="$2"; seen_set=1; shift 2 ;;
     --note) [ $# -ge 2 ] || usage; note="$2"; note_set=1; shift 2 ;;
     --decisions) [ $# -ge 2 ] || usage; decisions="$2"; decisions_set=1; shift 2 ;;
     --retro-agent) [ $# -ge 2 ] || usage; retro_agent="$2"; shift 2 ;;
@@ -210,6 +214,7 @@ if [ -n "$cont" ]; then
   if [ -n "$reject_in" ] && ! [[ $reject_in =~ $run_id_re ]]; then fail "--reject '$reject_in' is not a gate name"; fi
   # A task id is the plan's slug, then -T and three digits; ygg says whether the run has it and gave it up.
   if [ "$retry_set" -eq 1 ] && ! [[ $retry_in =~ $run_id_re ]]; then fail "--retry '$retry_in' is not a task id (an id on a blocked: line of ygg view status, such as gallery-T003)"; fi
+  if [ "$seen_set" -eq 1 ] && [ -z "$gate_in" ] && [ -z "$reject_in" ]; then fail "--seen goes with --approve or --reject"; fi
   if [ "$note_set" -eq 1 ] && [ -z "$gate_in" ]; then fail "--note goes with --approve"; fi
   if [ "$reason_set" -eq 1 ] && [ -z "$reject_in" ] && [ "$retry_set" -eq 0 ]; then fail "--reason goes with --reject or --retry"; fi
   if [ -n "$reject_in" ] && [ "$reason_set" -eq 0 ] && [ "$decisions_set" -eq 0 ]; then fail "--reject needs --reason TEXT or --decisions FILE: the reason goes to the agents"; fi
@@ -229,8 +234,8 @@ if [ -n "$cont" ]; then
   if [ "$reason_set" -eq 1 ] && [ "$retry_set" -eq 1 ] && [[ $reason =~ ^[[:space:]]*$ ]]; then fail "--reason is blank; say why the task is taken up again and what to do this time, or leave --reason out"; fi
   if [ "$reason_set" -eq 1 ] && [[ $reason =~ ^[[:space:]]*$ ]]; then fail "--reason is blank; say why the gate is rejected"; fi
 else
-  if [ -n "$gate_in" ] || [ -n "$reject_in" ] || [ "$resume" -eq 1 ] || [ "$retry_set" -eq 1 ] || [ "$note_set" -eq 1 ] || [ "$reason_set" -eq 1 ] || [ "$decisions_set" -eq 1 ]; then
-    fail "--approve, --reject, --reason, --resume, --retry, --note and --decisions go with --continue RUN_ID"
+  if [ -n "$gate_in" ] || [ -n "$reject_in" ] || [ "$resume" -eq 1 ] || [ "$retry_set" -eq 1 ] || [ "$note_set" -eq 1 ] || [ "$reason_set" -eq 1 ] || [ "$decisions_set" -eq 1 ] || [ "$seen_set" -eq 1 ]; then
+    fail "--approve, --reject, --seen, --reason, --resume, --retry, --note and --decisions go with --continue RUN_ID"
   fi
   [ -n "$name" ] || fail "--name is needed: the run's name, such as baseline-1"
   [[ $name =~ ^[a-z0-9-]+$ ]] || fail "--name '$name' has characters outside a-z0-9-"
@@ -472,6 +477,17 @@ fi
 # Commands are printed with %q and never run through eval.
 q() { printf '%q ' "$@"; }
 qt() { local t; t="$(q "$@")"; printf '%s' "${t% }"; } # q without its last space
+if [ -n "$gate_in$reject_in" ]; then
+  # The answer is for one stop. The code of the run's stop is compared with --seen, and never sent in its place.
+  status_cmd="$(qt "${ygg_arr[@]}" view status "$cont" --project "$project")"
+  said="$("${ygg_arr[@]}" view status "$cont" --project "$project" 2>&1)" || fail "ygg view status refused run $cont: $said"
+  stop="$(sed -n 's/^seen: *//p' <<<"$said" | head -n 1)"
+  if [ "$seen" != "$stop" ]; then
+    [ -n "$stop" ] || fail "--seen is given, and ygg prints no code for run $cont; see what it waits at: $status_cmd"
+    [ -n "$seen" ] || fail "the stop of run $cont has a code, and --seen is not given: take the command that was printed at the stop, or read the stop and its code: $status_cmd"
+    fail "--seen is the code of another stop than the one that run $cont waits at; read this one first: $status_cmd"
+  fi
+fi
 build_argv=("${ygg_arr[@]}" sandbox build --all --config "$work/factory.yaml")
 build_cmd="$(q "${build_argv[@]}")"
 
@@ -619,13 +635,13 @@ cont_what="" # for --continue: what the continuation does
 if [ -z "$cont" ]; then
   run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone)
 elif [ -n "$gate_in" ]; then
-  run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" --project "$project")
+  run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" ${seen:+--seen "$seen"} --project "$project")
   [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")
   [ "$decisions_set" -eq 0 ] || run_argv+=(--decisions "$decisions")
   cont_what="approve $gate_in"
 elif [ -n "$reject_in" ]; then
-  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
-  else run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
+  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" ${seen:+--seen "$seen"} --project "$project" --decisions "$decisions")
+  else run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" ${seen:+--seen "$seen"} --reason "$reason" --project "$project"); fi
   cont_what="reject $reject_in"
 elif [ "$retry_set" -eq 1 ]; then
   # In place of a resume: ygg run retry marks the task, and the tasks blocked only because of it, and goes on with the run.
@@ -789,13 +805,16 @@ except Exception:
 PY
 )"
     [[ $gate =~ ^[A-Za-z0-9._-]+$ ]] || gate="<gate>"
+    # The code of this stop, for the commands below; an older ygg prints none.
+    code="$("${ygg_arr[@]}" view status "$id" --project "$project" 2>/dev/null | sed -n 's/^seen: *//p' | head -n 1)"
+    [[ $code =~ ^[0-9a-f]{8}$ ]] || code=""
     echo "$by_hand"
-    echo "  $(q "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run approve "$id" "$gate" --project "$project")"
-    echo "  $(qt "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run reject "$id" "$gate") --reason \"...\" $(q --project "$project")"
+    echo "  $(q "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run approve "$id" "$gate" ${code:+--seen "$code"} --project "$project")"
+    echo "  $(qt "$YGG_SCRIPTS/ygg-engine.sh" run --folder "$dir_abs" -- "${ygg_arr[@]}" run reject "$id" "$gate" ${code:+--seen "$code"}) --reason \"...\" $(q --project "$project")"
     echo "proof-run: the run stopped at $gate; read its gates folder. If ygg offered a rejection above, reject it with a reason, or --decisions FILE in its place:"
-    echo "  $(qt "${self[@]}" --reject "$gate") --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
+    echo "  $(qt "${self[@]}" --reject "$gate" ${code:+--seen "$code"}) --reason \"...\" $(q --folder "$dir_abs" --env "$envfile")"
     echo "proof-run: or approve it (add --note TEXT or --decisions FILE if you like; some stops take no rejection or no approval):"
-    echo "  $(q "${self[@]}" --approve "$gate" --folder "$dir_abs" --env "$envfile")"
+    echo "  $(q "${self[@]}" --approve "$gate" ${code:+--seen "$code"} --folder "$dir_abs" --env "$envfile")"
     ;;
   4)
     echo "$by_hand"

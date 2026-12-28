@@ -12,7 +12,8 @@ or `"needs-human": true` in place of "source", for a question whose answer no ac
 fails, naming it: a person answers it). The quote must be in the file, read from DIR (default: the current folder;
 a file outside DIR is refused) once runs of white space are one space, so a quote may cross the line breaks of
 markdown. A quote of fewer than 12 characters proves nothing and is refused. The file of a rejection may
-hold a "reason" beside "decisions": it needs a "reason-source" of the same form. --ids names the question ids of the
+hold a "reason" beside "decisions": it needs a "reason-source" of the same form. A file may hold "seen", the code of
+the stop that it answers: ygg-gate-send.sh reads it, and OUT does not get it. --ids names the question ids of the
 gate: each must be answered. With --strip OUT, and only when every check passes, OUT gets the file that ygg takes
 (only "id" and "text" of each entry, and the reason). No model runs; nothing is read but the named files.
 
