@@ -34,6 +34,8 @@ one of them alone fails.
 - `new-repo.sh` writes both for a repo with a parent: that of `--parent <owner>/<repo>`, else the `parent` of the org
   config. Then it prints the line that the parent's own `hierarchy.yaml` must hold under `children:`. The new repo's
   `lint` fails until that line is there.
+- The config's `parent` is the company. For a repo that stands under another layer, name that layer, such as
+  `--parent ouroboric-dev/yggdrasil` for a part of the factory.
 - With no parent it writes neither, and says that the repo is under no layer: no rule from above binds it.
 - A private repo does not take the config's `parent`, because the parent would have to list it, and that list may be
   public. Give `--parent` when the name may stand there; the script then warns.

@@ -90,6 +90,7 @@ step() {
   "$@" >&2 || rc=$?
   [ "$rc" = 0 ] && return
   echo "new-repo: $r was created, but $name failed. It is not protected and agents must not get it yet. Delete it, or push a first commit and run setup-repo.sh." >&2
+  [ "$name" != "the push" ] || [ -z "$parent" ] || echo "new-repo: a first commit made by hand needs the layer above too: .ygg/guardrails/hierarchy.yaml with the parent $parent, and add-ci.sh --parent $parent" >&2
   exit "$rc"
 }
 readme() { printf '# %s\n\n%s\n' "$2" "$3" > "$1/README.md"; }
@@ -108,7 +109,7 @@ layer() {
   else
     echo "new-repo: $1 is under $parent, and its lint fails until $parent lists it. Add this line under children: in .ygg/guardrails/hierarchy.yaml there (a submodule serves too):"
     echo "  - https://github.com/$RC_ORG/$1.git"
-    [ "$visibility" = public ] || echo "new-repo: warning: $1 is private, and that line makes its name public if $parent is public"
+    [ "$visibility" = public ] || echo "new-repo: warning: $1 is private, and that line makes its name public if $parent is public. A check of $parent with --children fails until its git can read $1"
   fi
 }
 commit() { git -C "$1" add -A && git -C "$1" commit -q -m "Licences and base CI"; }

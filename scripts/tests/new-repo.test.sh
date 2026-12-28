@@ -96,7 +96,7 @@ GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --private --parent org/top theta "The
 check "--private --parent: exit 0, and the repo is under a layer" bash -c "[ $rc = 0 ] && ! grep -q 'under no layer' '$T/out'"
 check "the parent of the command line is in the hierarchy file and in the hook" in_layer "$B/theta.git" org/top
 check "and the line for that layer is printed, with a warning that it may make the private name public" [ "$(sed -n 3,5p "$T/out")" = \
-  "$(under ouroboric-dev/theta org/top; echo 'new-repo: warning: theta is private, and that line makes its name public if org/top is public')" ]
+  "$(under ouroboric-dev/theta org/top; echo 'new-repo: warning: theta is private, and that line makes its name public if org/top is public. A check of org/top with --children fails until its git can read theta')" ]
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --ci reuse --parent org/top iota "The iota repo." </dev/null > "$T/out" 2> "$T/err"
 check "--parent comes before the config's parent, and --ci does not drop the hook" in_layer "$B/iota.git" org/top
 check "a public repo with a parent: no warning" bash -c "grep -q 'iota is under org/top' '$T/out' && ! grep -q '$WARNS' '$T/out'"
@@ -131,6 +131,8 @@ check "a failed push: exit non-zero" [ "$rc" != 0 ]
 check "a failed push: setup never runs" bash -c "! grep -q epsilon '$T/setup.log'"
 check "a failed push: stderr names the repo and says it is not protected" grep -qx \
   'new-repo: epsilon was created, but the push failed. It is not protected and agents must not get it yet. Delete it, or push a first commit and run setup-repo.sh.' "$T/err"
+check "a failed push: stderr says that a first commit made by hand needs the layer too" grep -qxF \
+  'new-repo: a first commit made by hand needs the layer above too: .ygg/guardrails/hierarchy.yaml with the parent ouroboric-dev/ouroboric, and add-ci.sh --parent ouroboric-dev/ouroboric' "$T/err"
 check "a failed push: only the create is reported" [ "$(cat "$T/out")" = 'new-repo: epsilon: created' ]
 check "a failed push never prints the token" bash -c "! grep -q '$TOKEN' '$T/out' '$T/err'"
 
