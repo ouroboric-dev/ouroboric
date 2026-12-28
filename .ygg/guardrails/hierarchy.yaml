@@ -1,0 +1,9 @@
+# Where this repository sits in the layers: it is the top, so it names no parent. The layers check reads this file
+# (Gungnir, docs/architecture.md, "Layers"), and a run stops for a person's approval at a change to it.
+# The submodules of .gitmodules are children too, so they are not repeated here. task-tracker holds only the tracker's
+# data and is not in the tree: list it when it gains a workflow or scripts.
+version: 1
+children:
+  - https://github.com/ouroboric-dev/.github.git
+  - https://github.com/ouroboric-dev/mimir.git
+  - https://github.com/ouroboric-dev/ouroboric-packages.git
