@@ -57,6 +57,7 @@ under() { # OWNER/REPO PARENT: what the script says about the layer above
   printf 'new-repo: %s is under %s, and its lint fails until %s lists it. Add this line under children: in .ygg/guardrails/hierarchy.yaml there (a submodule serves too):\n  - https://github.com/%s.git\n' \
     "${1#*/}" "$2" "$2" "$1"
 }
+WARNS='is private, and that line makes its name public'
 NONE='is under no layer: no rule from above binds it, and no layer checks it'
 
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev alpha "The alpha repo." beta "The beta repo." \
@@ -89,13 +90,16 @@ check "--private creates a private repo" \
 check "--private: the 'Never add' message" grep -qx 'Never add gamma to the pr-bot: agents must not see this repo.' "$T/out"
 check "--private: setup runs after the commit" grep -qx 'gamma 1 0' "$T/setup.log"
 check "a private repo gets no parent from the config" in_layer "$B/gamma.git"
-check "and the script says that it is under no layer" grep -qx "new-repo: gamma $NONE" "$T/out"
+check "and the script says that it is under no layer, with no warning" \
+  bash -c "grep -qx 'new-repo: gamma $NONE' '$T/out' && ! grep -q '$WARNS' '$T/out'"
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --private --parent org/top theta "The theta repo." </dev/null > "$T/out" 2> "$T/err"; rc=$?
 check "--private --parent: exit 0, and the repo is under a layer" bash -c "[ $rc = 0 ] && ! grep -q 'under no layer' '$T/out'"
 check "the parent of the command line is in the hierarchy file and in the hook" in_layer "$B/theta.git" org/top
-check "and the line for that layer is printed" [ "$(sed -n 3,4p "$T/out")" = "$(under ouroboric-dev/theta org/top)" ]
+check "and the line for that layer is printed, with a warning that it may make the private name public" [ "$(sed -n 3,5p "$T/out")" = \
+  "$(under ouroboric-dev/theta org/top; echo 'new-repo: warning: theta is private, and that line makes its name public if org/top is public')" ]
 GH_TOKEN=$TOKEN "$NEW" --org ouroboric-dev --ci reuse --parent org/top iota "The iota repo." </dev/null > "$T/out" 2> "$T/err"
 check "--parent comes before the config's parent, and --ci does not drop the hook" in_layer "$B/iota.git" org/top
+check "a public repo with a parent: no warning" bash -c "grep -q 'iota is under org/top' '$T/out' && ! grep -q '$WARNS' '$T/out'"
 
 printf '{"org":"ouroboric-dev"}\n' > "$T/bad.json"
 before="$(posts)"

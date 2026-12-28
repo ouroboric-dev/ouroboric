@@ -25,7 +25,7 @@
 # does. The first commit then holds a hierarchy.yaml that names it and the hook check-layers, and the script prints the
 # line that the layer above must add: lint fails until it is there. With no parent it writes neither and says that no
 # rule from above binds the repo. A private repo does not take the config's parent, since the layer's list, which may be
-# public, would name it: --parent on the command line says that it may.
+# public, would name it: --parent on the command line says that it may, and the script warns.
 # After each repo, it prints the config's after-create message, such as how to add a public repo to the pr-bot.
 set -euo pipefail
 exec </dev/null
@@ -108,6 +108,7 @@ layer() {
   else
     echo "new-repo: $1 is under $parent, and its lint fails until $parent lists it. Add this line under children: in .ygg/guardrails/hierarchy.yaml there (a submodule serves too):"
     echo "  - https://github.com/$RC_ORG/$1.git"
+    [ "$visibility" = public ] || echo "new-repo: warning: $1 is private, and that line makes its name public if $parent is public"
   fi
 }
 commit() { git -C "$1" add -A && git -C "$1" commit -q -m "Licences and base CI"; }

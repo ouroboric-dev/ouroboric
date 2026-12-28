@@ -36,7 +36,7 @@ one of them alone fails.
   `lint` fails until that line is there.
 - With no parent it writes neither, and says that the repo is under no layer: no rule from above binds it.
 - A private repo does not take the config's `parent`, because the parent would have to list it, and that list may be
-  public. Give `--parent` when the name may stand there.
+  public. Give `--parent` when the name may stand there; the script then warns.
 - `add-ci.sh --parent <owner>/<repo>` adds the piece `layers` and puts the name in it, with `--add` too. It does not
   write `hierarchy.yaml`: in an existing repo, write that file as well.
 
