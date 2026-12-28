@@ -51,23 +51,26 @@
 #      environment (the config the script writes names no command for one);
 #   5. makes DIR/proof-NAME-TIME/project (a git repository, umbrella.yaml with root: true) and
 #      DIR/proof-NAME-TIME/factory.yaml, filled from scripts/testdata/proof/factory.proof.example.yaml (a "usd"
-#      line only when a role is an opencode role on openrouter, which pays per token);
+#      line only when a role is an opencode role on openrouter, which pays per token).
+#      Then, with --build, it runs `ygg sandbox build --all --config C`, before doctor, which refuses a config whose
+#      gateway image is missing. The build has no credentials file; its output goes the way of the run's (step 7), and a
+#      build that fails stops the script (exit 2);
 #   6. runs `ygg doctor` on that config, with FILE loaded in that subshell as for the run, and prints the plan: what would
 #      run. A config that doctor refuses, a credential that it says is not set, or a FILE that does not load stops the
 #      script (exit 2) before anything is spent. A dry run does not load FILE, so with a FILE it does not judge what is
-#      not set;
+#      not set. A dry run builds nothing: with --build it prints the build that the run would start with, and an image
+#      that is missing until then is not a fault;
 # --dry-run stops there with exit 0. Without it (v0-T291) the script then
-#   7. with --build runs `ygg sandbox build --all --config C`; runs `ygg run --project P --config C --graph software
-#      --brief <task>/instruction.md --mode M` under `timeout --signal=INT --kill-after=2m WALL`, with the credentials
+#   7. runs `ygg run --project P --config C --graph software --brief <task>/instruction.md --mode M` under `timeout --signal=INT --kill-after=2m WALL`, with the credentials
 #      file, when it is there, loaded in that subshell only (never exported by this shell, never in an argument), its
 #      output (credential values removed) shown as it comes and kept in DIR/proof-NAME-TIME/run.txt. A Ctrl-C, a
 #      closed terminal (HUP)
 #      or a TERM stops the run through timeout, once, and the script waits for it to end; after a hang-up what the
 #      script still prints goes to DIR/proof-NAME-TIME/hangup.txt;
 #   8. prints the exit code (0 done, 1 a node failed, 3 stopped, 4 paused, 5 done with tasks given up, 124 the wall
-#      clock); after an abnormal end (any code but 0, 3, 4 and 5) runs `ygg doctor`, which stops the sandboxes a run
-#      left; `ygg run grade` is not run here, because the run grades itself; after any ending runs `ygg view metrics RUN`, with
-#      --baseline RUN_ID also `ygg view metrics --compare RUN_ID RUN` (printed as the CLI gives it: this script judges
+#      clock); after an abnormal end (any code but 0, 3, 4 and 5) runs `ygg doctor`, which names what the run
+#      left in the engine, and prints the `ygg run clean` command that removes it; `ygg run grade` is not run
+#      here, because the run grades itself; after any ending runs `ygg view metrics RUN`, with --baseline RUN_ID also `ygg view metrics --compare RUN_ID RUN` (printed as the CLI gives it: this script judges
 #      nothing; each proof run has its own project, so the two run folders are linked into DIR/proof-NAME-TIME/compare
 #      for it), `ygg run report RUN`, after a run that ended 0 or 5 also `ygg run record RUN` (it writes record.json and prints
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
@@ -128,6 +131,7 @@ fail() { echo "proof-run: $*" >&2; exit 2; }
 # Everything else (the project, its git repository and what ygg makes, which the sandboxes read) keeps the caller's
 # umask, as in the smoke scripts: no umask is set for the whole script.
 private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; what it holds stays
+# shellcheck disable=SC2329 # called by the traps and the parts that watched runs
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
 models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0 escalation_stop=0
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
@@ -465,92 +469,13 @@ else
   echo "proof-run: the task is $task, suite $suite; the brief's SHA-256 was $have"
 fi
 
-# 6. doctor, and the plan.
-echo "proof-run: ygg doctor on that config"
-# doctor gets the credentials file as the run does, in a subshell of its own, so that it judges what the run will have.
-# Its output names credentials and never holds one. A credential that a role or a tracker needs and that no source gives
-# is one line of odin's checkCredentials (internal/cli/doctor.go), a warning there; here it stops the script, before
-# anything is spent. Exit 3 is a file that did not load, an `exit` in it included. A dry run never loads the file: with
-# one, it cannot judge such a line, and says so.
-doctor_rc=0
-(
-  { set +x; } 2>/dev/null
-  if [ "$dry" -eq 0 ]; then
-    trap 'exit 3' EXIT
-    # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
-    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || exit 3
-    { set +x; } 2>/dev/null # the file may have turned tracing on
-    trap - EXIT
-  fi
-  said_rc=0
-  said="$("${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml")" || said_rc=$?
-  [ -z "$said" ] || printf '%s\n' "$said"
-  [ "$said_rc" -eq 0 ] || fail "ygg doctor refused the config; nothing was spent"
-  unset_names="$(sed -n -E 's/^WARN  (credentials\..+): ([A-Za-z_][A-Za-z0-9_]*) is not set$/\1 (\2)/p' <<<"$said" | paste -sd, - | sed 's/,/, /g')"
-  if [ -n "$unset_names" ]; then
-    if [ "$dry" -eq 0 ] || [ ! -f "$envfile" ]; then fail "not set: $unset_names; nothing was spent. Set the variable in the credentials file or in this shell"; fi
-    echo "proof-run: a dry run does not load the credentials file, so \"is not set\" above is not a fault yet: the run loads the file and checks again"
-  fi
-) || doctor_rc=$?
-[ "$doctor_rc" -ne 3 ] || fail "the credentials file $envfile could not be loaded; nothing was spent"
-[ "$doctor_rc" -eq 0 ] || exit 2
 # Commands are printed with %q and never run through eval.
 q() { printf '%q ' "$@"; }
 qt() { local t; t="$(q "$@")"; printf '%s' "${t% }"; } # q without its last space
-cont_what="" # for --continue: what the continuation does
-if [ -z "$cont" ]; then
-  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone)
-elif [ -n "$gate_in" ]; then
-  run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" --project "$project")
-  [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")
-  [ "$decisions_set" -eq 0 ] || run_argv+=(--decisions "$decisions")
-  cont_what="approve $gate_in"
-elif [ -n "$reject_in" ]; then
-  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
-  else run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
-  cont_what="reject $reject_in"
-elif [ "$retry_set" -eq 1 ]; then
-  # In place of a resume: ygg run retry marks the task, and the tasks blocked only because of it, and goes on with the run.
-  run_argv=("${ygg_arr[@]}" run retry "$cont" "$retry_in")
-  cont_what="retry $retry_in"
-  if [ "$reason_set" -eq 1 ]; then run_argv+=(--reason "$reason"); else cont_what+=", with no reason for its implementer"; fi
-  run_argv+=(--project "$project")
-else
-  run_argv=("${ygg_arr[@]}" run resume "$cont" --project "$project")
-  cont_what="resume"
-fi
 build_argv=("${ygg_arr[@]}" sandbox build --all --config "$work/factory.yaml")
-run_cmd="$(q "${run_argv[@]}")"
 build_cmd="$(q "${build_argv[@]}")"
-timeout_argv=(timeout --signal=INT --kill-after=2m "$wall")
-reasoning_note="" # for an old folder, why the reasoning is unset
-[ "$reviewer_reasoning" != unset ] || reasoning_note=": a folder from before --reviewer-reasoning"
-reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
-[ "$reviewer_is_local" -eq 0 ] || reasoning_desc="no reasoning: a local model sets none"
-[ "$reviewer_images" -eq 0 ] || reasoning_desc+=", reads images"
-echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
-echo "proof-run: the caps in $work/factory.yaml:"
-{ grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'
-# The override is read from the config, which is what ygg reads: a continued run keeps the config it began with.
-if grep -q -x 'gates: { escalation: stop }' "$work/factory.yaml"; then
-  also=""
-  [ "$mode" = unattended ] || also="; a $mode run stops there without the line too"
-  echo "proof-run: the config says gates: { escalation: stop }: the run stops at a loop that gave up (exit 3) and waits for an approval or a rejection; it gives no task up there$also"
-fi
-[ -z "$cont_what" ] || echo "proof-run: the continuation: $cont_what"
-[ -z "$baseline" ] || echo "proof-run: after the run: compare with the baseline run $baseline, in ${base_dir%/.factory/runs/*}"
-[ "$clip" -eq 0 ] || echo "proof-run: after the run: the report is copied to the clipboard"
-if [ "$dry" -eq 1 ]; then
-  [ "$build" -eq 0 ] || echo "proof-run: would run: $build_cmd"
-  echo "proof-run: would run: $(q "${timeout_argv[@]}")$run_cmd"
-  echo "proof-run: dry run: nothing was started and the credentials were not loaded"
-  exit 0
-fi
 
-# 7. The run. Only `ygg run` starts model sessions, so only it (with the doctor of step 6, which judges what the run will have,
-# and the output filter, which needs the exact values to remove them) gets the credentials file: each sources it in its own subshell and nothing is exported by this shell.
-# yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
-# level, so it is a file to source and never a function of this script.
+out="$work/run.txt" # a continuation adds to it
 # The filter works on bytes (any byte survives) and replaces the exact values: every value the file itself sets, whatever
 # its name, and every value of a secret-named variable of the environment after the load. It is fail-closed: with a file,
 # having no value of a secret-named variable is a failure (another value of the file does not count: the credential may
@@ -596,26 +521,164 @@ for line in sys.stdin.buffer:
 ' "$([ ! -f "$envfile" ] || echo file)" ${_file_set[@]+"${_file_set[@]}"} || { echo "proof-run: the output filter failed or the credentials could not be loaded; the output is withheld" >&2; cat >/dev/null; }
   )
 }
+# A part of the script that may take long: its output is filtered, shown as it comes and added to run.txt, and a signal to
+# this script (which bash would only handle after the pipeline) reaches what the part started, whose pid it keeps.
+stopped() { [ -f "$work/run.stop" ]; }
+stop_rc() { case "$(cat "$work/run.stop")" in INT) echo 130 ;; HUP) echo 129 ;; *) echo 143 ;; esac; }
+# shellcheck disable=SC2329 # called by the traps
+on_signal() { # SIGNAL: leave the stop flag, then pass the signal to the build or to timeout (and so to ygg)
+  local p f
+  [ -f "$work/run.stop" ] || put "$work/run.stop" "$1" # the first signal sets the exit code of a stop
+  [ "$1" != HUP ] || put "$work/run.hup" HUP             # a hang-up is kept on its own: it can follow a Ctrl-C
+  # The build starts with SIGINT and SIGHUP ignored (an async job, in the pipeline): it gets TERM for any signal.
+  p="$(cat "$work/build.pid" 2>/dev/null)" || p=""
+  [ -z "$p" ] || kill -s TERM "$p" 2>/dev/null
+  p="$(cat "$work/run.pid" 2>/dev/null)" || p=""
+  [ -z "$p" ] || kill -s "$1" "$p" 2>/dev/null
+  return 0
+}
+watched() { # PART: call it with set +e
+  rm -f "$work/run.pid" "$work/run.rc" "$work/run.stop" "$work/run.hup" "$work/build.pid"
+  trap 'on_signal TERM' TERM
+  trap 'on_signal INT' INT
+  trap 'on_signal HUP' HUP
+  private "$out"
+  (trap '' INT HUP; "$1" 2>&1 | redact | tee -a "$out") &
+  pl=$!
+  while kill -0 "$pl" 2>/dev/null; do wait "$pl"; done
+  trap - TERM INT
+  trap '' HUP # the part is over: a hang-up from now on does not cut the report short
+  rm -f "$work/run.pid" "$work/build.pid"
+  # After a hang-up (alone, or after a Ctrl-C or TERM) the terminal is gone and every write to it fails: what is still
+  # printed is kept in hangup.txt.
+  if [ -f "$work/run.hup" ]; then private "$work/hangup.txt"; exec >>"$work/hangup.txt" 2>&1; fi
+}
+
+# 5b. The images, before doctor: it refuses a config whose gateway image is missing.
+# shellcheck disable=SC2329 # called by watched
+build_part() {
+  "${build_argv[@]}" &
+  local bp=$!
+  put "$work/build.pid" "$bp"
+  if stopped; then kill -s TERM "$bp" 2>/dev/null; fi
+  wait "$bp"
+  put "$work/run.rc" "$?"
+}
+if [ "$build" -eq 1 ] && [ "$dry" -eq 0 ]; then
+  echo "proof-run: building the images: $build_cmd"
+  set +e
+  watched build_part
+  if stopped; then
+    echo "proof-run: stopped by a signal; the run was not started"
+    exit "$(stop_rc)"
+  fi
+  set -e
+  trap - HUP # as before the build: a hang-up ends the script, for nothing runs yet
+  build_rc="$(cat "$work/run.rc" 2>/dev/null || echo unknown)"
+  [ "$build_rc" = 0 ] || fail "the images could not be built (exit code $build_rc); nothing was spent"
+fi
+
+# 6. doctor, and the plan.
+echo "proof-run: ygg doctor on that config"
+# doctor gets the credentials file as the run does, in a subshell of its own, so that it judges what the run will have.
+# Its output names credentials and never holds one. A credential that a role or a tracker needs and that no source gives
+# is one line of odin's checkCredentials (internal/cli/doctor.go), a warning there; here it stops the script, before
+# anything is spent. Exit 3 is a file that did not load, an `exit` in it included. A dry run never loads the file: with
+# one, it cannot judge such a line, and says so.
+doctor_rc=0
+(
+  { set +x; } 2>/dev/null
+  if [ "$dry" -eq 0 ]; then
+    trap 'exit 3' EXIT
+    # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+    YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || exit 3
+    { set +x; } 2>/dev/null # the file may have turned tracing on
+    trap - EXIT
+  fi
+  said_rc=0
+  said="$("${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml")" || said_rc=$?
+  [ -z "$said" ] || printf '%s\n' "$said"
+  if [ "$said_rc" -ne 0 ]; then
+    # In a dry run with --build, the missing image that the build makes is no fault when it is the only one. Exit 1 is
+    # an ERROR line; any other code is a doctor that could not check.
+    errors="$(grep '^ERROR ' <<<"$said" || true)"
+    if [ "$dry" -eq 0 ] || [ "$build" -eq 0 ] || [ "$said_rc" -ne 1 ] || [ -z "$errors" ] || grep -q -v -E '^ERROR gateway: the image .+ is missing; build it: ' <<<"$errors"; then
+      fail "ygg doctor refused the config; nothing was spent"
+    fi
+    echo "proof-run: the missing image above is not a fault yet: the run builds the images first (--build)"
+  fi
+  unset_names="$(sed -n -E 's/^WARN  (credentials\..+): ([A-Za-z_][A-Za-z0-9_]*) is not set$/\1 (\2)/p' <<<"$said" | paste -sd, - | sed 's/,/, /g')"
+  if [ -n "$unset_names" ]; then
+    if [ "$dry" -eq 0 ] || [ ! -f "$envfile" ]; then fail "not set: $unset_names; nothing was spent. Set the variable in the credentials file or in this shell"; fi
+    echo "proof-run: a dry run does not load the credentials file, so \"is not set\" above is not a fault yet: the run loads the file and checks again"
+  fi
+) || doctor_rc=$?
+[ "$doctor_rc" -ne 3 ] || fail "the credentials file $envfile could not be loaded; nothing was spent"
+[ "$doctor_rc" -eq 0 ] || exit 2
+cont_what="" # for --continue: what the continuation does
+if [ -z "$cont" ]; then
+  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone)
+elif [ -n "$gate_in" ]; then
+  run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" --project "$project")
+  [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")
+  [ "$decisions_set" -eq 0 ] || run_argv+=(--decisions "$decisions")
+  cont_what="approve $gate_in"
+elif [ -n "$reject_in" ]; then
+  if [ "$decisions_set" -eq 1 ]; then run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --project "$project" --decisions "$decisions")
+  else run_argv=("${ygg_arr[@]}" run reject "$cont" "$reject_in" --reason "$reason" --project "$project"); fi
+  cont_what="reject $reject_in"
+elif [ "$retry_set" -eq 1 ]; then
+  # In place of a resume: ygg run retry marks the task, and the tasks blocked only because of it, and goes on with the run.
+  run_argv=("${ygg_arr[@]}" run retry "$cont" "$retry_in")
+  cont_what="retry $retry_in"
+  if [ "$reason_set" -eq 1 ]; then run_argv+=(--reason "$reason"); else cont_what+=", with no reason for its implementer"; fi
+  run_argv+=(--project "$project")
+else
+  run_argv=("${ygg_arr[@]}" run resume "$cont" --project "$project")
+  cont_what="resume"
+fi
+run_cmd="$(q "${run_argv[@]}")"
+timeout_argv=(timeout --signal=INT --kill-after=2m "$wall")
+reasoning_note="" # for an old folder, why the reasoning is unset
+[ "$reviewer_reasoning" != unset ] || reasoning_note=": a folder from before --reviewer-reasoning"
+reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
+[ "$reviewer_is_local" -eq 0 ] || reasoning_desc="no reasoning: a local model sets none"
+[ "$reviewer_images" -eq 0 ] || reasoning_desc+=", reads images"
+echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
+echo "proof-run: the caps in $work/factory.yaml:"
+{ grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'
+# The override is read from the config, which is what ygg reads: a continued run keeps the config it began with.
+if grep -q -x 'gates: { escalation: stop }' "$work/factory.yaml"; then
+  also=""
+  [ "$mode" = unattended ] || also="; a $mode run stops there without the line too"
+  echo "proof-run: the config says gates: { escalation: stop }: the run stops at a loop that gave up (exit 3) and waits for an approval or a rejection; it gives no task up there$also"
+fi
+[ -z "$cont_what" ] || echo "proof-run: the continuation: $cont_what"
+[ -z "$baseline" ] || echo "proof-run: after the run: compare with the baseline run $baseline, in ${base_dir%/.factory/runs/*}"
+[ "$clip" -eq 0 ] || echo "proof-run: after the run: the report is copied to the clipboard"
+if [ "$dry" -eq 1 ]; then
+  [ "$build" -eq 0 ] || echo "proof-run: would run: $build_cmd"
+  echo "proof-run: would run: $(q "${timeout_argv[@]}")$run_cmd"
+  echo "proof-run: dry run: nothing was started and the credentials were not loaded"
+  exit 0
+fi
+
+# 7. The run. Only `ygg run` starts model sessions, so only it (with the doctor of step 6, which judges what the run will have,
+# and the output filter, which needs the exact values to remove them) gets the credentials file: each sources it in its own subshell and nothing is exported by this shell.
+# yggdrasil's lib/load-env.sh loads it: nothing when there is no file, no line of it shown, and at the subshell's own
+# level, so it is a file to source and never a function of this script.
 # The run alone has the credentials. timeout is not --foreground: it gets its own process group and, at the wall clock
 # (INT, then KILL after the grace period) or when it is signalled, relays the signal to that whole group: ygg and the
 # model sessions it starts. The sandboxes are not in that group: they run under the container engine (conmon), and
-# ygg stops them on a clean stop; after an abnormal end (the wall clock, a kill) step 8 runs `ygg doctor`, which finds
-# and stops what is left. A terminal's Ctrl-C (INT) or hang-up (HUP) goes to this script's whole process group, not
-# to timeout's: the pipeline below ignores both, so the filter and tee keep reading until the run ends, and only the
+# ygg stops them on a clean stop; after an abnormal end (the wall clock, a kill) step 8 runs `ygg doctor`, which names
+# what is left, and prints the command that removes it. A terminal's Ctrl-C (INT) or hang-up (HUP)
+# goes to this script's whole process group, not to timeout's: the pipeline below ignores both, so the filter and tee keep reading until the run ends, and only the
 # trap's forward reaches ygg, once. timeout runs in the background of its subshell and its pid is kept, so that a
 # signal to this script (which bash would only handle after the pipeline) is passed on to it. timeout sets its own
 # handlers, so ygg starts with INT and HUP at their defaults. The trap also leaves a stop flag: a signal that comes
-# before the pid exists (during the build) is not lost, the build is stopped and no run is started.
+# before the pid exists is not lost, and no run is started.
+# shellcheck disable=SC2329 # called by watched
 run_part() {
-  stopped() { [ -f "$work/run.stop" ]; }
-  stop_rc() { case "$(cat "$work/run.stop")" in INT) echo 130 ;; HUP) echo 129 ;; *) echo 143 ;; esac; }
-  if [ "$build" -eq 1 ] && ! stopped; then
-    "${build_argv[@]}" &
-    bp=$!
-    put "$work/build.pid" "$bp"
-    if stopped; then kill -s TERM "$bp" 2>/dev/null; fi
-    wait "$bp" || { stopped || { put "$work/run.rc" 2; return 0; }; }
-  fi
   if stopped; then
     echo "proof-run: stopped by a signal; the run was not started"
     put "$work/run.rc" "$(stop_rc)"
@@ -637,36 +700,10 @@ run_part() {
     put "$work/run.rc" "$?"
   )
 }
-out="$work/run.txt" # a continuation adds to it
 if [ -z "$cont" ]; then echo "proof-run: starting the run (wall clock $wall); this costs money"
 else echo "proof-run: continuing the run (wall clock $wall); this costs money"; fi
 set +e
-rm -f "$work/run.pid" "$work/run.rc" "$work/run.stop" "$work/run.hup" "$work/build.pid"
-# shellcheck disable=SC2329 # called by the traps
-on_signal() { # SIGNAL: leave the stop flag, then pass the signal to the build or to timeout (and so to ygg)
-  local p f
-  [ -f "$work/run.stop" ] || put "$work/run.stop" "$1" # the first signal sets the exit code of a stop
-  [ "$1" != HUP ] || put "$work/run.hup" HUP             # a hang-up is kept on its own: it can follow a Ctrl-C
-  # The build starts with SIGINT and SIGHUP ignored (an async job, in the pipeline): it gets TERM for any signal.
-  p="$(cat "$work/build.pid" 2>/dev/null)" || p=""
-  [ -z "$p" ] || kill -s TERM "$p" 2>/dev/null
-  p="$(cat "$work/run.pid" 2>/dev/null)" || p=""
-  [ -z "$p" ] || kill -s "$1" "$p" 2>/dev/null
-  return 0
-}
-trap 'on_signal TERM' TERM
-trap 'on_signal INT' INT
-trap 'on_signal HUP' HUP
-private "$out"
-(trap '' INT HUP; run_part 2>&1 | redact | tee -a "$out") &
-pl=$!
-while kill -0 "$pl" 2>/dev/null; do wait "$pl"; done
-trap - TERM INT
-trap '' HUP # the run is over: a hang-up from now on does not cut the report short
-rm -f "$work/run.pid" "$work/build.pid"
-# After a hang-up (alone, or after a Ctrl-C or TERM) the terminal is gone and every write to it fails: what is still
-# printed is kept in hangup.txt.
-if [ -f "$work/run.hup" ]; then private "$work/hangup.txt"; exec >>"$work/hangup.txt" 2>&1; fi
+watched run_part
 set -e
 rc="$(cat "$work/run.rc" 2>/dev/null || echo 2)"
 [[ $rc =~ ^[0-9]+$ ]] || rc=2
@@ -694,7 +731,10 @@ evidence_part() {
   echo
   case "$rc" in
     0 | 3 | 4 | 5) ;;
-    *) step "ygg doctor (an abnormal end: it finds and stops what the run left; it has no credentials file, so 'is not set' says nothing of the run)" "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml" ;;
+    *)
+      step "ygg doctor (an abnormal end: it names what the run left and removes nothing; it has no credentials file, so 'is not set' says nothing of the run)" "${ygg_arr[@]}" doctor --project "$project" --config "$work/factory.yaml"
+      echo "To remove what the run left (without --apply, ygg prints its plan and changes nothing):"
+      printf '%s\n\n' "$(q "${ygg_arr[@]}" run clean --project "$project" --config "$work/factory.yaml")--apply" ;;
   esac
   step "ygg view metrics" "${ygg_arr[@]}" view metrics "$id" --project "$project"
   if [ -n "$baseline" ] && [ "$baseline" = "$id" ]; then

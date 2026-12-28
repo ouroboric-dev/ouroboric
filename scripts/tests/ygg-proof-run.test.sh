@@ -78,7 +78,9 @@ case "${1:-} ${2:-}" in
 esac
 # Fake ygg (v0-T291): records its arguments and the credential NAMES in its environment, answers each subcommand.
 # FAKE_RUN_RC is the exit code of `run`; FAKE_PLANT is a value it prints from run, metrics, report, grade and status.
-# With FAKE_DOCTOR `doctor` says where the credentials come from.
+# With FAKE_DOCTOR `doctor` says where the credentials come from. With FAKE_NO_IMAGE it fails until `sandbox build` has
+# run, as odin's checkGatewayImage does; FAKE_DOCTOR_ERROR is one more error of it, and
+# FAKE_DOCTOR_RC the exit code of a doctor that fails.
 # FAKE_CONT_RC is the exit code of `approve`, `resume`, `reject` and `retry`. `record` prints the path of record.json.
 echo "$*" >>"$FAKE_DIR/ygg.calls"
 printf '%s: %s\n' "$1" "$(env | grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=' | cut -d= -f1 | sort | tr '\n' ' ')" >>"$FAKE_DIR/ygg.env"
@@ -135,7 +137,12 @@ case "$1" in
     exit 0 ;;
   doctor)
     # With FAKE_DOCTOR, as odin's checkCredentials does (internal/cli/doctor.go), for the two credentials.
-    [ -n "${FAKE_DOCTOR:-}" ] || exit 0
+    bad=0
+    if [ -n "${FAKE_NO_IMAGE:-}" ] && [ ! -e "$FAKE_DIR/image.built" ]; then
+      echo "ERROR gateway: the image localhost/ygg-gateway:0123456789ab is missing; build it: ygg sandbox build --config x"; bad=1
+    fi
+    if [ -n "${FAKE_DOCTOR_ERROR:-}" ]; then echo "ERROR $FAKE_DOCTOR_ERROR"; bad=1; fi
+    [ -n "${FAKE_DOCTOR:-}" ] || { [ "$bad" -eq 0 ] || exit "${FAKE_DOCTOR_RC:-1}"; exit 0; }
     say() { # NAME VARIABLE VALUE
       printf '%-5s %s: %s\n' OK "credentials.$1" "from the environment ($2), the weakest source"
       [ -n "$3" ] || printf '%-5s %s: %s\n' WARN "credentials.$1" "$2 is not set"
@@ -146,6 +153,9 @@ case "$1" in
     exit 0 ;;
   sandbox)
     if [ -n "${FAKE_BUILD_SLEEP:-}" ]; then echo $$ >"$FAKE_DIR/build.pid"; exec sleep "$FAKE_BUILD_SLEEP"; fi
+    [ -z "${FAKE_PLANT:-}" ] || echo "build saw $FAKE_PLANT"
+    [ -z "${FAKE_BUILD_RC:-}" ] || exit "$FAKE_BUILD_RC"
+    : >"$FAKE_DIR/image.built"
     exit 0 ;;
   *) exit 0 ;;
 esac
@@ -184,7 +194,7 @@ LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer ope
 # counted by `evidence_calls`.
 calls() { grep -v -e '^status ' -e '^metrics --ledger ' -e '^report .* --redact ' "$T/ygg.calls" | cut -d' ' -f1 | paste -sd, -; }
 evidence_calls() { grep -c -e '^metrics --ledger ' -e '^report .* --redact ' "$T/ygg.calls"; }
-fresh() { rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"; }
+fresh() { rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env" "$T/image.built"; }
 runit() { fresh; FAKE_RUN_RC="$1" run proof --name go "${@:2}"; }
 RUND() { find "$D" -maxdepth 1 -name 'proof-go-*' | head -n 1; }
 # A baseline is a run of an earlier proof run, in its own proof folder and so its own project.
@@ -588,11 +598,30 @@ check "a planted credential value is not in run.txt" bash -c '! grep -q -F fake-
 check "the planted value was replaced, not dropped" grep -q 'REDACTED' "$(RUND)/report.txt"
 fresh
 FAKE_RUN_RC=0 run proof --name go --build
-check "--build: sandbox build --all --config runs after doctor and before the run" test "$(calls)" = "doctor,sandbox,run,metrics,report,record"
+check "--build: sandbox build --all --config runs before doctor and the run" test "$(calls)" = "sandbox,doctor,run,metrics,report,record"
 check "--build: the build call has --all and --config" grep -q -E '^sandbox build --all --config [^ ]*/factory.yaml$' "$T/ygg.calls"
+fresh; FAKE_NO_IMAGE=1 FAKE_RUN_RC=0 run proof --name go --build
+check "--build with the gateway's image missing: it is built, doctor passes and the run starts" bash -c '[ "$1" -eq 0 ] && [ "$2" = "sandbox,doctor,run,metrics,report,record" ]' _ "$rc" "$(calls)"
+fresh; FAKE_NO_IMAGE=1 FAKE_RUN_RC=0 run proof --name go
+check "the image missing with no --build: refused, and nothing is built or run" bash -c '[ "$1" -eq 2 ] && [ "$2" = doctor ]' _ "$rc" "$(calls)"
+fresh; FAKE_BUILD_RC=1 FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run proof --name go --build
+check "a build that fails: refused (exit 2), with no doctor and no run" bash -c '[ "$1" -eq 2 ] && [ "$2" = sandbox ] && grep -q "the images could not be built (exit code 1); nothing was spent" "$3"' _ "$rc" "$(calls)" "$T/out"
+check "and the build's output is shown and kept in run.txt, with no credential in it" bash -c 'grep -q "build saw \[REDACTED\]" "$1" && grep -q "build saw \[REDACTED\]" "$2/run.txt" && ! grep -r -q VALUE "$1" "$2"' _ "$T/out" "$(RUND)"
+fresh; FAKE_NO_IMAGE=1 run proof --name go --build --dry-run
+check "a dry run with --build and the image missing: not refused, and nothing is built" bash -c '[ "$1" -eq 0 ] && [ "$2" = doctor ]' _ "$rc" "$(calls)"
+check "it says that the run builds the image first" has "not a fault yet: the run builds the images first (--build)"
+check "it shows the build before the run" bash -c 'grep -A1 "would run: .* sandbox build --all --config " "$1" | tail -n 1 | grep -q "would run: timeout "' _ "$T/out"
+fresh; FAKE_NO_IMAGE=1 FAKE_DOCTOR_ERROR="graphs: a made-up fault" run proof --name go --build --dry-run
+check "a dry run with --build and another error too: refused" bash -c '[ "$1" -eq 2 ] && grep -q "ygg doctor refused the config" "$2"' _ "$rc" "$T/out"
+fresh; FAKE_NO_IMAGE=1 FAKE_DOCTOR_RC=2 run proof --name go --build --dry-run
+check "a dry run with --build and a doctor that ended with another code than 1: refused" bash -c '[ "$1" -eq 2 ] && grep -q "ygg doctor refused the config" "$2"' _ "$rc" "$T/out"
+fresh; FAKE_NO_IMAGE=1 run proof --name go --dry-run
+check "a dry run with no --build and the image missing: refused" bash -c '[ "$1" -eq 2 ] && grep -q "ygg doctor refused the config" "$2"' _ "$rc" "$T/out"
+fresh; FAKE_NO_IMAGE=1 FAKE_DOCTOR=1 run "$SCRIPT" --folder "$D" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --design "$DI" --any-ygg --env "$T/none-here" --name go --build --dry-run
+check "a dry run with --build, the image missing and a credential in no source: refused for the credential" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude" "$2"' _ "$rc" "$T/out"
 fresh
 FAKE_RUN_RC=0 run proof --name go --dry-run
-check "dry run: run and the build still never run" bash -c '! grep -q "^run\|^grade" "$1"' _ "$T/ygg.calls"
+check "dry run: run never runs" bash -c '! grep -q "^run\|^grade" "$1"' _ "$T/ygg.calls"
 fresh
 PATH="$SH:$PATH" FAKE_RUN_RC=0 run proof --name go --build
 check "the shimmed full run exits 0" test "$rc" -eq 0
@@ -822,14 +851,16 @@ kill -KILL "$rpid" "$cpid" 2>/dev/null
 fi
 
 if shard baseline; then
-# --- the ouroboric review (I2): after an abnormal end, ygg doctor stops what the run left
+# --- the ouroboric review (I2): after an abnormal end, ygg doctor names what the run left
 runit 137
 check "exit 137: the script exits 137" test "$rc" -eq 137
 check "exit 137: doctor runs after the run, before the evidence" test "$(calls)" = "doctor,run,doctor,metrics,report"
 check "exit 137: that doctor gets the project and the config" bash -c 'sed -n 3p "$1" | grep -q -E -- "^doctor --project [^ ]*/proof-go-[0-9-]+/project --config [^ ]*/proof-go-[0-9-]+/factory.yaml$"' _ "$T/ygg.calls"
 check "exit 137: that doctor has no credential, and its heading says so" bash -c '[ "$(grep -c -x "doctor: " "$1")" = 1 ] && grep -q "^## ygg doctor .*has no credentials file" "$2"' _ "$T/ygg.env" "$(RUND)/report.txt"
+check "exit 137: the report says that doctor names what is left, and gives the command that removes it" bash -c 'grep -q "^## ygg doctor .*it names what the run left and removes nothing" "$2/report.txt" && grep -q -F -x "$1 run clean --project $2/project --config $2/factory.yaml --apply" "$2/report.txt" && ! grep -q "^run clean" "$3"' _ "$YGG_CMD" "$(RUND)" "$T/ygg.calls"
 check "exit 137: the doctor's output is in report.txt" grep -q -F '## ygg doctor' "$(RUND)/report.txt"
 runit 0
+check "exit 0: no command to clean up" bash -c '! grep -q "run clean" "$1/report.txt"' _ "$(RUND)"
 check "exit 0: no doctor after the run" test "$(calls)" = "doctor,run,metrics,report,record"
 
 # --- the ouroboric review (C2): a baseline is found in its own proof folder, or refused before anything starts
@@ -1109,8 +1140,8 @@ check "a dry run with that file: not loaded, not refused, and it says why doctor
 fresh; FAKE_DOCTOR=1 run "$SCRIPT" "${NBASE[@]}" --name go --dry-run
 check "a dry run with a credential in no source: refused" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude" "$2"' _ "$rc" "$T/out"
 fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go --build
-check "a credential in no source: refused (exit 2) before the build and the run, and each is named" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude (CLAUDE_CODE_OAUTH_TOKEN), credentials.openrouter (OPENROUTER_API_KEY); nothing was spent" "$2"' _ "$rc" "$T/out"
-check "and nothing was started" unspent
+check "a credential in no source: refused (exit 2) before the run, and each is named" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude (CLAUDE_CODE_OAUTH_TOKEN), credentials.openrouter (OPENROUTER_API_KEY); nothing was spent" "$2"' _ "$rc" "$T/out"
+check "and only the images were built" test "$(calls)" = "sandbox,doctor"
 fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run proof --name go --env "$T/env-claude"
 check "a file without one of them: refused, only that one is named, and no value is shown" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.openrouter (OPENROUTER_API_KEY);" "$2" && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
 check "and nothing was started (a file)" unspent
@@ -1177,6 +1208,8 @@ printf '#!/bin/sh\necho run >>"%s/tool.runs"\necho fake-counted-VALUE-13\n' "$T"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$T/env-count"
 fresh; rm -f "$T/tool.runs"; FAKE_RUN_RC=0 run proof --name go --env "$T/env-count"
 check "a command in the file runs 4 times in a proof run" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 4 ]' _ "$rc" "$T/tool.runs"
+fresh; rm -f "$T/tool.runs"; FAKE_RUN_RC=0 run proof --name go --env "$T/env-count" --build
+check "and 5 times with --build" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 5 ]' _ "$rc" "$T/tool.runs"
 fresh; rm -f "$T/tool.runs"; run proof --name go --env "$T/env-count" --dry-run
 check "and not at all in a dry run" bash -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$rc" "$T/tool.runs"
 fresh; FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go
