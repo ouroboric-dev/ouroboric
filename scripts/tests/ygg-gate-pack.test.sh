@@ -40,10 +40,12 @@ mkdir -p "$T/bin"
 cat >"$T/bin/ygg" <<'E2'
 #!/bin/sh
 [ -z "${FAKE_STATUS_ERR:-}" ] || { echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; }
-echo "$*" >"$FAKE_ASKED"
+echo "$*" >>"$FAKE_ASKED"
 echo "run:      run-1"; echo "name:     folder:   /a/name"
 [ -z "${FAKE_FOLDER:-}" ] || { echo "project:  $FAKE_PROJECT"; echo "folder:   $FAKE_FOLDER"; }
 echo "status:   stopped"; echo "waiting:  proposal-gate (design)"
+# FAKE_SEEN: the code of the stop; FAKE_SEEN_LATER: another one, from the second time that it is asked for.
+[ "$(wc -l <"$FAKE_ASKED")" -lt 2 ] || FAKE_SEEN="${FAKE_SEEN_LATER:-${FAKE_SEEN:-}}"
 [ -z "${FAKE_SEEN:-}" ] || echo "seen:     $FAKE_SEEN"
 E2
 chmod +x "$T/bin/ygg"
@@ -70,7 +72,8 @@ check "the pack names the rule: no accepted artifact, no answer" has "needs-huma
 skeleton() { sed -n '/^```json$/,/^```$/p' "$T/out" | sed '1d;$d'; }
 skeleton_seen() { skeleton | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("seen")))'; }
 check "with a ygg that prints no code: the skeleton has none, and the pack does not speak of it" bash -c '[ "$1" = null ] && ! grep -q -i "seen\|the code of" "$2"' _ "$(skeleton_seen)" "$T/out"
-FAKE_SEEN=4f0c9a2e run "${args[@]}"
+rm -f "$T/asked"; FAKE_SEEN=4f0c9a2e FAKE_SEEN_LATER=0badc0de run "${args[@]}"
+check "the status is asked for once, so what the pack shows is one stop's" test "$(wc -l <"$T/asked")" -eq 1
 check "the code of the stop is printed with what the run waits at" bash -c 'grep -A 3 "^waiting:  proposal-gate (design)$" "$1" | grep -q -x "seen:     4f0c9a2e"' _ "$T/out"
 check "and the skeleton holds it" test "$(skeleton_seen)" = '"4f0c9a2e"'
 check "and the pack says how an answer that is no file carries it" has "--seen 4f0c9a2e"
@@ -90,7 +93,7 @@ run --project "$W2/project" --yggdrasil "$T" "$R"
 check "a run in a copy: the gate and the questions are the copy's, the brief and the earlier answers the project's" whole
 run --project "$C" --yggdrasil "$T" "$R"
 check "and so with --project the copy itself" whole
-run --yggdrasil "$T" "$R"
+rm -f "$T/asked"; run --yggdrasil "$T" "$R"
 check "and with no --project, by the run's id" bash -c '[ "$1" = "view status $2" ]' _ "$(cat "$T/asked")" "$R"
 check "and the pack is the same" whole
 FAKE_FOLDER="$T/gone/.factory/runs/$R" run --project "$W2/project" --yggdrasil "$T" "$R"

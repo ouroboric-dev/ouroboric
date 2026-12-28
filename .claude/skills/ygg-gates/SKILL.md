@@ -72,9 +72,16 @@ scripts/ygg-gate-send.sh --project PROJECT --root ROOT --ids q1,q2,q3 [--wait 60
 scripts/ygg-gate-send.sh --project PROJECT --root ROOT --seen CODE reject RUN GATE --reason "…" [--overrule F1,F2] --cite FILE --quote "…"
 ```
 
-An answer counts only for the stop that you read. `CODE` comes from the pack that you answer, never from
-`ygg view status`. When the script says that the run waits at another stop, run the pack again and answer what it shows:
-never put a new code on an old answer. When the pack prints no code (an older `ygg`), leave out `"seen"` and `--seen`.
+An answer counts only for the stop that you read. `CODE` comes from the pack that you answer: never from
+`ygg view status`, an output file or a command that `ygg` printed.
+
+- The script says that the run waits at another stop: your answer was not sent. Start again at step 1. The new stop may
+  be one that only a person answers (step 2). Write a new answer; never put a new code on an old one.
+- The pack prints no code: the status failed (the pack says so: run the pack again), an older `ygg` runs here, or an
+  older `ygg` made the stop. For the last two, leave out `"seen"` and `--seen`.
+- The script says that `ygg` refused the answer (exit 2): the run did not take it. If something changed since the stop,
+  or an older `ygg` made it, a person runs `ygg run resume RUN`, which records the stop again. Never run it yourself:
+  what was shown has changed, and a person should know. Stop, and tell them what `ygg` named.
 
 Never `ygg run approve` or `reject` by hand in a command with a time limit: the node after a gate runs inside that
 command, and a timeout cancels the run (it did, once). The script logs the answer to `gate-decisions.jsonl` beside
