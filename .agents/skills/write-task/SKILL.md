@@ -1,11 +1,11 @@
 ---
 name: write-task
-description: Use when creating, splitting, rewriting or reviewing a tracker item, including a bug, a task, a story or an epic. Writes the item in the internal tracker model (title, body, type, labels, parent, depends_on, state) and creates it through scripts/beads.sh only.
+description: Use when creating, splitting, rewriting or reviewing a tracker item, including a bug, a task, a story or an epic. Writes the item in the internal tracker model (title, body, type, labels, parent, depends_on, state/stage) and creates it through scripts/beads.sh only.
 ---
 
 # Write a tracker item
 
-Write the item in the internal model: `title`, `body`, `type`, `labels`, `parent`, `depends_on`, and `state`.
+Write the item in the internal model: `title`, `body`, `type`, `labels`, `parent`, `depends_on`, and `state` (its `stage` in the factory's flow).
 Use tracker-agnostic wording.
 Keep tracker mechanics in `scripts/beads.sh` and in the factory adapter.
 Setup, sync, the SSH agent and the lifecycle live in `docs/2-engineering/task-tracker.md`.
@@ -108,7 +108,7 @@ Omit a section only when its condition does not apply.
 - The factory adapter does the section split on the factory path.
 - Do not promise `priority` on the factory path.
 - The factory path has no priority field.
-- Run `scripts/beads.sh lint` on the new item.
+- Run `scripts/beads.sh lint <id>` on the new item.
 - Run `scripts/beads.sh dep cycles`.
 - Fix both before showing the item to the requester.
 - Apply the stranger test before showing the item.
