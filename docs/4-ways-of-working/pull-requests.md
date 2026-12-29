@@ -35,24 +35,59 @@ bot's token is granted `workflows: write` by ou-kjk.11, so it can
 ruleset itself is founder-only: it is applied by `scripts/setup-repo.sh`, which needs an admin token
 the bot does not have (the bot has no `administration` permission).
 
-## 2. One dev branch, disposable PR branches
+## 2. Worktrees: one dev branch, disposable PR branches
 
-Work accumulates on one local dev branch per repo. A pull request branch is cut fresh from
-`origin/main` and the commit(s) are cherry-picked onto it; it is disposable once the pull request is
-done.
+The main local checkout is for human work only. As an agent, never check out, commit or switch
+branches there; do all agent work in worktrees.
+
+The dev branch lives in its own persistent worktree per repo. Create it once with the harness
+worktree tool, or fall back to `git worktree add`:
 
 ```sh
 git fetch origin main
-git switch -c my-branch origin/main
-git cherry-pick <commit-from-the-dev-branch>
-scripts/as-bot.sh gleipnir git push -u origin my-branch
+git worktree add ../<repo>-dev -b <dev-branch> origin/main
+cd ../<repo>-dev
 ```
 
-To update an open pull request, cut a fresh branch from `origin/main`, re-pick the commits, and
-open a new pull request. Never force-push a branch that has approvals: the push dismisses them, and
-the re-pick keeps the reviewed history intact. When a pull request merges, rebase the dev branch
+Work accumulates there on the dev branch. After a pull request merges, rebase the dev branch
 onto the new `origin/main` once, so the dev branch picks up the merged work and the next pull
-request starts clean.
+request starts clean:
+
+```sh
+git fetch origin main
+git rebase origin/main
+```
+
+A pull request branch gets a disposable worktree, cut fresh from `origin/main` and cherry-picked
+from the dev-branch worktree. A branch cannot be checked out in two worktrees at once, so do not
+try to check the dev branch out in the PR worktree; cherry-pick its commits instead:
+
+```sh
+git fetch origin main
+git worktree add ../<repo>-<pr-branch> -b <pr-branch> origin/main
+cd ../<repo>-<pr-branch>
+git cherry-pick <commit-from-the-dev-branch>
+scripts/as-bot.sh gleipnir git push -u origin <pr-branch>
+scripts/pr-open.sh gleipnir --base main --head <pr-branch> --title "..." --body-file body.md
+```
+
+Once the pull request is raised, remove the disposable worktree and delete its local branch:
+
+```sh
+cd ../<repo>-dev
+git worktree remove ../<repo>-<pr-branch>
+git branch -D <pr-branch>
+```
+
+To update an open pull request, cut a fresh disposable worktree from `origin/main`, cherry-pick
+the commits again (including the new ones) from the dev-branch worktree, push and open a new pull
+request, and then remove the worktree and delete its local branch as above. Never force-push a
+branch that has approvals: the push dismisses them, and the re-pick keeps the reviewed history
+intact.
+
+A fresh umbrella worktree has empty submodules. Initialise only the leaf you need, with
+`git submodule update --init -- <path>`, or give leaf work its own worktree inside the leaf repo
+instead of working through the umbrella's submodule checkout.
 
 ## 3. Stacks only by opt-in
 
