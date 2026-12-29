@@ -30,7 +30,8 @@ with personal credentials instead. The bot's write token reaches only the repos 
 line, and a rejected push means the permission the task needs was not granted.
 
 Workflow changes land the same way: a pull request, opened by the bot, with a human's approval. The
-bot's `workflows: write` permission lets it *propose* CI changes on a branch, not land them. The
+bot's token is granted `workflows: write` by ou-kjk.11, so it can
+*propose* CI changes on a branch, not land them. The
 ruleset itself is founder-only: it is applied by `scripts/setup-repo.sh`, which needs an admin token
 the bot does not have (the bot has no `administration` permission).
 
