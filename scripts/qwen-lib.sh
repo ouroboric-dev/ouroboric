@@ -4,7 +4,7 @@
 # operator's model list). Source this file; do not run it.
 # The caller's values win over these defaults:
 #   QWEN_HOME       logs and run state of the older measurement scripts ($HOME/.local/share/qwen-local)
-#   QWEN_CTX        the context size in tokens (102400); keep it equal to `context` in the model list
+#   QWEN_CTX        the context size in tokens (262144); keep it equal to `context` in the model list
 #   QWEN_ALIAS      the model's name in the list (glimmer); the name OpenCode and Claude Code ask for
 #   QWEN_MODELS_SH  the script that reports the server (ygg-models.sh next to this file)
 #   QWEN_MODELS     the model list, passed as --models (ygg-models.sh's default list when unset)
@@ -12,7 +12,7 @@
 # The server's URL comes from `ygg-models.sh status`, which prints `running on <URL>, loaded: <name|none>`.
 
 QWEN_HOME="${QWEN_HOME:-$HOME/.local/share/qwen-local}"
-QWEN_CTX="${QWEN_CTX:-102400}"
+QWEN_CTX="${QWEN_CTX:-262144}"
 QWEN_ALIAS="${QWEN_ALIAS:-glimmer}"
 QWEN_MODELS_SH="${QWEN_MODELS_SH:-$(dirname "${BASH_SOURCE[0]}")/ygg-models.sh}"
 
