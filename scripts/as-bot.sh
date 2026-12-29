@@ -20,7 +20,7 @@ API="${PR_BOT_API:-https://api.github.com}"
 die() { echo "as-bot: $*" >&2; exit 2; }
 
 read=false
-perms='{"contents":"write","pull_requests":"write","metadata":"read"}'
+perms='{"contents":"write","pull_requests":"write","workflows":"write","metadata":"read"}'
 if [ "${1:-}" = --read ]; then
   read=true; perms='{"contents":"read","pull_requests":"read","administration":"read","metadata":"read"}'; shift
 fi
