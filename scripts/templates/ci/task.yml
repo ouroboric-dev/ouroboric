@@ -16,7 +16,7 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          if ! grep -Eq 'ou-[a-z0-9]{3,8}(\.[0-9]+)*' <<<"$PR_TITLE"; then
+          if ! grep -Eq '(^|[^A-Za-z0-9_])ou-[a-z0-9]{3,8}(\.[0-9]+)*([^A-Za-z0-9_.]|$)' <<<"$PR_TITLE"; then
             echo "The pull request title holds no task id such as ou-e7q.1." >&2
             exit 1
           fi
