@@ -91,7 +91,7 @@ them can miss a change that another made. `git worktree list` names the worktree
 1. Find work: `scripts/beads.sh ready`.
 2. Read a task: `scripts/beads.sh show ID`.
 3. Start a task: `scripts/beads.sh update ID --claim`.
-4. Add a task: `scripts/beads.sh create "The title"`.
+4. Add a task with the `write-task` skill: `scripts/beads.sh create "The title" --type TYPE --parent PARENT --body-file - < body.md`. Then run `scripts/beads.sh lint ID` and `scripts/beads.sh dep cycles`.
 5. Close a task: `scripts/beads.sh close ID`.
 6. Get the changes of other machines: `scripts/beads.sh sync`.
 
