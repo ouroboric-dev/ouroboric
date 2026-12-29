@@ -136,8 +136,8 @@ sm_89 kernel schedules, an `O_DIRECT` loader (not used here), a no-think generat
 Unsloth weights (not measured, a possible follow-up), and an always-on 8-bit-activation prefill kernel. The fork
 builds from source the same way; its prebuilt release binary was not used.
 
-Upstream llama.cpp has no tree verification for DFlash2 as of 2026-12-29: the tree PRs in flight (#35095 to
-#35098) are LiteTree for Nemotron-H and need a different drafter head. What upstream does have — and cell B uses —
+Upstream llama.cpp has no tree verification for DFlash2 as of 2026-12-29: the tree PRs in flight (numbers 35095
+to 35098) are LiteTree for Nemotron-H and need a different drafter head. What upstream does have — and cell B uses —
 is probabilistic DFlash2 drafting with the candidate selector and `--spec-draft-p-min`.
 
 ## Decision
@@ -154,15 +154,15 @@ The two turbo cells side by side (the quality rows are against B, the same weigh
 | Card, peak | 17,820 MiB | 17,690 MiB |
 | Patch stack | 6 patches, upstream author | 11 patches, one fork author, partly inherited from a Windows fork |
 
-[ANALYSIS: on measured quality the two are indistinguishable, and D's prefill edge is real. The recommendation below
-rests on decode being inside the pre-set noise rule and on the patch stack's size and provenance, not on speed or
-quality. If cold prompt reading dominates the workload — fresh long contexts rather than warm cached turns — D is
-the defensible choice instead; that is the operator's call, and the table above is the evidence for it.]
+[ANALYSIS: on measured quality the two are indistinguishable, and D's prefill edge is real. The choice between them
+is therefore a weighing of cold reading speed against patch-stack size and provenance, not of speed or quality
+alone. The operator chose D on 2026-12-29, weighing the reading speed above its larger patch stack.]
 
-Adopt **cell C's configuration as the candidate**: Meta INT4 weights with upstream glimmer-turbo, packaged into the
-gleipnir models image as its own change (test first, per the usual rules). It is 2.2x the current production entry
-on decode alone, reads faster, uses less card, and its patch is the smaller and better-attested of the two. Cell B
-is the no-patch fallback at 1.26x if the patch or its container packaging turns out to be trouble.
+Adopt **cell D's configuration as the candidate**: Meta INT4 weights with the sm_89 fork, packaged into the gleipnir
+models image as its own change (test first, per the usual rules). It is 2.3x the current production entry on decode
+alone and reads cold prompts 1.4x faster than upstream turbo, at equal measured quality. Cell C is the fallback if
+the fork's packaging or maintenance turns out to be trouble (same weights, 2.2x production), and cell B is the
+no-patch fallback at 1.26x.
 
 ## Open questions
 
