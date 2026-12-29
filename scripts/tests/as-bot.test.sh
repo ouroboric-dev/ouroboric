@@ -26,8 +26,8 @@ export HOME="$T/home" PR_BOT_DIR="$T/bot" PR_BOT_API GITHUB_TOKEN=must-be-remove
 # shellcheck disable=SC2016  # the single quotes are on purpose: the inner sh expands $GH_TOKEN
 out="$("$BOT" yggdrasil sh -c 'printf "%s|%s" "$GH_TOKEN" "${GITHUB_TOKEN-unset}"')"
 check "the command gets the token as GH_TOKEN, and GITHUB_TOKEN is removed" [ "$out" = "ghs_FAKE|unset" ]
-check "the token is limited to the repo, with write permissions and no administration" \
-  [ "$(last_body)" = '{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"repositories":["yggdrasil"]}' ]
+check "the token is limited to the repo, with write permissions (including workflows) and no administration" \
+  [ "$(last_body)" = '{"permissions":{"contents":"write","metadata":"read","pull_requests":"write","workflows":"write"},"repositories":["yggdrasil"]}' ]
 
 IFS=. read -r h p s < <(tail -1 "$T/log" | jq -r '.auth|sub("^Bearer ";"")')
 check "the JWT header says RS256" [ "$(b64d <<<"$h" | jq -r .alg)" = RS256 ]
