@@ -65,7 +65,7 @@ cd "$work" || fail "no folder $work"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_NAMESPACE GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_CONFIG
 # The project is $work/project when $work holds one, and $work itself for a --item run, whose records are in its
-# own .factory/runs. The brief is $work/brief.md when that folder holds one, else the run's own brief.md.
+# own .factory/runs. The brief is the run's own brief.md when it holds one, else $work/brief.md.
 if [ -d "$work/project/.factory/runs" ]; then
   proj="$work/project"
 elif [ -d "$work/.factory/runs" ]; then
@@ -83,8 +83,8 @@ else
 fi
 rid="$(basename "$run")"
 [ "$(jq -r .status "$run/run.json")" = "done" ] || fail "the run $rid is not done (status: $(jq -r .status "$run/run.json")); a pull request is for a finished run"
-brief="$work/brief.md"
-[ -f "$brief" ] || brief="$run/brief.md"
+brief="$run/brief.md"
+[ -f "$brief" ] || brief="$work/brief.md"
 [ -f "$brief" ] || fail "no brief for the run $rid: neither $work/brief.md nor $run/brief.md"
 # A --item brief names its item on the first line and fences it under "## Tracker item <key>:"; the older form
 # names a B-nnn item on the first line. The Tracker heading decides, so a generic first line cannot be mistaken.
