@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR
 # Write the base CI into a folder: .pre-commit-config.yaml (the pieces, in order), .github/workflows/lint.yml
-# and the files that some pieces ship (such as .markdownlint.yaml). The pieces come from --ci, or else from the
+# and .github/workflows/task.yml, and the files that some pieces ship (such as .markdownlint.yaml). The pieces come from --ci, or else from the
 # org config's "ci" list; gitleaks is always first. templates/ci/README.md has the piece format.
 # If any target exists, a folder it goes in is not a folder, or any piece breaks the format, it exits 2
 # and writes nothing. A piece without a final newline gets one.
@@ -112,6 +112,8 @@ for n in "${names[@]}"; do
 done
 lint="$HERE/templates/ci/lint.yml"
 [ -f "$lint" ] || die "$lint: no such template"
+task="$HERE/templates/ci/task.yml"
+[ -f "$task" ] || die "$task: no such template"
 [ -z "$check" ] || exit 0
 
 if [ -n "$add" ]; then
@@ -144,7 +146,7 @@ if [ -n "$add" ]; then
 fi
 
 # Check every target, and every folder it goes in, before writing any.
-targets=(.pre-commit-config.yaml .github/workflows/lint.yml "${extra[@]+"${extra[@]}"}")
+targets=(.pre-commit-config.yaml .github/workflows/lint.yml .github/workflows/task.yml "${extra[@]+"${extra[@]}"}")
 known="$HERE/templates/ci/upgrade/gitleaks-only.yaml"
 for f in "${targets[@]}"; do
   if [ -n "$upgrade" ] && [ "$f" = .pre-commit-config.yaml ] && [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ]; then
@@ -165,6 +167,7 @@ done
 } > "$dir/.pre-commit-config.yaml"
 mkdir -p "$dir/.github/workflows"
 cp -- "$lint" "$dir/.github/workflows/lint.yml"
+cp -- "$task" "$dir/.github/workflows/task.yml"
 for i in "${!extra[@]}"; do
   mkdir -p "$(dirname "$dir/${extra[$i]}")"
   cp -- "${src[$i]}" "$dir/${extra[$i]}"
