@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the tests of the scripts that start or answer a run (change a-run-that-waits, T012). A ygg with a terminal
 # on standard input leaves a process that waits for an answer; a script that nobody sits at must leave none. So each
 # test runs its script with a terminal on standard input, and its fake ygg logs, for each call that starts or answers a run, whether it got one:
