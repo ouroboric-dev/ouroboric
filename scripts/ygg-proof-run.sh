@@ -708,7 +708,7 @@ run_part() {
     # The subshell this runs in ignores INT and HUP, and a signal that is ignored when a program starts stays ignored
     # across timeout (coreutils 9.12 does not reset it): the run would never see the signal the trap forwards. env
     # puts both back to their defaults first.
-    env --default-signal=INT,HUP "${timeout_argv[@]}" "${run_argv[@]}" &
+    env --default-signal=INT,HUP "${timeout_argv[@]}" "${run_argv[@]}" </dev/null & # no terminal: ygg leaves no process that waits
     tp=$!
     put "$work/run.pid" "$tp"
     if stopped; then kill -s "$(cat "$work/run.stop")" "$tp" 2>/dev/null; fi

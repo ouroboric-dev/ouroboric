@@ -10,10 +10,12 @@ FIX="$SCRIPTS/testdata/experiment/exp1-fast.yaml"
 M="$SCRIPTS/testdata/experiment/metrics"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 PY() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$@"; }
-RETRO() { CHECK_REPOS_OPERATOR="zzoperator" PY "$SCRIPTS/experiment-retro.py" --ygg "$T/ygg" "$@"; }
+RETRO() { CHECK_REPOS_OPERATOR="zzoperator" with_tty uv run --no-project --quiet --with PyYAML==6.0.4 python -I "$SCRIPTS/experiment-retro.py" --ygg "$T/ygg" "$@"; }
 EXP() { PY "$SCRIPTS/experiment.py" "$@"; }
 printf 'active_time_min: 3\nturns: 1\n' > "$T/weights.yaml"
 W="$(sha256sum "$T/weights.yaml" | cut -d' ' -f1)"
@@ -50,6 +52,7 @@ YAML
 # FAKE_RC is its exit code; FAKE_NOOUT=1 writes no output.
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 [ "$1" = run ] || exit 9
 echo "$*" >> "$FAKE_LOG.calls"
 proj=""; graph=""; brief=""; cfg=""
@@ -95,4 +98,6 @@ FAKE_RC=1 RETRO --experiment "$E" --config "$T/config.yaml" --out "$T/o6" --retr
 check "a failed run is the exit code of ygg, and its output is not claimed" bash -c "[ $rc -eq 1 ] && ! grep -q 'retro-a.json' '$T/r6.txt' && grep -q 'exit 1' '$T/r6.txt'"
 FAKE_NOOUT=1 RETRO --experiment "$E" --config "$T/config.yaml" --out "$T/o7" --retro a > "$T/r7.txt" 2>&1; rc=$?
 check "a run that is done but kept no output is an error: exit 1" bash -c "[ $rc -eq 1 ] && grep -q 'no output' '$T/r7.txt'"
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: --graph" stdin_none --graph
 exit "$fail"

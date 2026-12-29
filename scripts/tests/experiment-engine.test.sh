@@ -10,6 +10,8 @@ FIX="$SCRIPTS/testdata/experiment/exp1-fast.yaml"
 M="$SCRIPTS/testdata/experiment/metrics"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 # The frozen folder: a project with one run.
@@ -33,6 +35,7 @@ YAML
 # metrics: the frozen project's run has FAKE_FROZEN_ACTIVE ms of active time; a cell's is the file FAKE_METRICS.
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 case "${1:-} ${2:-}" in
   "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
   "project init") shift 2; set -- starter "$@" ;;
@@ -60,7 +63,7 @@ export FAKE_LOG="$T/log"
 export YGG_MODELS_SH="$T/models.sh"
 # py CODE: python with an engine, a spec, and the first arm/cell. FAKE_* variables are set by the caller.
 py() {
-  uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "
+  with_tty uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "
 import sys, json, pathlib; sys.path.insert(0, sys.argv[1])
 import experiment_spec as es, experiment_plan as ep, experiment_engine as ee, experiment_run as er
 T = pathlib.Path(sys.argv[2]); M = sys.argv[3]
@@ -201,4 +204,6 @@ check "env: the reviewer and the lab hash come from the config and the folder" p
 e = engine(lab=str(T / "lab")); env = e.env()
 assert env["reviewer"] == "opencode:local/ref-reviewer" and len(env["lab_sha256"]) == 64 and "ygg_build" in env, env'
 check "the module never names Mimir" bash -c "! grep -qi mimir '$SCRIPTS/experiment_engine.py'"
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: resume" stdin_none resume
 exit "$fail"

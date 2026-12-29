@@ -97,7 +97,8 @@ class ExperimentEngine:
     def _ygg(self, *args, timeout=None, stop_when=None):
         """Runs ygg; on a timeout it is sent SIGINT (it stops its sandboxes), then killed. Returns (rc, output, timed_out).
         stop_when, polled every 2 seconds, says the run has what it was for: ygg is sent SIGINT then, and it is no timeout."""
-        proc = subprocess.Popen([*self.ygg, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        # no terminal on standard input: ygg with one leaves a process that waits for an answer
+        proc = subprocess.Popen([*self.ygg, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 env=self._env(), start_new_session=True)
         # the output is read on a thread, so that a full pipe cannot stop ygg while this loop polls
         chunks = []

@@ -181,7 +181,7 @@ finally:
 load='trap "exit 99" EXIT; YGG_LOAD_ENV_FILE="$1" . "$2" || exit 99; trap - EXIT; shift 2; exec "$@"' mark="ygg-gate-send: ygg starts" begin='echo "$0"; exec "$@"'
 # shellcheck disable=SC2086 # YGG_CMD may be several words
 setsid nohup python3 -I -c "$runner" "$ended" "$log" "$about" bash -c "$load" _ "$fenv" "$YGG_SCRIPTS/lib/load-env.sh" \
-  "${eng[@]}" -- bash -c "$begin" "$mark" ${YGG_CMD:-ygg} "${args[@]}" >"$out" 2>&1 &
+  "${eng[@]}" -- bash -c "$begin" "$mark" ${YGG_CMD:-ygg} "${args[@]}" </dev/null >"$out" 2>&1 &
 pid=$!
 echo "ygg-gate-send: handed to ygg run $action of $run at $gate (process $pid); output in $out; logged in $log"
 

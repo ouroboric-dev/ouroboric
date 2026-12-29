@@ -10,9 +10,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$HERE/../ygg-gate-send.sh"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; [ -z "${VERBOSE:-}" ] || sed 's/^/     | /' "$T/out" "$T/err"; fi; }
-run() { "$S" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
+run() { with_tty "$S" "$@" >"$T/out" 2>"$T/err"; rc=$?; }
 has() { grep -q -F -- "$1" "$T/out"; }
 hasnt() { ! grep -q -F -- "$1" "$T/out" "$T/err"; }
 
@@ -31,6 +33,7 @@ exec "$@"
 E2
 cat >"$T/bin/ygg" <<'E2'
 #!/bin/sh
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 case "$1 $2" in
   "view status")
     if [ -n "${FAKE_STATUS_ERR:-}" ]; then echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; fi
@@ -340,4 +343,7 @@ printf 'CLAUDE_CODE_OAUTH_TOKEN=$(%s)\n' "$T/count-tool" >"$YGG_HOME/factory.env
 : >"$CALLS"; run "${a[@]}" --wait 20 approve run-1 proposal-gate "$T/ok.json"
 check "a command in the file runs once in a gate send" bash -c '[ "$1" -eq 0 ] && [ "$(wc -l <"$2")" -eq 1 ]' _ "$rc" "$T/tool.runs"
 
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: approve reject" stdin_none approve reject
+check "and no --no-wait is among the arguments" bash -c '! grep -q -F -- --no-wait "$1"' _ "$CALLS"
 exit "$fail"

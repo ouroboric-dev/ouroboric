@@ -18,6 +18,8 @@ HERMETIC_PASS="${HERMETIC_PASS:+$HERMETIC_PASS }YGG_SCRIPTS" # the second, env -
 # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
 . "$YT/hermetic.sh"
 HERMETIC_TOOLS="git jq python3 curl sha256sum" hermetic_enter "$@"
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 S="$HERE/.."
 F="$(cd "$S/testdata/pi" && pwd)"
 fail=0
@@ -117,7 +119,7 @@ new_case() {
 }
 run() {
   hermetic_path_ok "$PATH" || { echo "FAIL the test's PATH leaves its folder: $PATH"; exit 3; }
-  "$@" >"$T/out" 2>&1; rc=$?
+  with_tty "$@" >"$T/out" 2>&1; rc=$?
 }
 smoke() { run "$S/ygg-smoke-pi.sh" --folder "$C/it" --yggdrasil "$T/umbrella" --any-ygg "$@"; }
 has() { grep -q -F -- "$1" "$T/out"; }
@@ -183,6 +185,7 @@ chmod +x "$T/bin/podman"
 # FAKE_RUN_RC: the run's exit.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 [ "$1" = run ] || { echo "built"; exit 0; }
@@ -407,6 +410,8 @@ check "the scripts' fixtures say Example Studio and no real company" bash -c '! 
 check "the script never names the host's model server, its folders or the lab binary" bash -c '! grep -E "ygg-models\.sh|ygg-lab|\.cache/ygg-bin" "$1" | grep -v "^#" | grep -q .' _ "$S/ygg-smoke-pi.sh"
 check "the script is executable" [ -x "$S/ygg-smoke-pi.sh" ]
 
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: --project" stdin_none --project
 hermetic_done
 if [ "$fail" -ne 0 ]; then echo "ygg-smoke-pi.test: FAILED (the folder $T is left)"; exit 1; fi
 echo "ygg-smoke-pi.test: ok"

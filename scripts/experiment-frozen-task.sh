@@ -201,7 +201,7 @@ for line in sys.stdin.buffer:
       { set +x; } 2>/dev/null
       # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
       YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-      timeout --signal=INT --kill-after=2m "$wall" "$ygg" run --project "$work/source/project" --config "$work/source/factory.yaml" --graph software --brief "$brief" --design "$design" --disposable-clone
+      timeout --signal=INT --kill-after=2m "$wall" "$ygg" run --project "$work/source/project" --config "$work/source/factory.yaml" --graph software --brief "$brief" --design "$design" --disposable-clone </dev/null
     )
   }
   echo "experiment-frozen-task: the source run starts (planner sessions are real); its output is in $work/source/run.txt"
@@ -219,7 +219,7 @@ for line in sys.stdin.buffer:
         { set +x; } 2>/dev/null
         # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
         YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-        timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate ${code:+--seen "$code"} --note "$spec_note" --project "$work/source/project"
+        timeout --signal=INT --kill-after=2m "$wall" "$ygg" run approve "${R##*/}" spec-gate ${code:+--seen "$code"} --note "$spec_note" --project "$work/source/project" </dev/null
       )
     }
     set +e
@@ -251,7 +251,7 @@ rm -rf -- "$out/project" "$out/factory.yaml"
 new_project "$out/project"
 config "$out/factory.yaml" "$replay" "$replay"
 set +e
-eval "$ygg run --project '$out/project' --config '$out/factory.yaml' --graph software --brief '$brief' --design '$design' --disposable-clone" >"$work/free.txt" 2>&1
+eval "$ygg run --project '$out/project' --config '$out/factory.yaml' --graph software --brief '$brief' --design '$design' --disposable-clone" </dev/null >"$work/free.txt" 2>&1
 free_rc=$?
 set -e
 FR="$(run_dir "$out/project")"

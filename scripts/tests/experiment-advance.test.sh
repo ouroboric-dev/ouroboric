@@ -9,6 +9,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HERE/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 F="$T/frozen"; P="$F/project"; R="$P/.factory/runs/run-1"
@@ -29,6 +31,7 @@ sandbox: { engine: "unix:///x.sock" }
 YAML
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 case "${1:-} ${2:-}" in
   "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
   "project init") shift 2; set -- starter "$@" ;;
@@ -51,7 +54,7 @@ esac
 EOF2
 chmod +x "$T/ygg"
 export FAKE_LOG="$T/log" FAKE_METRICS="$SCRIPTS/testdata/experiment/metrics/pass.json"
-ADV() { uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "import sys; sys.path.insert(0, sys.argv.pop(1)); import experiment_advance as ea; sys.exit(ea.main())" "$SCRIPTS" "$@"; }
+ADV() { with_tty uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "import sys; sys.path.insert(0, sys.argv.pop(1)); import experiment_advance as ea; sys.exit(ea.main())" "$SCRIPTS" "$@"; }
 common=(--frozen "$F" --ygg-config "$T/base.yaml" --entry qwen-base --ygg "$T/ygg" --models "$T/models.yaml")
 
 export FAKE_LAND="x-T001 x-T002" FAKE_SLEEP=30
@@ -66,4 +69,6 @@ export FAKE_LAND="" FAKE_SLEEP=0 FAKE_RC=3 FAKE_EVENT='{"event":"escalation","yg
 rm -rf "$T/out2"
 ADV "${common[@]}" --out "$T/out2" --until x-T003 > "$T/o3" 2>&1; rc=$?
 check "a stop at an escalation is exit 1 and says which node" bash -c "[ $rc -eq 1 ] && grep -q 'x-t001-implement' '$T/o3'"
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: resume" stdin_none resume
 exit "$fail"
