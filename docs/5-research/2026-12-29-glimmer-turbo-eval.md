@@ -124,11 +124,11 @@ access code placed halfway through the document — was recalled at every size):
 
 The card holds 24,564 MiB and about 1 GB is taken by the desktop before the server starts. At 524,288 tokens the
 free margin after a full fill is about 2.1 GB; at 786,432 it is about 0.5 GB, which load excesses, image tokens or
-a desktop spike would exceed. The operator chose a single window of 250,000 tokens for all roles on 2026-12-29 —
-up from today's 140,000, inside the tested 262,144 envelope above, with the same few-GB margin. Orchestrator and
+a desktop spike would exceed. The operator chose a single window of 262,144 tokens (256K, the power-of-two step above 250,000) for all roles on 2026-12-29 —
+up from today's 140,000, at the size measured above, with the same few-GB margin. Orchestrator and
 subagents run sequentially against that one window, so no per-role server windows are configured; decode speed
 follows the tokens actually present, and at 489K tokens of depth it has fallen to roughly 100 tok/s, which the
-250,000 window avoids paying for.
+262,144 window avoids paying for.
 
 ## Vision
 
@@ -177,7 +177,7 @@ The two turbo cells side by side (the quality rows are against B, the same weigh
 is therefore a weighing of cold reading speed against patch-stack size and provenance, not of speed or quality
 alone. The operator chose D on 2026-12-29, weighing the reading speed above its larger patch stack.]
 
-Adopt **cell D's configuration as the candidate**: Meta INT4 weights with the sm_89 fork at the single 250,000-token
+Adopt **cell D's configuration as the candidate**: Meta INT4 weights with the sm_89 fork at the single 262,144-token
 window above, packaged into the gleipnir models image as its own change (test first, per the usual rules; the
 OpenCode context default moves with it, not before). It is 2.3x the current production entry on decode
 alone and reads cold prompts 1.4x faster than upstream turbo, at equal measured quality. Cell C is the fallback if
