@@ -10,3 +10,4 @@ product, for example [Yggdrasil's research](https://github.com/ouroboric-dev/ygg
 | 2026-10-25 | [Local models spike](2026-10-25-local-models-spike.md) | draft |
 | 2026-12-09 | [Local Qwen4-35B-A3B against Qwen 3.8 27B](2026-12-09-local-qwen4-notes.md) | draft |
 | 2026-12-20 | [Muse Glimmer 1.5 on a local RTX 4090 with llama.cpp](2026-12-20-muse-glimmer-llamacpp-notes.md) | draft |
+| 2026-12-29 | [Muse Glimmer 1.5 engines on a local RTX 4090, glimmer-turbo evaluated](2026-12-29-glimmer-turbo-eval.md) | draft |
