@@ -69,10 +69,10 @@ check "OpenCode does not read ~/.claude (the work account) or outside skills, an
 QWEN_ALIAS=glimmer-1.5 QWEN_CTX=102400 run bash "$O" run hi
 check "a list with another model name gets no Qwen label in the config" \
   eval '[ $rc = 0 ] && conf "\"Qwen\" not in json.dumps(c)" && conf "c[\"model\"] == \"qwen-local/glimmer-1.5\""'
-# With no QWEN_ALIAS and QWEN_CTX in the caller's environment, the launcher serves Glimmer at its 100K context.
+# With no QWEN_ALIAS and QWEN_CTX in the caller's environment, the launcher serves Glimmer at its 262K context.
 run env -u QWEN_ALIAS -u QWEN_CTX bash "$O" run hi
-check "the defaults are Glimmer and its 102400-token context" \
-  eval '[ $rc = 0 ] && conf "c[\"model\"] == \"qwen-local/glimmer\" and c[\"provider\"][\"qwen-local\"][\"models\"][\"glimmer\"][\"limit\"][\"context\"] == 102400"'
+check "the defaults are Glimmer and its 262144-token context" \
+  eval '[ $rc = 0 ] && conf "c[\"model\"] == \"qwen-local/glimmer\" and c[\"provider\"][\"qwen-local\"][\"models\"][\"glimmer\"][\"limit\"][\"context\"] == 262144"'
 check "no cloud credential from the caller's shell reaches opencode" \
   eval '[ -e "$T/env" ] && ! grep -Eq "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=" "$T/env"'
 
