@@ -25,9 +25,10 @@ command nobody approved was built, merged and had to be undone.
 python3 -I scripts/ygg-gate-pack.py --project PROJECT RUN
 ```
 
-`PROJECT` is `WORKFOLDER/backlog-B-nnn-XXXXXX/project`. The pack says what the run waits at, with the code of that
-stop (`seen:`), what happened, the open questions with their ids, the backlog item, the accepted artifacts the item
-links to, the lines of those that hold the terms of each question, and the earlier decisions of the work folder. Read
+`PROJECT` is the project the run ran in (for a `ygg run --item` run, the project itself; its brief is in the run
+folder). The pack says what the run waits at, with the code of that stop (`seen:`), what happened, the open
+questions with their ids, the item of the brief, the accepted artifacts the item links to, the lines of those that
+hold the terms of each question, and the earlier decisions of the work folder. Read
 the linked artifacts themselves, not only the lines: a line is a hint, not the context.
 
 ## 2. Sort each question

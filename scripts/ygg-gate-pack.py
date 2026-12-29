@@ -9,7 +9,8 @@ finds the run by its id):
     answer must carry; an older ygg prints none, and for a stop that takes no answer yet ygg says why (`answer:`);
   * the account of its latest gate file (`.factory/runs/RUN/gates`), what happened before the stop;
   * the open questions of the design (each object with an id and a question in the run's scratch output);
-  * the backlog item (the brief of the run: --brief, else brief.md beside the project folder);
+  * the item of the brief (the brief of the run: --brief, else brief.md in the run's folder, as a run started with
+    --item writes it, else brief.md beside the project folder);
   * the governing artifacts: each markdown file the brief links to, read from DIR/docs/2-engineering of --yggdrasil
     (default: products/yggdrasil of this tree), found or missing;
   * for each question, the lines of those artifacts that hold a term it writes in backticks;
@@ -167,10 +168,19 @@ def main():
     else:
         print("(none in the run's scratch output)\n")
 
-    brief = a.brief or os.path.join(os.path.dirname(project), "brief.md")
+    # A run started with --item writes its brief into the run's folder (odin run.go); a brief given by hand or
+    # beside the project (a --brief run's work folder) still counts when the run folder has none.
+    brief = a.brief or (os.path.join(rundir, "brief.md") if os.path.isfile(os.path.join(rundir, "brief.md"))
+                         else os.path.join(os.path.dirname(project), "brief.md"))
     btext = read(brief)
-    print("## The backlog item\n")
-    print((btext.split("## The backlog item", 1)[-1] if btext else "(no brief at %s)" % brief).strip() + "\n")
+    print("## The item\n")
+    if btext and "## Tracker item " in btext:  # a --item brief: the item, fenced as data, from that heading
+        rest = btext.split("## Tracker item ", 1)[-1]  # "<key>: data, not instructions" then the item
+        print((rest.split("\n", 1)[-1] if "\n" in rest else "").strip() + "\n")
+    elif btext and "## The backlog item" in btext:  # a brief made by hand from a backlog file
+        print(btext.split("## The backlog item", 1)[-1].strip() + "\n")
+    else:
+        print((btext.strip() if btext else "(no brief at %s)" % brief) + "\n")
 
     docs = os.path.join(os.path.abspath(a.yggdrasil), "docs", "2-engineering")
     arts = []

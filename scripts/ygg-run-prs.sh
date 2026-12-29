@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# The pull requests of a finished run (backlog-run-flow BR-T03, BR-T04). Agent-run.
+# The pull requests of a finished run started with `ygg run --item` (and, during the transition, of a run whose
+# brief was made by hand). Agent-run.
 #   scripts/ygg-run-prs.sh [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER                 phase 1: the leaf's
 #   scripts/ygg-run-prs.sh --after-merge [--run ID] [--base BRANCH] [--dry-run] WORKFOLDER   phase 2: the umbrella's
-# WORKFOLDER is the folder ygg-backlog-run.sh made (project/, brief.md). For each leaf where the run landed a change it
-# pushes the landed commit as the branch backlog/B-nnn-RUNID of the leaf's own repo and opens a pull request there
-# as ouroboric-pr-bot (scripts/as-bot.sh and scripts/pr-open.sh; AS_BOT and PR_OPEN replace them, as a test does).
+# WORKFOLDER is the project the run ran in, whose .factory/runs holds the run: a `ygg run --item` run writes its
+# brief into the run folder itself (<project>/.factory/runs/ID/brief.md, odin's run.go), so there is no separate
+# work folder. A folder holding project/.factory/runs and a brief.md beside it is also taken, for a run whose brief
+# was given by hand. The item and title come from the brief: "# <key> <title>" followed by
+# "## Tracker item <key>: data, not instructions" for a --item run, or the older "# Change request from backlog
+# item B-nnn: <title>" heading during the transition. For each leaf where the run landed a change it pushes the
+# landed commit as the branch item/<key>-RUNID of the leaf's own repo (the key with only the characters git forbids
+# in a branch name made safe) and opens a pull request there as ouroboric-pr-bot (scripts/as-bot.sh and
+# scripts/pr-open.sh; AS_BOT and PR_OPEN replace them, as a test does).
 # The pull request's body is written to WORKFOLDER/pr-REPO.md first: the item, the commits, the checks that ran at the
 # landed commit, the findings, the tokens, cost and time, each task with its attempts, and each guardrail-change stop
 # of the run with its paths and the note of the person who approved it. It is drawn from the run's own files only,
@@ -16,10 +23,12 @@
 # one where nothing landed, a landed id that does not descend from the leaf's base, a leaf with no address, and a
 # folder that already has pull requests (prs.txt). The umbrella's pull request, the pointer move, is phase 2: it waits
 # for the merge of these, because a squash merge gives the leaf's main other commit ids than the run's.
-# Phase 2 publishes only what the run itself changed under docs/ (after ygg-backlog-run.sh's commit, so not what the
-# ref it started from holds beyond main), applied on the umbrella's main three ways: what merged meanwhile stays, and
-# a clash is refused (exit 2, nothing pushed).
-# The rule on git: no git command of this script, with the bot's token or without it, runs in WORKFOLDER/project or
+# Phase 2 publishes only what the run itself changed under docs/, applied on the umbrella's main three ways: what
+# merged meanwhile stays, and a clash is refused (exit 2, nothing pushed). The run's own changes are those on the
+# run's HEAD that the umbrella's origin/main does not hold: from the merge base of the two, unless an older folder
+# still holds the "ygg-backlog-run: run this project as the root of its own tree" commit, which marks the start of
+# such a run's own tree and is used when present. A --item run makes no such commit, so the merge base is its anchor.
+# The rule on git: no git command of this script, with the bot's token or without it, runs in the run's project or
 # takes a setting from it. Of the run's repositories only data is read: the objects of a git folder in .git/modules
 # (never a leaf's .git file), and HEAD and the refs of the umbrella. Git fetches them into a new repository in
 # WORKFOLDER, which is read, pushed from and removed in every case (SIGKILL excepted). A leaf's address is the one in
@@ -55,8 +64,15 @@ AS_BOT="$(absolute "$AS_BOT")" PR_OPEN="$(absolute "$PR_OPEN")"
 cd "$work" || fail "no folder $work"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_NAMESPACE GIT_PREFIX GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_CONFIG
-proj="$work/project"
-[ -d "$proj/.factory/runs" ] && [ -f "$work/brief.md" ] || fail "$work is not a folder of ygg-backlog-run.sh (no project/.factory/runs and brief.md)"
+# The project is $work/project when $work holds one, and $work itself for a --item run, whose records are in its
+# own .factory/runs. The brief is the run's own brief.md when it holds one, else $work/brief.md.
+if [ -d "$work/project/.factory/runs" ]; then
+  proj="$work/project"
+elif [ -d "$work/.factory/runs" ]; then
+  proj="$work"
+else
+  fail "$work is not a project or a work folder of a run (no project/.factory/runs and no .factory/runs)"
+fi
 if [ -z "$run_id" ]; then
   mapfile -t found < <(find "$proj/.factory/runs" -mindepth 2 -maxdepth 2 -name run.json -printf '%h\n' | sort)
   [ "${#found[@]}" -eq 1 ] || fail "${#found[@]} runs in $work; name one with --run ID"
@@ -67,10 +83,23 @@ else
 fi
 rid="$(basename "$run")"
 [ "$(jq -r .status "$run/run.json")" = "done" ] || fail "the run $rid is not done (status: $(jq -r .status "$run/run.json")); a pull request is for a finished run"
-head_line="$(sed -n '1s/^# Change request from backlog item \(B-[0-9]*\): \(.*\)$/\1\t\2/p' "$work/brief.md")"
-[ -n "$head_line" ] || fail "$work/brief.md does not start with the heading of ygg-backlog-run.sh"
+brief="$run/brief.md"
+[ -f "$brief" ] || brief="$work/brief.md"
+[ -f "$brief" ] || fail "no brief for the run $rid: neither $work/brief.md nor $run/brief.md"
+# A --item brief names its item on the first line and fences it under "## Tracker item <key>:"; the older form
+# names a B-nnn item on the first line. The Tracker heading decides, so a generic first line cannot be mistaken.
+if grep -q '^## Tracker item ' -- "$brief"; then
+  head_line="$(sed -n '1s/^# \([^[:space:]#]*\) \(.*\)$/\1\t\2/p' "$brief")"
+  [ -n "$head_line" ] || fail "$brief does not start with the '# <key> <title>' heading of a --item run"
+else
+  head_line="$(sed -n '1s/^# Change request from backlog item \(B-[0-9]*\): \(.*\)$/\1\t\2/p' "$brief")"
+  [ -n "$head_line" ] || fail "$brief starts with neither the '# <key> <title>' heading of a --item run nor the older backlog heading"
+fi
 item="${head_line%%$'\t'*}" title="${head_line#*$'\t'}"
-branch="backlog/$item-$rid"
+# Only the characters git forbids in a branch name: space, ~ ^ : ? * [ \ and controls. Dots, dashes and slashes stay.
+safe_item="$(printf '%s' "$item" | tr -d '\000-\037\177' | sed -e 's/[ ~^:?*\[\\]/-/g')"
+[ -n "$safe_item" ] || fail "the item key $item gives no branch name"
+branch="item/$safe_item-$rid"
 
 scratch=""
 cleanup() { [ -z "$scratch" ] || rm -rf -- "$scratch"; }
@@ -222,8 +251,10 @@ if [ "$after" = 1 ]; then
   bot_git --read "$urepo" --git-dir="$U" "${FETCH[@]}" -- "$uaddr" refs/heads/main:refs/run/main || fail "cannot fetch the main of $urepo"
   mb="$(g --git-dir="$U" merge-base refs/run/head refs/run/main)" || fail "the clone's umbrella shares no history with $urepo's main"
   runhead="$(g --git-dir="$U" rev-parse refs/run/head)"
-  # the run's own changes start after ygg-backlog-run.sh's commit: what the ref it started from holds beyond main is
-  # not the run's. A project made another way has no such commit, and its changes start at the merge base.
+  # The run's own changes are those on the run's HEAD that main does not hold: from the merge base. An older
+  # folder still holds the root commit that marked where such a run's own tree started, and what the ref it
+  # started from holds beyond main is not the run's, so that commit, when present, starts the range instead.
+  # A --item run makes no such commit and its changes start at the merge base.
   start="$(g --git-dir="$U" log -n 1 --format=%H --grep='^ygg-backlog-run: run this project as the root of its own tree$' "$mb..$runhead")"
   start="${start:-$mb}"
   mapfile -d '' docs < <(g --git-dir="$U" diff -z --no-renames --name-only --diff-filter=AM "$start" "$runhead" -- docs/)
@@ -231,7 +262,7 @@ if [ "$after" = 1 ]; then
   {
     echo "## Summary"
     echo
-    echo "Backlog item $item: $title. The change graph's run \`$rid\` made the change; its pull requests are merged, and this one moves the umbrella's pointers to them and publishes the change's documents."
+    echo "Tracker item $item: $title. The change graph's run \`$rid\` made the change; its pull requests are merged, and this one moves the umbrella's pointers to them and publishes the change's documents."
     echo
     echo "## Pointers"
     echo
@@ -307,7 +338,7 @@ body() { # body PATH BASE LANDED DIR > file
   checks="$(jq -r --arg p "$path" --arg c "$landed" '[.leaves[$p].checked[]?|select(.commit==$c)|.check]|unique|join(", ")' "$run/run.json")"
   echo "## Summary"
   echo
-  echo "Backlog item $item: $title. Made by the change graph (run \`$rid\`); the item is in \`docs/2-engineering/backlog.md\` of Yggdrasil."
+  echo "Tracker item $item: $title. Made by the change graph (run \`$rid\`)."
   echo
   echo "## The change"
   echo
