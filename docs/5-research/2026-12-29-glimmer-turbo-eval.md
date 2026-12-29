@@ -92,15 +92,43 @@ Perplexity on 120,000 characters of these documents (three 8,192-token chunks): 
 Meta INT4 4.0980, both ±0.079 — no measurable move.
 
 - The same-weights pairs (C vs B, D vs B) are the accuracy test of the patches: both stay near-lossless, as their
-  authors claim, and D shows no measurable drift from its 8-bit prefill path on these short prompts.
+  authors claim. Split by B's confidence in its chosen token, C matches B at 98.1% of positions where B is at
+  least 0.9 sure (mean KL 0.0000 over 908 positions), 94.1% between 0.5 and 0.9, and 89.8% below 0.5; D matches
+  at 98.6%, 96.2% and 93.2% on the same bands. The flips are near-ties in the model's thinking text: on the worst
+  prompt (`py-explain`), B writes "Probably exactly one sentence. Must be careful" where A, C and D write
+  "Probably need to be careful", and the answers converge again from there.
 - Against A the divergence is a weights difference, and it is about ten times smaller than the Q4-versus-Q5
-  divergence adopted on 2026-12-20 (0.0057 nats). By the rule set before the runs, every cell passes.
+  divergence adopted on 2026-12-20 (0.0057 nats). By the rule set before the runs, every cell passes. The largest
+  A-versus-rest gap is `unicode-names` (6 of 64 positions by index): A begins its thinking with "We need to greet
+  each of these people" where B, C and D begin "We need to respond. Greet each of these people" — one early flip,
+  equivalent text after it. Per-index counts after a flip understate agreement, because the continuations are
+  offset from there; the identical-output counts (15 of 20 even across the weights change) are the cleaner signal.
+- The same comparison after a long prompt: greedy continuations of 64 tokens after 32K- and 90K-token prompts are
+  token-identical between B and C, and between B and D, at both depths (mean top-5 KL 0.0000, mean change in the
+  chosen log-probability at most 0.0007 nats). D's 8-bit-activation prefill path therefore shows no measurable
+  drift at depth on this probe. [ANALYSIS: both long prompts share one document segment, so this is one text at
+  two depths, not two independent texts.]
 - A tool-call request on D returned a well-formed `get_weather` call. Long-prompt answers in the speed passes were
-  not scored; the logprob prompts are short, so a quality effect that only appears when a long prompt is read in
-  large batches (the fork's prefill path) would not show here. [ANALYSIS: the 90K speed prompts produced coherent
-  task-shaped output in all cells, but nobody read it against a key.]
+  not scored against a key.
 
-## Vetting
+## Vision
+
+The 2026-12-20 run left the projector out. This run loaded Meta's INT4 `mmproj` (1.7 GB, same repository as the
+INT4 weights) on B, C and D and sent one synthetic image — four coloured quadrants with "4090" in a white circle —
+with the question to name the quadrant colours and read the number. All three answered correctly and in full:
+red top-left, blue top-right, green bottom-left, yellow bottom-right, circle reading 4090. Vision input therefore
+works on both turbo variants at smoke level, with the projector offloaded to the GPU by default. Real photographs,
+screenshots and video were not tested.
+
+## Engines considered
+
+| Engine | Finding | Source |
+| --- | --- | --- |
+| llama.cpp upstream | Runs Glimmer 1.5 INT4 with `draft-dflash2` (probabilistic drafting, candidate selector, `--spec-draft-p-min`). No tree verification for DFlash2. | `docs/speculative.md` in ggml-org/llama.cpp master |
+| upstream tree PRs | #35095 to #35098 (LiteTree, December 2026) are open and target Nemotron-H with a different drafter head; no Glimmer draft exists for them. | ggml-org/llama.cpp pull requests |
+| DSpark / LiliCorr / EAGLE-3 | In upstream, but their draft checkpoints are Qwen-backbone models; none exists for Glimmer. | `docs/speculative.md` in ggml-org/llama.cpp master |
+| glimmer-turbo (C) | Patch set on llama.cpp `e922afc`: `Q4_U` INT4 kernels, DFlash2 tree verification, fused `q8_0` attention. Measured. | NevermindNilas/glimmer-turbo `109555b` |
+| glimmer-turbo-4090 (D) | Fork of C plus sm_89 schedules, an 8-bit prefill path and more; measured. | shan-mx/glimmer-turbo-4090 `77aa2ca` |
 
 Both patch stacks were read before building: neither contains network, socket or process-spawning code. Upstream
 turbo is 6 patches (about 11,000 lines) by one author; the fork is 11 patches (about 18,000 further lines) adding
@@ -114,12 +142,27 @@ is probabilistic DFlash2 drafting with the candidate selector and `--spec-draft-
 
 ## Decision
 
+The two turbo cells side by side (the quality rows are against B, the same weights):
+
+| | C upstream turbo | D sm_89 fork |
+| --- | --- | --- |
+| Decode, pooled / 32K / 90K | 243 / 226 / 212 tok/s | 257 / 266 / 228 tok/s |
+| Reading, 32K cold | 4,094 tok/s | 5,611 tok/s |
+| Same greedy token as B; mean KL | 96.6%; 0.0004 nats | 97.7%; 0.0003 nats |
+| After 32K/90K prompt | 64/64 identical | 64/64 identical |
+| Image input | works (smoke) | works (smoke) |
+| Card, peak | 17,820 MiB | 17,690 MiB |
+| Patch stack | 6 patches, upstream author | 11 patches, one fork author, partly inherited from a Windows fork |
+
+[ANALYSIS: on measured quality the two are indistinguishable, and D's prefill edge is real. The recommendation below
+rests on decode being inside the pre-set noise rule and on the patch stack's size and provenance, not on speed or
+quality. If cold prompt reading dominates the workload — fresh long contexts rather than warm cached turns — D is
+the defensible choice instead; that is the operator's call, and the table above is the evidence for it.]
+
 Adopt **cell C's configuration as the candidate**: Meta INT4 weights with upstream glimmer-turbo, packaged into the
 gleipnir models image as its own change (test first, per the usual rules). It is 2.2x the current production entry
 on decode alone, reads faster, uses less card, and its patch is the smaller and better-attested of the two. Cell B
-is the no-patch fallback at 1.26x if the patch or its container packaging turns out to be trouble. Cell D is not
-adopted on this evidence: its decode residual over C is inside the noise rule, and its real edge — prompt reading —
-comes with the larger patch stack and the one numerics change this run could not fully probe.
+is the no-patch fallback at 1.26x if the patch or its container packaging turns out to be trouble.
 
 ## Open questions
 
@@ -129,7 +172,9 @@ comes with the larger patch stack and the one numerics change this run could not
   calls at 140K was not measured. Multi-slot trees in C need a unified KV cache and share the 32-node budget.
 - **The fork on Unsloth weights.** D's patch set includes `Q4_U` support for `UD-Q4_K_XL`; whether D with the
   current production weights keeps any of its speed is unmeasured.
-- **Long-prompt quality of D's prefill path.** Needs same-weights logprobs after a long prompt, which the 64-token
-  captures do not give.
+- **Scored quality.** No cell was scored on tasks with known solutions. The logprob and perplexity probes show the
+  entries behave alike; whether Meta INT4 answers as well as Unsloth `UD-Q4_K_XL` on real coding work is untested.
+- **Vision beyond the smoke test.** One synthetic image reads correctly on B, C and D. Photographs, screenshots
+  and video, and the projector's card cost at 140K context, are unmeasured.
 - **Two slots.** Only one slot was run, as in production. Whether the draft tree holds its speed under the factory's
   concurrent runs is untested.
