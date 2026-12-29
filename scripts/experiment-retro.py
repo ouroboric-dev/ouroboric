@@ -129,7 +129,8 @@ def main() -> int:
             print(" ".join(cmd))
             continue
         with open(d / "run.txt", "w") as log:
-            rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=d).returncode
+            # no terminal on standard input: ygg with one leaves a process that waits for an answer
+            rc = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, cwd=d).returncode
         if rc != 0:
             print(f"experiment-retro: retro-{k}: ygg run exit {rc}; see {d / 'run.txt'}", file=sys.stderr)
             rc_all = rc_all or rc

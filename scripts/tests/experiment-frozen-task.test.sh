@@ -7,6 +7,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$(cd "$HERE/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf -- "$T"' EXIT
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 fail=0
 check() { local d="$1"; shift; if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fail=1; fi; }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 YGG_ENGINE_CHECK=0
@@ -26,6 +28,7 @@ printf '{"tasks": [{"id": "slots-T001"}, {"id": "slots-T002"}]}\n' > "$T/src/pla
 printf '{"title": "S"}\n' > "$T/src/spec.json"
 cat > "$T/ygg" <<'EOF2'
 #!/usr/bin/env bash
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 case "${1:-} ${2:-}" in
   "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
   "project init") shift 2; set -- starter "$@" ;;
@@ -55,7 +58,7 @@ case "$cmd" in
 esac
 EOF2
 chmod +x "$T/ygg"
-build() { YGG_CMD="$T/ygg" "$S/experiment-frozen-task.sh" --folder "$T/it" --yggdrasil "$U" --any-ygg "$@" > "$T/out" 2>&1; rc=$?; }
+build() { YGG_CMD="$T/ygg" with_tty "$S/experiment-frozen-task.sh" --folder "$T/it" --yggdrasil "$U" --any-ygg "$@" > "$T/out" 2>&1; rc=$?; }
 build --out "$T/f1" --source-outputs "$T/src"
 check "a rebuild from outputs: exit 0, replay.yaml and frozen.txt are written" bash -c "[ $rc -eq 0 ] && [ -f '$T/f1/replay.yaml' ] && [ -d '$T/f1/project/.factory/runs' ] && [ -f '$T/f1/factory.yaml' ]"
 check "frozen.txt names the run, the first task and the free phase's time" bash -c "grep -q '^run: 20261217-000000-aaaaaa' '$T/f1/frozen.txt' && grep -q '^task: slots-T001' '$T/f1/frozen.txt' && grep -q 'free_phase_active_ms: 4200' '$T/f1/frozen.txt'"
@@ -157,4 +160,7 @@ for c in env-dir env-dangling; do
 done
 build --out "$T/f5" --dry-run --source-outputs "$T/src"
 check "a dry run starts nothing and makes nothing (exit 0)" bash -c "[ $rc -eq 0 ] && grep -q 'nothing was started' '$T/out' && [ ! -e '$T/f5/project' ]"
+check "no run is started or answered with a terminal on standard input" stdin_none
+[ -n "${SHARD:-}" ] || check "and the runs this test is about were made: --project approve" stdin_none --project approve
+check "and no --no-wait is among the arguments" bash -c '! grep -q -F -- --no-wait "$1"' _ "$T/calls"
 exit "$fail"

@@ -6,7 +6,7 @@
 # answers run, grade, metrics, report and status, and logs the credential names of its environment. The ouroboric
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
+# Sections: terminal refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
 # continue reject seen decisions score retry nofile.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
@@ -20,6 +20,8 @@ HERMETIC_PASS="${HERMETIC_PASS:+$HERMETIC_PASS }YGG_SCRIPTS" # the second, env -
 # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
 . "$YT/hermetic.sh"
 HERMETIC_TOOLS="git python3" hermetic_enter "$@"
+# shellcheck source-path=SCRIPTDIR source=stdin-tty.sh
+. "$HERE/stdin-tty.sh"
 S="$HERE/.."
 SCRIPT="$S/ygg-proof-run.sh"
 trap 'rm -rf -- "$T"' EXIT
@@ -71,6 +73,7 @@ FB="$T/fakebin"; mkdir -p "$FB"
 export FAKE_DIR="$T"
 cat >"$FB/ygg" <<'EOF3'
 #!/bin/sh
+case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" | "run retry") [ -z "${STDIN_LOG:-}" ] || { t=none; [ ! -t 0 ] || t=tty; echo "$2 $t" >>"$STDIN_LOG"; } ;; esac
 case "${1:-} ${2:-}" in
   "run resume"|"run approve"|"run reject"|"run retry"|"run review"|"run grade"|"run score"|"run record"|"run report"|"view status"|"view metrics"|"view board") v="$2"; shift 2; set -- "$v" "$@" ;;
   "project init") shift 2; set -- starter "$@" ;;
@@ -1288,6 +1291,19 @@ ln -sfn "$T/env-known" "$T/env-link"; fresh; runq proof --name ok --dry-run --en
 check "a link to a regular file is taken" test "$rc" -eq 0
 fi
 
+if shard terminal; then
+# --- change a-run-that-waits (T012): nobody answers in this script's terminal, so no run it starts or goes on with gets
+# the terminal, which would leave a ygg that waits. It passes no --no-wait, which the installed ygg may not know.
+fresh; : >"$STDIN_LOG"
+FAKE_RUN_RC=3 run with_tty "$SCRIPT" "${BASE[@]}" --name go
+check "a run from a terminal: it ends stopped, as the fake says" test "$rc" -eq 3
+runc with_tty "$SCRIPT" "${CBASE[@]}" --continue RUN-1 --approve ship-gate
+runc with_tty "$SCRIPT" "${CBASE[@]}" --continue RUN-1 --reject ship-gate --reason "a made-up reason"
+runc with_tty "$SCRIPT" "${CBASE[@]}" --continue RUN-1 --resume
+runc with_tty "$SCRIPT" "${CBASE[@]}" --continue RUN-1 --retry T001 --reason "a made-up reason"
+check "from a terminal, no run is started or answered with it" stdin_none --project approve reject resume retry
+check "and none is given --no-wait" bash -c '! grep -q -F -- --no-wait "$1"' _ "$T/ygg.calls"
+fi
 if [ -n "${SHARD:-}" ] && [ "$SHARD_MATCHED" -eq 0 ]; then echo "FAIL SHARD=$SHARD matches no section of this test"; fail=1; fi
 hermetic_done
 [ "$fail" -eq 0 ] && echo "all ok"
