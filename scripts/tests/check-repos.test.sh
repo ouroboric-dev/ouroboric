@@ -21,7 +21,8 @@ CHECK='{"type":"required_status_checks","parameters":{"strict_required_status_ch
 OTHER='{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"test","integration_id":999}]}}'
 LINT='{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"lint","integration_id":15368}]}}'
 BOTH='{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"test","integration_id":15368},{"context":"lint","integration_id":15368}]}}'
-# repo <name> <workflows: none|lint|ci|both> <rules json>
+TASK='{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"task","integration_id":15368}]}}'
+# repo <name> <workflows: none|lint|ci|both|task> <rules json>
 repo() {
   echo '[{"id":1,"name":"protect-main","enforcement":"active"}]' > "$T/GET/repos_ouroboric-dev_$1_rulesets.json"
   echo "{\"rules\":[$3]}" > "$T/GET/repos_ouroboric-dev_$1_rulesets_1.json"
@@ -29,6 +30,7 @@ repo() {
   case "$2" in ci|both) echo '{"name":"ci.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_ci.yml.json" ;; esac
   case "$2" in test|citest) echo '{"name":"test.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_test.yml.json" ;; esac
   case "$2" in citest) echo '{"name":"ci.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_ci.yml.json" ;; esac
+  case "$2" in task) echo '{"name":"task.yml"}' > "$T/GET/repos_ouroboric-dev_$1_contents_.github_workflows_task.yml.json" ;; esac
   return 0
 }
 result() { "$HERE/../check-repos.sh" --check ruleset "$1" | cut -d' ' -f1; }
@@ -46,6 +48,9 @@ repo lintstray none "$STD,$LINT";  check "lint required with no lint.yml: FAIL" 
 repo testyml test "$STD,$CHECK";   check "test.yml, and test is required: PASS" [ "$(result testyml)" = PASS ]
 repo testmiss test "$STD";         check "test.yml, but test is not required: FAIL" [ "$(result testmiss)" = FAIL ]
 repo citest citest "$STD,$CHECK";  check "ci.yml and test.yml, test required once: PASS" [ "$(result citest)" = PASS ]
+repo taskreq task "$STD,$TASK";    check "task.yml, and task from GitHub Actions is required: PASS" [ "$(result taskreq)" = PASS ]
+repo taskmiss task "$STD";         check "task.yml, but task is not required: FAIL" [ "$(result taskmiss)" = FAIL ]
+repo taskstray none "$STD,$TASK";  check "task required with no task.yml: FAIL" [ "$(result taskstray)" = FAIL ]
 
 fi
 

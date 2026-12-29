@@ -17,19 +17,21 @@ repos() { grep '^  - repo:' "$1/.pre-commit-config.yaml" | sed 's|.*/||' | tr '\
 
 mkdir "$T/dev"
 "$S" --org ouroboric-dev "$T/dev"
-check "ouroboric-dev: the three files" \
-  [ "$(files "$T/dev")" = "./.github/workflows/lint.yml ./.markdownlint.yaml ./.pre-commit-config.yaml " ]
+check "ouroboric-dev: the four files" \
+  [ "$(files "$T/dev")" = "./.github/workflows/lint.yml ./.github/workflows/task.yml ./.markdownlint.yaml ./.pre-commit-config.yaml " ]
 check "ouroboric-dev: gitleaks, reuse-tool, markdownlint-cli2, actionlint" \
   [ "$(repos "$T/dev")" = "gitleaks reuse-tool markdownlint-cli2 actionlint " ]
 check "the config starts with repos:" [ "$(head -n1 "$T/dev/.pre-commit-config.yaml")" = "repos:" ]
 check "lint.yml is the template" cmp -s "$HERE/../templates/ci/lint.yml" "$T/dev/.github/workflows/lint.yml"
+check "a fresh install writes .github/workflows/task.yml, the template" \
+  cmp -s "$HERE/../templates/ci/task.yml" "$T/dev/.github/workflows/task.yml"
 check ".markdownlint.yaml is the piece's file" cmp -s "$PIECES/markdown.files/.markdownlint.yaml" "$T/dev/.markdownlint.yaml"
 
 mkdir "$T/sh"
 "$S" --org ouroboric-dev --ci shell "$T/sh"
 check "--ci shell: gitleaks then shellcheck-py" [ "$(repos "$T/sh")" = "gitleaks shellcheck-py " ]
-check "--ci shell: it writes the config, lint.yml and .shellcheckrc" \
-  [ "$(files "$T/sh")" = "./.github/workflows/lint.yml ./.pre-commit-config.yaml ./.shellcheckrc " ]
+check "--ci shell: it writes the config, lint.yml, task.yml and .shellcheckrc" \
+  [ "$(files "$T/sh")" = "./.github/workflows/lint.yml ./.github/workflows/task.yml ./.pre-commit-config.yaml ./.shellcheckrc " ]
 check ".shellcheckrc is the piece's file" cmp -s "$PIECES/shell.files/.shellcheckrc" "$T/sh/.shellcheckrc"
 mkdir "$T/dup"
 "$S" --org ouroboric-dev --ci gitleaks,gitleaks "$T/dup"
@@ -70,6 +72,11 @@ mkdir "$T/bad7"
 "$S" --org ouroboric-dev --ci "" --check 2>/dev/null; rc7c=$?
 case7() { [ "$rc7$rc7c" = 22 ] && empty "$T/bad7"; }
 check "--ci with an empty value: exit 2, nothing written" case7
+mkdir -p "$T/bad8/.github/workflows"
+echo mine > "$T/bad8/.github/workflows/task.yml"
+"$S" --org ouroboric-dev "$T/bad8" 2>/dev/null; rc8=$?
+case8() { [ "$rc8" = 2 ] && [ "$(files "$T/bad8")" = "./.github/workflows/task.yml " ] && [ "$(cat "$T/bad8/.github/workflows/task.yml")" = mine ]; }
+check "an existing task.yml: exit 2, nothing else written" case8
 
 # Fixture pieces that break the contract.
 fx() { # fx <folder> <name> <text>: a fixture pieces folder with a good gitleaks and one piece
@@ -141,6 +148,7 @@ for d in up1 up2 up3 up4 up5; do cp "$KNOWN" "$T/$d/.pre-commit-config.yaml"; do
 caseup1() {
   [ "$rcu1" = 0 ] && [ "$(repos "$T/up1")" = "gitleaks reuse-tool markdownlint-cli2 " ] &&
     cmp -s "$HERE/../templates/ci/lint.yml" "$T/up1/.github/workflows/lint.yml" &&
+    cmp -s "$HERE/../templates/ci/task.yml" "$T/up1/.github/workflows/task.yml" &&
     [ -f "$T/up1/.markdownlint.yaml" ] && [ "$(head -n1 "$T/up1/.pre-commit-config.yaml")" = "repos:" ]
 }
 check "--upgrade replaces the known gitleaks-only config" caseup1
@@ -240,7 +248,7 @@ check "the layers piece names its parent" caselayers1
 mkdir "$T/la2"; "$S" --org ouroboric-dev --parent org/top "$T/la2"; rcl=$?
 caselayers2() {
   [ "$rcl" = 0 ] && [ "$(repos "$T/la2")" = "gitleaks reuse-tool markdownlint-cli2 actionlint gungnir " ] &&
-    [ -f "$T/la2/.github/workflows/lint.yml" ] && [ "$(tail -n 5 "$T/la2/.pre-commit-config.yaml")" = "$(cat "$T/layers.yaml")" ]
+    [ -f "$T/la2/.github/workflows/lint.yml" ] && [ -f "$T/la2/.github/workflows/task.yml" ] && [ "$(tail -n 5 "$T/la2/.pre-commit-config.yaml")" = "$(cat "$T/layers.yaml")" ]
 }
 check "--parent without --add adds the layers piece to the config's pieces" caselayers2
 mkdir "$T/la3"; "$S" --org ouroboric-dev --ci layers,shell --parent org/top "$T/la3"

@@ -3,8 +3,8 @@
 # Apply the required setup to a repo in the org that a config names, fixing drift. Safe to run twice.
 # Leaves Discussions alone: ouroboric uses them as its public channel.
 # Issues are on for the repos in the config's issues_on and off for every other repo.
-# The ruleset requires one check per workflow the repo has, from this map: lint.yml gives "lint" and
-# ci.yml and test.yml give "test", required once. A repo with none of them requires nothing.
+# The ruleset requires one check per workflow the repo has, from this map: lint.yml gives "lint",
+# ci.yml and test.yml give "test", and task.yml gives "task", required once. A repo with none of them requires nothing.
 # A push after approval dismisses the approval, and the last push needs approval from someone else,
 # so the pr-bot can't land commits nobody reviewed.
 # Auto-merge is on, so a pull request merges by itself once a human approves it and the required checks
@@ -60,7 +60,7 @@ RULESET='{"name":"protect-main","target":"branch","enforcement":"active",
 # Look up every workflow before any write. Only a 404 means "no such workflow": any other failure stops
 # the script, so an error never drops a required check.
 checks=()
-for pair in lint.yml:lint ci.yml:test test.yml:test; do
+for pair in lint.yml:lint ci.yml:test test.yml:test task.yml:task; do
   if err="$(gh_api "$R/contents/.github/workflows/${pair%%:*}" --silent 2>&1 >/dev/null)"; then
     [[ " ${checks[*]} " == *" ${pair##*:} "* ]] || checks+=("${pair##*:}")
   elif [[ "$err" != *"HTTP 404"* ]]; then
