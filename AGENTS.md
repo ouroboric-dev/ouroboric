@@ -24,6 +24,10 @@ loosen these.
    setting. The scripts serve any operator: such config goes in a gitignored folder, such as
    `scripts/orgs/local/`, and only generic examples are committed. Docs, plans and fixtures never name
    an operator either: `scripts/check-repos.sh --check operator` fails when they do.
+10. Work starts with a task. Before any change, find or file a tracker item with the `write-task` skill, claim it,
+    and put its id in every pull request title. Mark `review` when the pull request opens, and close the item
+    with `--reason` and the pull request link after the last merge. The lifecycle is in
+    `docs/2-engineering/task-tracker.md`.
 
 ## Standards
 

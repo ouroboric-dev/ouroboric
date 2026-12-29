@@ -95,7 +95,32 @@ them can miss a change that another made. `git worktree list` names the worktree
 5. Close a task: `scripts/beads.sh close ID`.
 6. Get the changes of other machines: `scripts/beads.sh sync`.
 
+### Work starts with a task
+
+Search the tracker first, then find or file the item before changing anything. File new items with the `write-task`
+skill, through `scripts/beads.sh` only. The stages below are the stage map in `umbrella.yaml`:
+
+| Stage | Statuses | Transition | By |
+| --- | --- | --- | --- |
+| Triage | `open`, `blocked`, `deferred`, `pinned` | File the item. Leave it here until a person marks it `ready`. | Person or agent |
+| Ready | `ready` | Mark `ready` with `scripts/beads.sh update ID --status ready`. Only a person does this, and never for a blocked item or an epic: `ygg` does not refuse them yet (`ou-e7q.16`, a known hole, noted here and not fixed). | Person |
+| Active | `in_progress`, `hooked` | Claim the item on start: `scripts/beads.sh update ID --claim`. `ygg` takes only a `ready` item. | Agent or `ygg` |
+| Review | `review` | Mark `review` with `scripts/beads.sh update ID --status review` when the pull request opens. | Agent or person |
+| Done | `closed` | Close after the last merge: `scripts/beads.sh close ID --reason "..."` with the pull request link in the reason. | Person |
+
+To give up a claimed item, release it: `scripts/beads.sh unclaim ID --reason "..."`. That clears the assignee and puts
+the item back to `open`, where another agent can claim it. Only the current assignee can release its own claim;
+`--force` releases another actor's claim and needs coordination first.
+
 Rules:
+
+- A finding on the way becomes a new item. File it, and link it to the item you are working on. Do not widen that item
+  to cover it, and do not leave the finding only in a note.
+- If the tracker cannot be reached and no one gave you an id, ask first. Do not start the change, and do not invent
+  an id.
+- Work that only a person can do is split out, never marked `ready` for an agent run. When a person must decide
+  first, file a blocking `needs-human` item and make the work item depend on it. When a person must try something by
+  hand, file a `by-hand` collector item for it.
 
 - When a change to the image's recipe reaches your checkout, the image of before is no longer used. A command then says
   that the image is missing. Run `scripts/beads.sh setup` to build the new one.
