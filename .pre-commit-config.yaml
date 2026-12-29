@@ -30,6 +30,11 @@ repos:
     rev: v1.38.0
     hooks:
       - id: yamllint
+  - repo: https://github.com/ouroboric-dev/gungnir
+    rev: v0.1.0
+    hooks:
+      - id: check-layers
+        args: [--children]
   - repo: local
     hooks:
       - id: check-standards

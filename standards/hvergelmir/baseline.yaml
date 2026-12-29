@@ -1,2 +1,8 @@
 # The guarded paths every repo below this level guards (design §9.2). A lower baseline holds every entry.
-guarded: [.github/workflows/**, guardrails.yaml, standards/**, .ouroboric/**]
+guarded:
+  - .github/workflows/**
+  - guardrails.yaml
+  - standards/**
+  - .ouroboric/**
+  - .ygg/guardrails/**
+  - .pre-commit-config.yaml
