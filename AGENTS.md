@@ -13,7 +13,7 @@ loosen these.
 3. Never merge a pull request, and never push to `main`. Humans merge: an agent may arm auto-merge on a pull
    request it opens (`scripts/pr-open.sh`), because the ruleset still requires a human's approval, and that approval
    is the merge decision. Never approve a pull request, never use an admin bypass, and never arm auto-merge on a
-   repo whose ruleset does not require an approval.
+   repo whose ruleset does not require an approval. Pushes go through `scripts/as-bot.sh` only; a rejected push stops the work, never fall back to personal credentials; the bot opens every pull request.
 4. Never read, print or store secrets, tokens or keys.
 5. Never weaken a guardrail: approval points, sandbox settings, policies, rulesets or security tests.
 6. Write each document in the style the docs standard assigns to its path.
