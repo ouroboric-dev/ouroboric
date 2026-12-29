@@ -53,6 +53,7 @@ change to the factory carries the tag `factory-change`; once it is resolved, its
 | 2026-12-14 | [the local Qwen4 loop](2026-12-14-local-qwen4-loop.md) | harness, models, review, measurement, local | resolved | yes |
 | 2026-12-18 | [Qwen4 quant and context window](2026-12-18-qwen4-quant-and-context-window.md) | models, local, measurement, context, quantization | resolved | yes |
 | 2026-12-21 | [llama cpp pin and the q8 kv decode](2026-12-21-llama-cpp-pin-and-the-q8-kv-decode.md) | models, local, measurement, llama.cpp, context | resolved | yes |
+| 2026-12-29 | [glimmer-turbo becomes the local default](2026-12-29-glimmer-turbo-default.md) | models, local, measurement, llama.cpp, context | resolved | yes |
 
 ## When to write an entry
 
