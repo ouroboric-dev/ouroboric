@@ -40,18 +40,20 @@ the bot does not have (the bot has no `administration` permission).
 The main local checkout is for human work only. As an agent, never check out, commit or switch
 branches there; do all agent work in worktrees.
 
-The dev branch lives in its own persistent worktree per repo. Create it once with the harness
-worktree tool, or fall back to `git worktree add`:
+The dev branch is always named `dev`, in its own persistent worktree per repo. Create it once
+with the harness worktree tool, or fall back to `git worktree add`:
 
 ```sh
 git fetch origin main
-git worktree add ../<repo>-dev -b <dev-branch> origin/main
+git worktree add ../<repo>-dev -b dev origin/main
 cd ../<repo>-dev
 ```
 
-Work accumulates there on the dev branch. After a pull request merges, rebase the dev branch
-onto the new `origin/main` once, so the dev branch picks up the merged work and the next pull
-request starts clean:
+The dev branch is never pushed. It exists only to keep work, and stacked pull requests, based
+on the proper heads, so a merged pull request needs no rebasing or merging with `main` in the
+worktrees that remain. Work accumulates there on `dev`. After a pull request merges, rebase the
+dev branch onto the new `origin/main` once, so the dev branch picks up the merged work and the
+next pull request starts clean:
 
 ```sh
 git fetch origin main
