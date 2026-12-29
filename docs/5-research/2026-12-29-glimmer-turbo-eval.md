@@ -111,6 +111,23 @@ Meta INT4 4.0980, both ±0.079 — no measurable move.
 - A tool-call request on D returned a well-formed `get_weather` call. Long-prompt answers in the speed passes were
   not scored against a key.
 
+## Context ceiling
+
+Cell D with the INT4 projector loaded and offloaded, filled to about 91% of its window (the answer — a hidden
+access code placed halfway through the document — was recalled at every size):
+
+| Window | Card after load | Fill | Reading | Decode at depth |
+| --- | --- | --- | --- | --- |
+| 262,144 | 20,594 MiB | 239,357 tokens | 2,827 tok/s | 149 to 172 tok/s |
+| 524,288 | 22,361 MiB | 489,261 tokens | 1,885 tok/s | 92 to 101 tok/s |
+| 786,432 | 24,074 MiB | short prompt only | — | 137 tok/s (short prompt) |
+
+The card holds 24,564 MiB and about 1 GB is taken by the desktop before the server starts. At 524,288 tokens the
+free margin after a full fill is about 2.1 GB; at 786,432 it is about 0.5 GB, which load excesses, image tokens or
+a desktop spike would exceed. [ANALYSIS: keep 262,144 as the default window — it double today's 140,000 with about
+4 GB to spare — and treat 524,288 as the aggressive option. Decode at 489K tokens of depth has fallen to roughly
+100 tok/s, so the top half of that window buys room at half speed.]
+
 ## Vision
 
 The 2026-12-20 run left the projector out. This run loaded Meta's INT4 `mmproj` (1.7 GB, same repository as the
