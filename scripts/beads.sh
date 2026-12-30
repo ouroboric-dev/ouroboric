@@ -445,7 +445,7 @@ bd_command() {
   container_settings
   old_mark
   reads "$@" || changes=(--changes)
-  for a in "$@"; do case "$a" in - | *=-) limit=600 ;; esac; done # a person may be typing
+  for a in "$@"; do case "$a" in - | --stdin | *=-) limit=600 ;; esac; done # a person may be typing
   program bd "${PSET[@]}" --wait "$LOCK_WAIT" --limit "$limit" ${changes[@]+"${changes[@]}"} -- "$@" || rc=$?
   if [ "$rc" -eq 124 ] || [ "$rc" -ge 128 ]; then
     [ "${#changes[@]}" -gt 0 ] || die "the command was ended (exit $rc)" "$rc"
