@@ -101,9 +101,13 @@ from the URL scheme, and the entry gains an explicit `auth`:
   have no `auth` and carry a `socket`, keep working unchanged as `ssh-agent`.
 - `env`: credentials come from environment variables named in the settings.
   The settings carry variable names only, never values. This covers `s3://`
-  for R2 and DoltHub, if the spike in §7 proves `bd` 1.4.2 accepts the
-  `DOLT_REMOTE_USER` and `DOLT_REMOTE_PASSWORD` pair. If it does not, DoltHub
-  takes a read-only mount of a credentials file instead.
+  for R2.
+- `creds`: a read-only mount of the Dolt credentials folder (`~/.dolt`) for
+  DoltHub. The spike in §7 proved the pinned `bd` 1.4.2 pushes and pulls
+  this way, and that the `DOLT_REMOTE_USER` and `DOLT_REMOTE_PASSWORD` pair
+  does not authenticate: DoltHub issues keypairs, not passwords. The pinned
+  `bd` has no `creds` subcommand, so the keypair is made with a `dolt` CLI
+  (`dolt login`) and the mount is read-only.
 - `none`: `file://` remotes for local use, with no credential at all.
 
 Version 1 covers `git+ssh://`, `s3://` (R2), `https://doltremoteapi.dolthub.com/…`
@@ -132,9 +136,10 @@ home paths, no unfixed security findings. `bd` usage metrics stay off.
 
 ## 7. Order of work
 
-1. **Spike, first.** DoltHub authentication against the pinned `bd`: pull,
-   authenticated edit, push, cold start. This decides `env` against the
-   credentials-file mount for DoltHub, and gates everything after it.
+1. **Spike, done 2026-12-30 (`ou-b7s.3`).** DoltHub authentication against
+   the pinned `bd`: pull, authenticated edit, push, cold start. Verdict:
+   a read-only credentials mount works end to end; the environment pair
+   does not. Cold start uses `bd init --remote`, not init then pull.
 2. Adapter dispatch and its tests, SSH path proven unchanged.
 3. The web app: read-only routes first, then write routes behind Access.
 4. Migrate local machines, retire deploy keys and the GitHub reference.
