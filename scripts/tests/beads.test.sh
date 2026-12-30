@@ -105,7 +105,7 @@ cat >"$T/bifrost" <<'FAKE'
 # It refuses what the program refuses, with exit 120: a command or a flag it does not know, a sync step of bd, a data
 # folder in a repository and a missing image.
 st="$FAKE_T/st"
-if [ "$1" = version ]; then echo "bifrost-beads ${FAKE_VERSION:-1}"; exit 0; fi
+if [ "$1" = version ]; then echo "bifrost-beads ${FAKE_VERSION:-2}"; exit 0; fi
 echo "$([ -n "${CONTAINER_HOST:-}" ] && echo engine || echo direct) $*" >>"$FAKE_T/log/program"
 refuse() { echo "bifrost-beads: $1" >&2; exit 120; }
 cmd="$1"; shift
@@ -402,10 +402,10 @@ fresh; touch "$T/data/not-sent"; run env BIFROST_BEADS_CMD="$T/bad/exit0" "$B" s
 check "status shows such a program and why, and takes over no mark" '[ $rc -eq 3 ] && has "$T/bad/exit0 is too old" && [ -e "$T/data/not-sent" ] && has "database:" && has "dashboard:"'
 fresh; cp "$T/bifrost" "$T/bad/relative"; cd "$T/bad" || exit 1; run env BIFROST_BEADS_CMD=./relative "$B" list; cd "$T" || exit 1
 check "a program that is named by no absolute path is refused" '[ $rc -eq 2 ] && has "not an absolute path" && no_log program && [ "$(runs)" -eq 0 ]'
-fresh; FAKE_VERSION=2 run "$B" list
+fresh; FAKE_VERSION=3 run "$B" list
 check "a newer number is good" '[ $rc -eq 0 ]'
 fresh; run "$B" status
-check "status shows the program and its number" 'has "program:    $T/bifrost (bifrost-beads 1)"'
+check "status shows the program and its number" 'has "program:    $T/bifrost (bifrost-beads 2)"'
 
 echo "== the old lock"
 old; flock "$T/data/lock" sleep 20 & held=$!; sleep 0.3; run "$B" status
@@ -479,7 +479,7 @@ fresh; rm -r "$T/data/.beads"; FAKE_BOOT_FAILS=1 run "$B" setup
 check "a first copy that the engine stopped names no command of the program" '[ $rc -eq 1 ] && has "the engine stopped the first copy at its limit" && fits'
 
 echo "== a refusal"
-fresh; FAKE_VERSION=1 FAKE_BD_RC=120 run "$B" create x
+fresh; FAKE_VERSION=2 FAKE_BD_RC=120 run "$B" create x
 check "exit 120: the command did not run, no sync" '[ $rc -eq 120 ] && has "did not run" && ! has "may not have run" && [ "$(verbs)" = bd ]'
 fresh; rm "$T/st/image"; run "$B" create x
 check "for a missing image it names setup" '[ $rc -eq 3 ] && has "did not run" && has "beads.sh setup"'
@@ -666,6 +666,32 @@ fresh; rm "$T/ssh/deploy"; agent off; tty $'n\n' "$B" setup
 check "only the .pub, and no agent that holds the key: setup never writes over it" '[ $rc -eq 3 ] && no_log ssh-keygen && has "left to do"'
 bare; FAKE_ENGINE_DOWN=1 tty $'y\n' "$B" setup
 check "an engine that does not answer stops setup before anything changes" '[ $rc -eq 2 ] && [ ! -e "$T/ssh" ] && no_log ssh-keygen'
+
+echo "== setup for other remotes"
+fresh; mkdir -p "$T/doltcreds"; rm -r "$T/data/.beads"
+run env TRACKER_REMOTE_KIND=dolthub TRACKER_REMOTE="https://doltremoteapi.dolthub.com/example-org/tracker" TRACKER_CREDS="$T/doltcreds" "$B" setup
+check "dolthub setup makes no key and no agent" '[ $rc -eq 0 ] && no_log ssh-keygen && no_log ssh-agent && no_log ssh-add && no_log gh && ! has "agent start"'
+check "dolthub setup clones with auth=creds, the creds folder and the remote" '[ "$(verbs)" = bootstrap ] && plogged "auth=creds" && plogged "creds=$T/doltcreds" && plogged "remote=https://doltremoteapi.dolthub.com/example-org/tracker"'
+fresh; rm -r "$T/data/.beads"
+run env TRACKER_REMOTE_KIND=dolthub TRACKER_REMOTE="https://doltremoteapi.dolthub.com/example-org/tracker" TRACKER_CREDS="$T/no-such-dolt" "$B" setup
+check "dolthub setup with no dolt credentials says to run dolt login, and clones nothing" '[ $rc -eq 3 ] && has "run dolt login" && no_log program && no_log ssh-keygen'
+cat >"$T/s3.json" <<EOT
+{"repository": "acme/tracker", "key": "$T/ssh/deploy", "socket": "$T/ssh/agent.sock", "data": "$T/data", "port": 8931, "actor": "tester", "remote_kind": "s3", "remote": "s3://example-bucket/tracker", "remote_env": "AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"}
+EOT
+fresh; rm -r "$T/data/.beads"
+run env TRACKER_CONFIG="$T/s3.json" AWS_ACCESS_KEY_ID=fake-secret-value AWS_SECRET_ACCESS_KEY=fake-secret-value "$B" setup
+check "s3 setup makes no key and no agent" '[ $rc -eq 0 ] && no_log ssh-keygen && no_log ssh-agent && no_log ssh-add && no_log gh'
+check "s3 setup passes env names only" '[ "$(verbs)" = bootstrap ] && plogged "auth=env" && plogged "env=AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY" && ! has fake-secret-value && ! plogged fake-secret-value'
+fresh; run env TRACKER_CONFIG="$T/s3.json" "$B" agent status
+check "a config with remote_kind, remote and remote_env is taken" '[ $rc -ne 2 ]'
+bare; tty $'y\nn\n' "$B" setup
+check "ssh setup unchanged: with no remote_kind, the key and agent steps still appear" '[ $rc -eq 0 ] && grep -q -- "-t ed25519" "$T/log/ssh-keygen" && grep -qF "$T/ssh/deploy" "$T/log/ssh-add" && [ "$(verbs)" = bootstrap ]'
+fresh; run "$B" status
+check "status names the ssh remote and its auth" 'has "remote:     ssh (ssh-agent)"'
+fresh; TRACKER_REMOTE_KIND=dolthub run "$B" status
+check "status names the dolthub remote and its auth" 'has "remote:     dolthub (creds)"'
+fresh; TRACKER_REMOTE_KIND=s3 run "$B" status
+check "status names the s3 remote and its auth" 'has "remote:     s3 (env)"'
 
 echo "== the image"
 tagged() { grep -qE "^tag localhost/ouroboric-beads:bd1\.4\.2-[0-9a-f]{12} localhost/ouroboric-beads:current$" "$T/log/podman"; }
