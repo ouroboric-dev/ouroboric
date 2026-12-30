@@ -1,0 +1,25 @@
+# Example Worker configuration. Copy to board/wrangler.toml and replace
+# every placeholder with the real deployment values. The file is run
+# from board/, so the paths below are relative to board/.
+
+name = "board"
+main = "./worker/src/index.ts"
+compatibility_date = "2026-12-30"
+
+[vars]
+# Cloudflare Access team subdomain (the <team> in
+# https://<team>.cloudflareaccess.com). The Worker fetches the team's
+# JWKS from there to verify write assertions.
+TEAM_DOMAIN = "example-team"
+# The Access application's audience tag, sent as the `aud` claim.
+AUDIENCE = "example-audience"
+# Base URL of the board Container's internal HTTP service.
+CONTAINER_URL = "https://container.example.test"
+# Seconds Worker-cached read responses stay fresh (default 30).
+BOARD_CACHE_TTL = "30"
+
+# The Container binding is deployment-specific: point wrangler at
+# ./container/Containerfile (see board/container/Containerfile) and
+# declare the instance, its /data volume and the read-only /tmp/.dolt
+# credential mount here when deploying. No credential value, account
+# name or home path belongs in this file.

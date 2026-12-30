@@ -1,0 +1,312 @@
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createBoardServer, ensureInitialized } from '../src/server.mjs';
+
+const STUB_BD = `#!/bin/sh
+printf '%s\\n' "$*" >> "$BD_STUB_LOG"
+printf 'actor=%s non_interactive=%s beads_dir=%s\\n' "$BEADS_ACTOR" "$BD_NON_INTERACTIVE" "$BEADS_DIR" >> "$BD_STUB_ENV_LOG"
+if [ "$1" = "dolt" ] && [ "$2" = "push" ] && [ "\${BD_STUB_PUSH_FAIL:-0}" = "1" ]; then
+  echo "push failed" >&2
+  exit 1
+fi
+if [ "$1" = "dolt" ] && [ "$2" = "pull" ] && [ "\${BD_STUB_PULL_FAIL:-0}" = "1" ]; then
+  echo "pull failed" >&2
+  exit 1
+fi
+if [ "$1" = "init" ]; then
+  mkdir -p "$BEADS_DIR"
+  touch "$BEADS_DIR/metadata.json"
+  echo '{"initialized":true}'
+  exit 0
+fi
+if [ "$1" = "metrics" ]; then
+  echo '{"metrics":"off"}'
+  exit 0
+fi
+if [ "$1" != "dolt" ] && [ "\${BD_STUB_REFUSE:-0}" = "1" ]; then
+  echo "invalid status: bogus" >&2
+  exit 1
+fi
+if [ "$1" != "dolt" ] && [ "\${BD_STUB_MAIN_FAIL:-0}" = "1" ]; then
+  echo "boom" >&2
+  exit 1
+fi
+case "$1" in
+  list) echo '[{"id":"bd-1","title":"First"}]' ;;
+  show) echo '{"id":"bd-42","title":"First"}' ;;
+  create) echo '{"id":"bd-99","title":"Created"}' ;;
+  update) echo '{"id":"bd-42","status":"in_progress"}' ;;
+  close) echo '{"id":"bd-42","status":"closed"}' ;;
+  *) echo '{"ok":true}' ;;
+esac
+`;
+
+let workDir;
+let binDir;
+let logFile;
+let envLogFile;
+let beadsDir;
+let server;
+let baseUrl;
+
+function argvLog() {
+  try {
+    return readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function envLog() {
+  try {
+    return readFileSync(envLogFile, 'utf8').trim().split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function resetStubFlags() {
+  delete process.env.BD_STUB_PUSH_FAIL;
+  delete process.env.BD_STUB_PULL_FAIL;
+  delete process.env.BD_STUB_REFUSE;
+  delete process.env.BD_STUB_MAIN_FAIL;
+}
+
+async function listen(srv) {
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${srv.address().port}`;
+}
+
+before(async () => {
+  workDir = mkdtempSync(join(tmpdir(), 'board-bridge-'));
+  binDir = join(workDir, 'bin');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(binDir, 'bd'), STUB_BD);
+  chmodSync(join(binDir, 'bd'), 0o755);
+  logFile = join(workDir, 'argv.log');
+  envLogFile = join(workDir, 'env.log');
+  beadsDir = join(workDir, 'beads');
+
+  server = createBoardServer({
+    env: {
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      BD_STUB_LOG: logFile,
+      BD_STUB_ENV_LOG: envLogFile,
+      BEADS_DIR: beadsDir,
+      HOME: workDir,
+    },
+  });
+  baseUrl = await listen(server);
+});
+
+after(async () => {
+  resetStubFlags();
+  await new Promise((resolve) => server.close(resolve));
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+describe('bridge reads', { concurrency: 1 }, () => {
+  test('a list read runs dolt pull before bd list, with the filters', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues?status=open&type=task&q=login`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), [{ id: 'bd-1', title: 'First' }]);
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'list --json --status open --type task --title-contains login',
+    ]);
+    const envLines = envLog();
+    assert.ok(envLines.length >= 2);
+    assert.ok(envLines.every((line) => line.includes('non_interactive=1')));
+    assert.ok(envLines.every((line) => line.includes(`beads_dir=${beadsDir}`)));
+  });
+
+  test('a single-issue read runs dolt pull before bd show', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: 'bd-42', title: 'First' });
+    assert.deepEqual(argvLog(), ['dolt pull', 'show --json bd-42']);
+  });
+
+  test('a failed pull on a read returns 502 and never runs the read command', async () => {
+    writeFileSync(logFile, '');
+    process.env.BD_STUB_PULL_FAIL = '1';
+    try {
+      const response = await fetch(`${baseUrl}/issues`);
+      assert.equal(response.status, 502);
+      assert.deepEqual(argvLog(), ['dolt pull']);
+    } finally {
+      resetStubFlags();
+    }
+  });
+
+  test('a bd failure on a read returns 502', async () => {
+    writeFileSync(logFile, '');
+    process.env.BD_STUB_MAIN_FAIL = '1';
+    try {
+      const response = await fetch(`${baseUrl}/issues`);
+      assert.equal(response.status, 502);
+      assert.deepEqual(argvLog(), ['dolt pull', 'list --json']);
+    } finally {
+      resetStubFlags();
+    }
+  });
+});
+
+describe('bridge writes', { concurrency: 1 }, () => {
+  test('a create runs pull, create, then push, and reports the bd actor', async () => {
+    writeFileSync(logFile, '');
+    writeFileSync(envLogFile, '');
+    const response = await fetch(`${baseUrl}/issues`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+      body: JSON.stringify({
+        title: 'Created',
+        type: 'task',
+        priority: 1,
+        labels: ['board', 'api'],
+        assignee: 'founder@example.test',
+      }),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { id: 'bd-99', title: 'Created' });
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'create --json --title Created --type task --priority 1 --labels board,api --assignee founder@example.test',
+      'dolt push',
+    ]);
+    assert.ok(envLog().every((line) => line.includes('actor=founder@example.test')));
+  });
+
+  test('a write whose push fails returns 502 and does not report success', async () => {
+    writeFileSync(logFile, '');
+    process.env.BD_STUB_PUSH_FAIL = '1';
+    try {
+      const response = await fetch(`${baseUrl}/issues`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Doomed' }),
+      });
+      assert.equal(response.status, 502);
+      const body = await response.json();
+      assert.equal('error' in body, true);
+      assert.equal('id' in body, false);
+      assert.deepEqual(argvLog(), [
+        'dolt pull',
+        'create --json --title Doomed',
+        'dolt push',
+      ]);
+    } finally {
+      resetStubFlags();
+    }
+  });
+
+  test('a patch runs pull, update with status, labels and assignee, then push', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+      body: JSON.stringify({
+        status: 'in_progress',
+        labels: ['board'],
+        assignee: 'founder@example.test',
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: 'bd-42', status: 'in_progress' });
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'update --json bd-42 --status in_progress --set-labels board --assignee founder@example.test',
+      'dolt push',
+    ]);
+  });
+
+  test('a close runs pull, close, then push', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'done' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: 'bd-42', status: 'closed' });
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'close --json bd-42 --reason done',
+      'dolt push',
+    ]);
+  });
+
+  test('a bd refusal on a write returns 422', async () => {
+    writeFileSync(logFile, '');
+    process.env.BD_STUB_REFUSE = '1';
+    try {
+      const response = await fetch(`${baseUrl}/issues/bd-42`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'bogus' }),
+      });
+      assert.equal(response.status, 422);
+      assert.deepEqual(argvLog(), [
+        'dolt pull',
+        'update --json bd-42 --status bogus',
+      ]);
+    } finally {
+      resetStubFlags();
+    }
+  });
+
+  test('a create without a title returns 422 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'task' }),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('a patch with no change returns 422 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+});
+
+describe('cold start', () => {
+  test('an uninitialized BEADS_DIR runs bd init --remote then bd metrics off, once', async () => {
+    const coldDir = join(workDir, 'cold-beads');
+    const coldLog = join(workDir, 'cold-argv.log');
+    const coldEnvLog = join(workDir, 'cold-env.log');
+    const coldEnv = {
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      BD_STUB_LOG: coldLog,
+      BD_STUB_ENV_LOG: coldEnvLog,
+      BEADS_DIR: coldDir,
+      HOME: workDir,
+      BOARD_REMOTE: 'https://example.test/tracker',
+    };
+    await ensureInitialized(coldEnv);
+    assert.deepEqual(readFileSync(coldLog, 'utf8').trim().split('\n'), [
+      'init --remote https://example.test/tracker',
+      'metrics off',
+    ]);
+
+    await ensureInitialized(coldEnv);
+    assert.deepEqual(readFileSync(coldLog, 'utf8').trim().split('\n'), [
+      'init --remote https://example.test/tracker',
+      'metrics off',
+    ]);
+  });
+});

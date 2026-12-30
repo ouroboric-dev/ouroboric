@@ -1,0 +1,210 @@
+import { afterEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
+import worker, { verifyAccessAssertion } from '../src/index.ts';
+
+const TEAM_DOMAIN = 'example-team';
+const AUDIENCE = 'example-audience';
+const CONTAINER_URL = 'https://container.example.test';
+const JWKS_URL = `https://${TEAM_DOMAIN}.cloudflareaccess.com/cdn-cgi/access/certs`;
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicExponent: 0x10001,
+});
+const KID = 'test-key-1';
+const jwk = {
+  ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+  kid: KID,
+  alg: 'RS256',
+  use: 'sig',
+};
+
+function base64url(input: string | Buffer): string {
+  return Buffer.from(input).toString('base64url');
+}
+
+function signAssertion(overrides: Record<string, unknown> = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = { alg: 'RS256', typ: 'JWT', kid: KID };
+  const payload: Record<string, unknown> = {
+    aud: AUDIENCE,
+    exp: now + 3600,
+    iat: now,
+    iss: `https://${TEAM_DOMAIN}.cloudflareaccess.com`,
+    sub: 'user-1',
+    email: 'founder@example.test',
+    ...overrides,
+  };
+  const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
+  const signature = cryptoSign('sha256', Buffer.from(unsigned, 'ascii'), privateKey);
+  return `${unsigned}.${base64url(signature)}`;
+}
+
+function jwksFetch(): typeof fetch {
+  return (async (input: string | URL | Request) => {
+    const url = String(input);
+    assert.equal(url, JWKS_URL);
+    return Response.json({ keys: [jwk] });
+  }) as typeof fetch;
+}
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+function stubContainerFetch(calls: Array<{ url: string; init?: RequestInit }>) {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url === JWKS_URL) {
+      return Response.json({ keys: [jwk] });
+    }
+    calls.push({ url, init });
+    return Response.json([{ id: 'bd-1', title: 'First' }], { status: 200 });
+  }) as typeof fetch;
+}
+
+const env = {
+  TEAM_DOMAIN,
+  AUDIENCE,
+  CONTAINER_URL,
+  BOARD_CACHE_TTL: '30',
+};
+
+describe('verifyAccessAssertion', () => {
+  test('a valid assertion verifies and returns its claims', async () => {
+    const claims = await verifyAccessAssertion(signAssertion(), TEAM_DOMAIN, AUDIENCE, jwksFetch());
+    assert.equal(claims.email, 'founder@example.test');
+    assert.equal(claims.sub, 'user-1');
+  });
+
+  test('an expired assertion is rejected', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await assert.rejects(
+      verifyAccessAssertion(signAssertion({ exp: now - 60 }), TEAM_DOMAIN, AUDIENCE, jwksFetch()),
+    );
+  });
+
+  test('a wrong-audience assertion is rejected', async () => {
+    await assert.rejects(
+      verifyAccessAssertion(signAssertion({ aud: 'some-other-audience' }), TEAM_DOMAIN, AUDIENCE, jwksFetch()),
+    );
+  });
+
+  test('a missing assertion is rejected without fetching the JWKS', async () => {
+    let fetched = false;
+    const fetchStub = (async () => {
+      fetched = true;
+      return Response.json({ keys: [jwk] });
+    }) as typeof fetch;
+    await assert.rejects(verifyAccessAssertion('', TEAM_DOMAIN, AUDIENCE, fetchStub));
+    assert.equal(fetched, false);
+  });
+});
+
+describe('worker routes', () => {
+  test('a write route without an assertion returns 401 and never calls the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Nope' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(calls, []);
+  });
+
+  test('a write route with an expired assertion returns 401 and never calls the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const now = Math.floor(Date.now() / 1000);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion({ exp: now - 60 }),
+        },
+        body: JSON.stringify({ title: 'Nope' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(calls, []);
+  });
+
+  test('a write route with a valid assertion forwards the identity email as the actor', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion(),
+        },
+        body: JSON.stringify({ title: 'From the board' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${CONTAINER_URL}/issues`);
+    const headers = new Headers(calls[0].init?.headers);
+    assert.equal(headers.get('x-beads-actor'), 'founder@example.test');
+  });
+
+  test('a read route without an assertion is forwarded to the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues?status=open&type=task&q=login`, { method: 'GET' }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), [{ id: 'bd-1', title: 'First' }]);
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      [`${CONTAINER_URL}/issues?status=open&type=task&q=login`],
+    );
+  });
+
+  test('a single-issue read is forwarded to the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues/bd-42`, { method: 'GET' }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      [`${CONTAINER_URL}/issues/bd-42`],
+    );
+  });
+
+  test('a known path with the wrong method returns 405 without calling the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, { method: 'DELETE' }),
+      env,
+    );
+    assert.equal(response.status, 405);
+    assert.deepEqual(calls, []);
+  });
+
+  test('unknown paths return 404 without calling the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(new Request(`${CONTAINER_URL}/api/nope`, { method: 'GET' }), env);
+    assert.equal(response.status, 404);
+    assert.deepEqual(calls, []);
+  });
+});
