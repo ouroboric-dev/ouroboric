@@ -39,33 +39,42 @@ Do not repeat it here.
 Use these sections, in this order.
 Mark required sections as required.
 Omit a section only when its condition does not apply.
+`bd lint` checks only a subset of this template, by type.
+For a `bug` it checks `Steps to Reproduce` and `Acceptance Criteria`.
+For a `task` or a `feature` it checks `Acceptance Criteria`.
+For an `epic` it checks `Success Criteria` (or `Acceptance Criteria`).
+For a `chore` it checks none.
+A lint pass does not mean the item follows this template.
+The full template still applies.
 
-1. `## Why` (required).
+1. `## Why` (required, for every type).
    State the problem and what changes when the work lands.
 2. `## Steps to Reproduce` (bugs only).
    Give the steps that show the fault, in order.
-3. `## Design`.
+3. `## Design` (every type except `epic` and `chore`).
    State how the work is done.
    Mark the design as open to change.
    Keep design separate from acceptance criteria.
    Upstream Beads' `ISSUE_CREATION.md` makes the same design-versus-acceptance distinction.
-4. `## Wanted / Now`.
+4. `## Wanted / Now` (bugs, tasks and features; omit for `epic` and `chore`).
    State what is wanted now.
    State what holds now.
-5. `## Acceptance Criteria` (required).
+   Omit it for an `epic`: `Success Criteria` covers it.
+5. `## Acceptance Criteria` (required, for every type).
    Use `- [ ]` for each criterion.
    Make each criterion something that can be seen or measured.
    Write the failing test first.
    Keep acceptance stable when the design changes.
 6. `## Success Criteria` (epics only).
    State how a reader can tell the epic is done.
-7. `## Decided`.
+7. `## Decided` (only when a decision was made).
    Name who decided and the date.
-8. `## Not part of this`.
+   Omit it when nothing was decided.
+8. `## Not part of this` (only when work is explicitly excluded).
    List excluded work with item ids.
-9. `## Where`.
+9. `## Where` (only when permanent, commit-pinned locations exist to link).
    Link permanent, commit-pinned locations only.
-10. `## Related`.
+10. `## Related` (only when related items exist).
     Link related items by id.
 
 ## 4. Title rule
