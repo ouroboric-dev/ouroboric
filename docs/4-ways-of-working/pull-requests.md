@@ -26,7 +26,11 @@ scripts/pr-open.sh gleipnir --base main --head my-branch --title "..." --body-fi
 ```
 
 A push rejected for missing permission is a stop-and-report: stop the work and report it. Never push
-with personal credentials instead. The bot's write token reaches only the repos named on the command
+with personal credentials instead.
+
+`pr-open.sh` runs `pre-commit` on the files the pull request changes before it creates anything, so a lint or
+general error fails fast here instead of in CI. Install the hook once with `pre-commit install` in the main
+checkout: worktrees share its hooks, and a commit there then runs the same checks. The bot's write token reaches only the repos named on the command
 line, and a rejected push means the permission the task needs was not granted.
 
 Workflow changes land the same way: a pull request, opened by the bot, with a human's approval. The
@@ -105,6 +109,10 @@ scripts/pr-stack.sh link gleipnir 42 43
 `check` reports whether stacking is on for the repo; `link` joins open pull requests into a stack,
 bottom to top. A stacked pull request is opened without auto-merge: no ruleset requires an approval
 on a non-default base, so a human merges it. Where the opt-in is absent, stacking is off.
+
+`pr-open.sh` refuses a second independent pull request on the default branch while one is open and
+stacking is on, before anything is created: open the new one stacked on the open one's branch instead.
+A setting that cannot be read refuses too, since an unreadable setting is not a setting that is off.
 
 ## 4. Pointer bumps after merges
 
