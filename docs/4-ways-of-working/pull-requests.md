@@ -106,6 +106,10 @@ scripts/pr-stack.sh link gleipnir 42 43
 bottom to top. A stacked pull request is opened without auto-merge: no ruleset requires an approval
 on a non-default base, so a human merges it. Where the opt-in is absent, stacking is off.
 
+`pr-open.sh` refuses a second independent pull request on the default branch while one is open and
+stacking is on, before anything is created: open the new one stacked on the open one's branch instead.
+A setting that cannot be read refuses too, since an unreadable setting is not a setting that is off.
+
 ## 4. Pointer bumps after merges
 
 A leaf pull request's merge is followed by a pointer bump in its parent repo: the submodule pointer

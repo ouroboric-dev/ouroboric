@@ -9,6 +9,10 @@
 # It arms auto-merge only when the PR's base is the repo's default branch, the one branch whose ruleset requires
 # an approval. A stacked PR, whose base is another branch, stays open without auto-merge (exit 0): armed, it
 # would merge into that branch with no human.
+# When stacked pull requests are on for the repo and another pull request is open, it refuses (exit 2, nothing
+# created) a second independent pull request on the default branch: open the new one stacked on the open one's
+# branch instead, then scripts/pr-stack.sh link. The setting is pr-stack.sh check's to say: exit 0 on, exit 3 off,
+# anything else refuses, since a setting that cannot be read is not a setting that is off.
 # Prints the PR's URL. Agent-run.
 #   pr-open.sh <repo> [gh pr create arguments...]
 #   pr-open.sh gleipnir --base main --head my-branch --title "..." --body-file body.md
@@ -21,6 +25,40 @@ die() { echo "pr-open: $*" >&2; exit 2; }
 repo="$1"; shift
 [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad repo: $repo"
 
+# The base and head the caller asked for, in either form gh takes: --base main, or --base=main.
+base="" head=""
+rest=("$@"); i=0
+while [ "$i" -lt "${#rest[@]}" ]; do
+  case "${rest[$i]}" in
+    --base) i=$((i + 1)); [ "$i" -lt "${#rest[@]}" ] || die "usage: --base needs a value"; base="${rest[$i]}" ;;
+    --base=*) base="${rest[$i]#--base=}" ;;
+    --head) i=$((i + 1)); [ "$i" -lt "${#rest[@]}" ] || die "usage: --head needs a value"; head="${rest[$i]}" ;;
+    --head=*) head="${rest[$i]#--head=}" ;;
+  esac
+  i=$((i + 1))
+done
+
+default="$("$HERE/as-bot.sh" "$repo" gh repo view "$ORG/$repo" --json defaultBranchRef -q .defaultBranchRef.name)" || exit $?
+# A pull request on the default branch, when stacks are on and one is already open, is a stack that was opened
+# independently. Refuse it here, before anything is created; a base that is not the default branch is already
+# stacked, and stacks off is the old way.
+if [ -z "$base" ] || [ "$base" = "$default" ]; then
+  if check_out="$("$HERE/pr-stack.sh" check "$repo" 2>&1)"; then
+    open="$("$HERE/as-bot.sh" --read "$repo" gh pr list --repo "$ORG/$repo" --state open --json number,headRefName)" \
+      || die "cannot read the open pull requests of $repo"
+    others="$(printf '%s' "$open" | jq -r --arg h "$head" '.[] | select(.headRefName != $h) | "\(.number) \(.headRefName)"')" \
+      || die "cannot read the open pull requests of $repo"
+    if [ -n "$others" ]; then
+      nums="$(printf '%s\n' "$others" | cut -d' ' -f1 | sed 's/^/#/' | paste -sd', ' -)"
+      first="$(printf '%s\n' "$others" | head -n 1 | cut -d' ' -f2)"
+      die "stacked pull requests are on for $repo and $nums are open: open this one stacked on $first with --base $first, then scripts/pr-stack.sh link $repo <bottom number> <new number>, or wait for the open one to merge"
+    fi
+  else
+    rc=$?
+    [ "$rc" = 3 ] || die "cannot tell whether stacked pull requests are on for $repo: $check_out"
+  fi
+fi
+
 out="$("$HERE/as-bot.sh" "$repo" gh pr create --repo "$ORG/$repo" "$@")" || exit $?
 url="$(printf '%s\n' "$out" | grep -Eo 'https://[^[:space:]]+/pull/[0-9]+' | tail -1 || true)"
 [ -n "$url" ] || die "gh pr create printed no pull request URL: $out"
@@ -30,7 +68,6 @@ echo "$url"
 # would merge there, with no human, the moment its checks pass: auto-merge is armed only when the base is the
 # default branch.
 base="$("$HERE/as-bot.sh" "$repo" gh pr view "$url" --repo "$ORG/$repo" --json baseRefName -q .baseRefName)" || exit $?
-default="$("$HERE/as-bot.sh" "$repo" gh repo view "$ORG/$repo" --json defaultBranchRef -q .defaultBranchRef.name)" || exit $?
 if [ -z "$base" ] || [ "$base" != "$default" ]; then
   {
     echo "pr-open: auto-merge is not armed: the base '$base' is not the default branch '$default', and no ruleset"
