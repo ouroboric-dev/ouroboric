@@ -399,6 +399,7 @@ only_flags() { # "FLAG FLAG..." ARGS...: true when each argument that starts wit
 }
 reads() {
   local a
+  for a in "$@"; do case "$a" in --help | -h) return 0 ;; esac; done # help prints usage and changes nothing, whatever command precedes it
   while [ $# -gt 0 ]; do case "$1" in --json | -q | --quiet | -v | --verbose | --no-color) shift ;; *) break ;; esac; done
   a="${1:-}"; [ $# -eq 0 ] || shift
   case "$a" in

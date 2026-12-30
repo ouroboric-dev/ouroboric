@@ -264,7 +264,8 @@ check "a socket path that is another file is never removed" '[ $rc -ne 0 ] && [ 
 echo "== bd: reading and changing"
 for c in list show ready blocked search query count graph children history diff stale stats types statuses where info version help prime export duplicates memories recall lint \
   "comments x" "dep tree x" "dep list x" "dep cycles" "label list x" "label list-all" "config get x" "config list" "conflicts list" "conflicts show" "epic status" "dolt remote list" "kv get x" "dep cycles --json" "graph check" "conflicts show x" \
-  "doctor" "doctor --check pollution" "doctor --check=pollution --json" "doctor --deep -v" "--json list" "-q ready" "ready --json -n 5" "ready --label=x --explain" "duplicates --json" "comments list" "comments --json x" "comments x --local-time"; do
+  "doctor" "doctor --check pollution" "doctor --check=pollution --json" "doctor --deep -v" "--json list" "-q ready" "ready --json -n 5" "ready --label=x --explain" "duplicates --json" "comments list" "comments --json x" "comments x --local-time" \
+  "create --help" "update --help" "close -h" "dep add --help" "create -h" "ready --claim --help" "--json create --help"; do
   fresh
   # shellcheck disable=SC2086 # the words of the command
   run "$B" $c
