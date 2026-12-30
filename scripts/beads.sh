@@ -11,7 +11,9 @@
 #                                       login), builds the image when its tag is missing, tags it
 #                                       localhost/ouroboric-beads:current (what a factory.yaml names), clones the database when there
 #                                       is none, and offers the autostart (--autostart: installs it without asking). It
-#                                       prints what it did and what is left; exit 3 when a step is left to you
+#                                       prints what it did and what is left; exit 3 when a step is left to you. For a
+#                                       remote_kind of dolthub or s3 there are no key, agent or GitHub steps: dolthub uses the
+#                                       folder of `dolt login`, s3 the variable names of remote_env
 #   beads.sh setup --check-host-key     only compare the pinned host key with https://api.github.com/meta (exit 1 when
 #                                       they differ); it never changes the file
 #   beads.sh agent start|stop|status    the SSH agent that holds the deploy key and nothing else; start asks for the
@@ -43,6 +45,10 @@
 #   TRACKER_SOCKET  socket       ~/.ssh/task-tracker-agent.sock
 #   TRACKER_DATA    data         ${XDG_DATA_HOME:-~/.local/share}/ouroboric/beads (holds .beads/)
 #   TRACKER_PORT    port         8930
+#   TRACKER_REMOTE_KIND remote_kind ssh, dolthub or s3 (default ssh)
+#   TRACKER_REMOTE  remote       for dolthub: https://doltremoteapi.dolthub.com/…; for s3: s3://bucket/path
+#   TRACKER_CREDS   creds        ~/.dolt (the folder `dolt login` writes, for dolthub)
+#   TRACKER_REMOTE_ENV remote_env comma-separated variable names for s3 (never values)
 #   BEADS_ACTOR     actor        agent (the name bd records with a change; dashboard for the dashboard)
 # The config file is JSON: TRACKER_CONFIG, else scripts/beads/local/beads.json of this checkout, else of the umbrella's
 # main checkout (a worktree has none). Git ignores it; the example is scripts/beads/examples/beads.json.
@@ -117,8 +123,8 @@ elif [ ! -f "$config" ]; then
 fi
 if [ -n "$config" ]; then
   command -v jq >/dev/null 2>&1 || die "jq is not installed; it reads $config" 2
-  jq -e 'type == "object" and (keys - ["repository","key","socket","data","port","actor"] == []) and all(.[]; type == "string" or type == "number")' \
-    "$config" >/dev/null 2>&1 || die "$config must be one JSON object with only the keys repository, key, socket, data, port and actor" 2
+  jq -e 'type == "object" and (keys - ["repository","key","socket","data","port","actor","remote_kind","remote","creds","remote_env"] == []) and all(.[]; type == "string" or type == "number")' \
+    "$config" >/dev/null 2>&1 || die "$config must be one JSON object with only the keys repository, key, socket, data, port, actor, remote_kind, remote, creds and remote_env" 2
 fi
 setting() { # KEY DEFAULT: the config file's value, else DEFAULT; a leading ~/ is the home folder
   local v=""
@@ -134,11 +140,39 @@ SOCK="${TRACKER_SOCKET:-$(setting socket "$HOME/.ssh/task-tracker-agent.sock")}"
 DATA="${TRACKER_DATA:-$(setting data "${XDG_DATA_HOME:-$HOME/.local/share}/ouroboric/beads")}"
 PORT="${TRACKER_PORT:-$(setting port 8930)}"
 ACTOR="${BEADS_ACTOR:-$(setting actor "")}"
+# The remote: ssh is the GitHub repository of REPO; dolthub and s3 name their own remote.
+remote_kind() { # TRACKER_REMOTE_KIND, else the config key remote_kind, else ssh
+  local v="${TRACKER_REMOTE_KIND:-}"
+  [ -n "$v" ] || v="$(setting remote_kind ssh)"
+  printf '%s\n' "$v"
+}
+remote_auth() { # the auth of the remote kind: ssh-agent, creds or env
+  case "$(remote_kind)" in
+    dolthub) echo creds ;; s3) echo env ;; *) echo ssh-agent ;;
+  esac
+}
+KIND="$(remote_kind)"
+case "$KIND" in
+  ssh | dolthub | s3) ;;
+  *) die "the remote kind '$KIND' is not ssh, dolthub or s3 (TRACKER_REMOTE_KIND, or remote_kind in the config file)" 2 ;;
+esac
+REMOTE_URL="${TRACKER_REMOTE:-$(setting remote "")}"
+CREDS="${TRACKER_CREDS:-$(setting creds "$HOME/.dolt")}"
+REMOTE_ENV="${TRACKER_REMOTE_ENV:-$(setting remote_env "")}"
+if [ -n "$REMOTE_ENV" ]; then # names only: a value would carry an = or a control character, and must not be printed
+  IFS=',' read -ra _env_names <<<"$REMOTE_ENV"
+  for _env_name in "${_env_names[@]}"; do
+    [[ "$_env_name" =~ ^[A-Z_][A-Z0-9_]*$ ]] || die "remote_env names a value, not an environment variable name (TRACKER_REMOTE_ENV, or remote_env in the config file)" 2
+  done
+  unset _env_names _env_name
+fi
 [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*$ ]] || die "the repository '$REPO' is not <owner>/<name>" 2
 [[ "$ACTOR" != *$'\n'* ]] || die "the actor has a line break" 2
 check_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ] || die "the port '$1' is not a number from 1 to 65535" 2; }
 check_port "$PORT"
-for p in "$KEY" "$SOCK" "$DATA"; do # a colon would split podman's -v; the others would need quotes in the systemd unit
+paths=("$KEY" "$SOCK" "$DATA")
+[ "$KIND" = dolthub ] && paths+=("$CREDS") # the creds folder is a -v mount too
+for p in "${paths[@]}"; do # a colon would split podman's -v; the others would need quotes in the systemd unit
   case "$p" in
     *[:\"\'\\%\$\`]* | *$'\n'*) die "the path '$p' has a character this script does not take (: \" ' \\ % \$ \` or a line break)" 2 ;;
     /*) ;;
@@ -279,7 +313,7 @@ build_program() { # the command that builds it, from the checkout of yggdrasil w
   if ygg="$(type -P ygg)"; then out="$(printf %q "$(dirname "$ygg")/bifrost-beads")"; else out='"$(go env GOPATH)/bin/bifrost-beads"'; fi
   printf 'go build -C %q -o %s ./trackers/beads/cmd/bifrost-beads' "$(dirname "$YGG_SCRIPTS")/integrations/bifrost" "$out"
 }
-NEED_INTERFACE=1 # of `bifrost-beads version`
+NEED_INTERFACE=2 # of `bifrost-beads version` (2 adds the auth dispatch: creds and env)
 PROGRAM_IS="" PROGRAM_NUMBER="" PROGRAM_WHY=""
 have_program() { # true when PROGRAM is one that this script can use; else PROGRAM_WHY says why not
   local line rc=0
@@ -309,11 +343,20 @@ need_outside_repository() {
 # The settings of an entry that syncs. PSET is for the containers; HSET only for the marks, which need no engine.
 HSET=(--scope "$DATA" --set sync=yes)
 PSET=()
-container_settings() { # after need_agent, so the public key is there
-  local print
-  print="$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')"
-  PSET=(--scope "$DATA" --set run=container --set "image=$IMAGE" --set "name=$NAME" --set "actor=${ACTOR:-agent}"
-    --set "socket=$SOCK" --set "remote=git+ssh://git@github.com/$REPO.git" --set "fingerprint=$print")
+container_settings() { # after need_agent, so the public key is there (ssh only; the other kinds need no agent)
+  case "$KIND" in
+    dolthub)
+      PSET=(--scope "$DATA" --set run=container --set "image=$IMAGE" --set "name=$NAME" --set "actor=${ACTOR:-agent}"
+        --set auth=creds --set "creds=$CREDS" --set "remote=$REMOTE_URL") ;;
+    s3)
+      PSET=(--scope "$DATA" --set run=container --set "image=$IMAGE" --set "name=$NAME" --set "actor=${ACTOR:-agent}"
+        --set auth=env --set "env=$REMOTE_ENV" --set "remote=$REMOTE_URL") ;;
+    *)
+      local print
+      print="$(ssh-keygen -lf "$KEY.pub" | awk '{print $2}')"
+      PSET=(--scope "$DATA" --set run=container --set "image=$IMAGE" --set "name=$NAME" --set "actor=${ACTOR:-agent}"
+        --set "socket=$SOCK" --set "remote=git+ssh://git@github.com/$REPO.git" --set "fingerprint=$print") ;;
+  esac
 }
 program() { "$engine_sh" run -- "$PROGRAM" "$@"; } # COMMAND ARGS...: in the engine's environment
 # An earlier version of this script marked an unsent change in the data folder, under a lock file there. Its files are
@@ -440,7 +483,7 @@ bd_command() {
   esac
   need_outside_repository
   need_program
-  need_agent
+  [ "$KIND" = ssh ] && need_agent # the other kinds need no agent
   need_database
   container_settings
   old_mark
@@ -495,7 +538,7 @@ dash_start() { # PORT WRITE
   [ -z "$2" ] || mode=()
   need_outside_repository
   [ -z "$2" ] || need_program
-  need_agent
+  [ "$KIND" = ssh ] && need_agent # the other kinds need no agent
   need_database
   old_mark
   if dash_running; then tend_dashboard; say "the dashboard is already running on http://$(pm container port "$DASH" 3000); to change it, run $(self) dashboard stop first"; return 0; fi
@@ -540,7 +583,7 @@ ask_github() {
 build_image() {
   local src base="localhost/$NAME-base:$RECIPE_ID" p
   local limits=(--cpu-period 100000 --cpu-quota 400000 --memory 4g)
-  need_agent # a build runs containers too
+  [ "$KIND" = ssh ] && need_agent # a build runs containers too; the other kinds need no agent
   src="$(mktemp -d)"
   # shellcheck disable=SC2064 # the folder of now
   trap "rm -rf -- $(printf '%q' "$src")" EXIT
@@ -556,11 +599,43 @@ build_image() {
     --build-arg "BD_SHA256_AMD64=$BD_SHA256_AMD64" --build-arg "BD_SHA256_ARM64=$BD_SHA256_ARM64" -f "$src/Dockerfile" "$src" || die "the build failed"
   pm build "${limits[@]}" --pull=never -t "$IMAGE" --build-arg "BASE=$base" -f "$RECIPE/Containerfile" "$RECIPE" || die "the build failed"
 }
-clone_database() { # bifrost-beads moves the copy into place only when it is whole and a sync would run with it
+clone_database() { # REMOTE-LABEL: bifrost-beads moves the copy into place only when it is whole and a sync would run with it
   mkdir -p "$DATA"
   container_settings
   { program bootstrap "${PSET[@]}" 2>&1 | sed -u '/^bifrost-beads: /s/bootstrap/the first copy/g'; } >&2 ||
-    die "the database could not be cloned from $REPO"
+    die "the database could not be cloned from ${1:-$REPO}"
+}
+finish_setup() {
+  [ "${#LEFT[@]}" -gt 0 ] || { say "setup is done; try: $(self) ready"; return 0; }
+  say "left to do:"
+  for x in "${LEFT[@]}"; do echo "  - $x"; done
+  return 3
+}
+setup_remote() { # KIND: dolthub or s3. No key, no agent, no GitHub: the remote's own credential is the only one.
+  local creds_ok=1 env_ok=1
+  case "$1" in
+    dolthub)
+      if [ -d "$CREDS" ]; then say "credentials: $CREDS is there"
+      else left "run dolt login, then: $(self) setup"; creds_ok=0; fi ;;
+    s3)
+      if [ -n "$REMOTE_ENV" ]; then say "credentials: the variable names of remote_env"
+      else left "set remote_env (comma-separated variable names, no values) in the config file, then run: $(self) setup"; env_ok=0; fi ;;
+  esac
+  [ -n "$REMOTE_URL" ] || left "set the remote (TRACKER_REMOTE, or remote in the config file), then run: $(self) setup"
+
+  if exists image "$IMAGE"; then say "image: $IMAGE is there"
+  else build_image; say "image: built $IMAGE"; fi
+  if exists image "$IMAGE"; then
+    if pm tag "$IMAGE" "$STABLE"; then say "image: tagged $STABLE"
+    else left "give the image its stable tag $STABLE: $(self) setup"; fi
+  fi
+
+  if [ -d "$DATA/.beads" ]; then say "database: $DATA is there"
+  elif [ "$creds_ok" -eq 0 ] || [ "$env_ok" -eq 0 ] || [ -z "$REMOTE_URL" ]; then
+    left "clone the database, when the steps above are done: $(self) setup"
+  else clone_database "$REMOTE_URL"; say "database: cloned $REMOTE_URL into $DATA"; fi
+
+  finish_setup
 }
 setup() { # AUTOSTART
   local add rc x
@@ -568,6 +643,12 @@ setup() { # AUTOSTART
   need_program
   "$engine_sh" check >/dev/null || die "the engine does not answer; nothing was changed" 2
   say "engine: it answers"
+
+  rc=0
+  case "$KIND" in
+    dolthub | s3) setup_remote "$KIND" || rc=$?; return "$rc" ;;
+    ssh) ;;
+  esac
 
   if [ -e "$KEY" ]; then say "key: $KEY is there"
   elif [ -e "$KEY.pub" ]; then say "key: only $KEY.pub is here, so another agent must hold the key"
@@ -613,7 +694,7 @@ setup() { # AUTOSTART
   fi
 
   if [ -d "$DATA/.beads" ]; then say "database: $DATA is there"
-  elif [ "$GH" = tracker ]; then clone_database; say "database: cloned $REPO into $DATA"
+  elif [ "$GH" = tracker ]; then clone_database "$REPO"; say "database: cloned $REPO into $DATA"
   elif [ "$GH" = none ]; then left "$REPO holds no tracker (no refs/dolt/data): check the repository's name. This script does not start a new tracker"
   else left "clone the database, when the steps above are done: $(self) setup"; fi
 
@@ -625,10 +706,7 @@ setup() { # AUTOSTART
   else say "autostart: not installed (optional: $(self) agent autostart on)"; fi
   [ "$rc" -eq 0 ] || left "the autostart, see above"
 
-  [ "${#LEFT[@]}" -gt 0 ] || { say "setup is done; try: $(self) ready"; return 0; }
-  say "left to do:"
-  for x in "${LEFT[@]}"; do echo "  - $x"; done
-  return 3
+  finish_setup
 }
 # stable_status MISSING: says when the stable tag, which a factory.yaml names, is not the image of the recipe. MISSING
 # is 1 when that image is not built.
@@ -647,9 +725,10 @@ stable_status() {
 show_status() {
   local rc=0 last="never" img=0 out unsent
   need_outside_repository
+  echo "remote:     $KIND ($(remote_auth))"
   agent_state
   echo "agent:      $WHY"
-  [ "$AG" = ready ] || rc=3
+  if [ "$KIND" = ssh ] && [ "$AG" != ready ]; then rc=3; fi # the other kinds need no agent
   pm image exists "$IMAGE" >/dev/null 2>&1 || img=$?
   case "$img" in
     0) echo "image:      $IMAGE" ;;
@@ -693,7 +772,7 @@ case "$cmd" in
     esac ;;
   sync)
     [ $# -eq 1 ] || bad_usage
-    need_outside_repository; need_program; need_agent; need_database
+    need_outside_repository; need_program; [ "$KIND" = ssh ] && need_agent; need_database
     engine_ok || die "the engine does not answer; nothing was synced" 2
     container_settings; old_mark; tend_dashboard
     sync_now ;;
