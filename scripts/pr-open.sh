@@ -13,6 +13,9 @@
 # created) a second independent pull request on the default branch: open the new one stacked on the open one's
 # branch instead, then scripts/pr-stack.sh link. The setting is pr-stack.sh check's to say: exit 0 on, exit 3 off,
 # anything else refuses, since a setting that cannot be read is not a setting that is off.
+# Before creating, it runs pre-commit on the files this pull request changes, so a lint or general error fails
+# fast here, not in CI after the pull request is open. Run it from the pull request's worktree, where HEAD is its
+# branch. PR_OPEN_PRECOMMIT names the pre-commit binary (default: pre-commit on PATH).
 # Prints the PR's URL. Agent-run.
 #   pr-open.sh <repo> [gh pr create arguments...]
 #   pr-open.sh gleipnir --base main --head my-branch --title "..." --body-file body.md
@@ -57,6 +60,15 @@ if [ -z "$base" ] || [ "$base" = "$default" ]; then
     rc=$?
     [ "$rc" = 3 ] || die "cannot tell whether stacked pull requests are on for $repo: $check_out"
   fi
+fi
+
+# Fail fast on the same hooks CI runs, on the files this pull request changes. A finding here is fixed before
+# the pull request exists, not after CI reports it.
+precommit="${PR_OPEN_PRECOMMIT:-pre-commit}"
+command -v -- "$precommit" >/dev/null 2>&1 || die "pre-commit is not installed: install it, then 'pre-commit install' once in the main checkout (worktrees share its hooks), and run pr-open.sh again"
+if ! "$precommit" run --from-ref "${base:-$default}" --to-ref HEAD; then
+  echo "pr-open: pre-commit failed: fix the findings above, then run pr-open.sh again; nothing was created" >&2
+  exit 1
 fi
 
 out="$("$HERE/as-bot.sh" "$repo" gh pr create --repo "$ORG/$repo" "$@")" || exit $?

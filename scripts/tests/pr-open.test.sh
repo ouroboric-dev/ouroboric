@@ -37,16 +37,24 @@ case "$args" in
 esac
 FAKE
 chmod +x "$T/s/pr-open.sh" "$T/s/pr-stack.sh" "$T/s/as-bot.sh"
-export FAKE_LOG="$T/log" OUROBORIC_HOME="$T/home" YGG_SCRIPTS_FROM="$HERE/.."
+mkdir -p "$T/bin"
+cat > "$T/bin/pre-commit" <<'FAKE'
+#!/usr/bin/env bash
+printf 'pre-commit %s\n' "$*" >> "$FAKE_LOG"
+exit "${FAKE_PRECOMMIT_RC:-0}"
+FAKE
+chmod +x "$T/bin/pre-commit"
+export FAKE_LOG="$T/log" OUROBORIC_HOME="$T/home" YGG_SCRIPTS_FROM="$HERE/.." PR_OPEN_PRECOMMIT="$T/bin/pre-commit"
 U=https://github.com/ouroboric-dev/gleipnir/pull/7
 
 : > "$FAKE_LOG"
 out="$("$T/s/pr-open.sh" gleipnir --base main --head my-branch --title "A title" --body-file body.md 2>"$T/err")"; rc=$?
 check "success: exit 0" [ "$rc" = 0 ]
 check "success: the URL is printed" [ "$out" = "$U" ]
-check "success: read the default branch, ask the stacked setting, create, read the base, then arm, in order, all as the bot for the repo" \
+check "success: read the default branch, ask the stacked setting, run pre-commit on the changed files, create, read the base, then arm, in order, all as the bot for the repo" \
   [ "$(cat "$FAKE_LOG")" = "gleipnir gh repo view ouroboric-dev/gleipnir --json defaultBranchRef -q .defaultBranchRef.name
 --read gleipnir gh api -H X-GitHub-Api-Version: 2026-03-10 -H Accept: application/vnd.github.raw+json repos/ouroboric-dev/gleipnir/contents/.github/pull-requests.json
+pre-commit run --from-ref main --to-ref HEAD
 gleipnir gh pr create --repo ouroboric-dev/gleipnir --base main --head my-branch --title A title --body-file body.md
 gleipnir gh pr view $U --repo ouroboric-dev/gleipnir --json baseRefName -q .baseRefName
 gleipnir gh pr merge $U --auto --squash" ]
@@ -67,6 +75,7 @@ check "stacked: exit 0" [ "$rc" = 0 ]
 check "stacked: the URL is printed" [ "$out" = "$U" ]
 check "stacked: auto-merge is not armed on a base that is not the default branch" bash -c "! grep -q 'pr merge' '$FAKE_LOG'"
 check "stacked: the guard does not ask the stacked setting or the open pull requests" bash -c "! grep -q -e 'pr list' -e 'contents/.github' '$FAKE_LOG'"
+check "stacked: pre-commit runs against the stacked base" bash -c "grep -q 'pre-commit run --from-ref typed-boundaries --to-ref HEAD' '$FAKE_LOG'"
 check "stacked: the message names the base and says why" \
   bash -c "grep -q 'typed-boundaries' '$T/err' && grep -q 'not armed' '$T/err' && grep -q 'approval' '$T/err'"
 
@@ -105,6 +114,18 @@ out="$(FAKE_STACKED=bad "$T/s/pr-open.sh" gleipnir --base main --head my-branch 
 check "cannot tell: exit 2" [ "$rc" = 2 ]
 check "cannot tell: nothing is created" bash -c "! grep -q 'pr create' '$FAKE_LOG'"
 check "cannot tell: says so" bash -c "grep -q 'cannot tell' '$T/err'"
+
+: > "$FAKE_LOG"
+out="$(FAKE_PRECOMMIT_RC=1 "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "pre-commit fails: exit 1" [ "$rc" = 1 ]
+check "pre-commit fails: nothing is created" bash -c "! grep -q 'pr create' '$FAKE_LOG'"
+check "pre-commit fails: says so" bash -c "grep -q 'pre-commit failed' '$T/err'"
+
+: > "$FAKE_LOG"
+out="$(PR_OPEN_PRECOMMIT=/nonexistent/pre-commit "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "pre-commit missing: exit 2" [ "$rc" = 2 ]
+check "pre-commit missing: nothing is created" bash -c "! grep -q 'pr create' '$FAKE_LOG'"
+check "pre-commit missing: says how to install it" bash -c "grep -q 'pre-commit install' '$T/err'"
 
 : > "$FAKE_LOG"
 check "no repo: usage, exit 2, no call" bash -c "'$T/s/pr-open.sh' >/dev/null 2>&1; [ \$? = 2 ] && [ ! -s '$FAKE_LOG' ]"
