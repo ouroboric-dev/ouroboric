@@ -45,10 +45,8 @@ version it is minimal: one writer.
   dispatch, not the first deployment. History carries over by push and pull.
 - **Decided 2026-12-30:** the current dashboard is dropped. The board is built
   fresh, against the same `bd` JSON commands the dashboard used.
-- **Undecided:** the sign-in method for Cloudflare Access. GitHub was
-  proposed in the session and the founder is not sold on it. This stays
-  TBD until the founder picks one. It blocks only the write routes in
-  step 3 of §7; the spike and the adapter do not depend on it.
+- **Decided 2026-12-30:** GitHub sign-in for Cloudflare Access, for now.
+  Revisit it only if it proves awkward in use.
 - **Proposed:** the web app runs in a Cloudflare Container next to `bd`, behind
   a Worker. Workers cannot run `bd` or a Node bridge: no `child_process`, no
   filesystem. A Container can, and its disk is ephemeral, so it pulls before it
