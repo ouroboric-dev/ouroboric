@@ -16,6 +16,9 @@ Do not repeat it here.
 
 - Search existing items before creating one.
 - Use `scripts/beads.sh list` and `scripts/beads.sh show`.
+- A plain `scripts/beads.sh list` hides closed items.
+- Search precedents with `scripts/beads.sh list --all ...` first, e.g. `scripts/beads.sh list --all --parent <id>` or with a search term.
+- Read closed precedents with `scripts/beads.sh show <id>` before filing.
 - Reuse an existing item when it covers the request.
 - Change the existing item instead of filing a duplicate.
 - Verify every claim before writing it.
