@@ -437,6 +437,8 @@ fresh; run "$B" create x
 check "a bd command has 120 seconds" 'call bd | grep -q -- "--limit 120 "'
 fresh; run "$B" create x --body-file -
 check "600 when it reads standard input" 'call bd | grep -q -- "--limit 600 "'
+fresh; run "$B" comment x --stdin
+check "600 when it reads standard input with --stdin" 'call bd | grep -q -- "--limit 600 "'
 for n in 124 130 137 143 255; do
   fresh; FAKE_ENDED=$n run "$B" create x
   check "a command that was ended ($n): no sync in this call, the mark stays, and it says so" '[ $rc -eq $n ] && [ "$(verbs)" = bd ] && marked && has "was ended" && has "may have made its change" && has "nothing was synced" && ! has "NOT SYNCED"'
