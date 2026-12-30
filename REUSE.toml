@@ -30,7 +30,7 @@ SPDX-License-Identifier = "ISC AND MIT"
 # The pr-description skill: an adapted copy of mattpocock/skills skills/engineering/pr at commit
 # 558baad362af1352fb24c7998d758ba15ed8d581, with its licence file beside it.
 [[annotations]]
-path = [".claude/skills/pr-description/**"]
+path = [".agents/skills/pr-description/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Matt Pocock"
 SPDX-License-Identifier = "MIT"
