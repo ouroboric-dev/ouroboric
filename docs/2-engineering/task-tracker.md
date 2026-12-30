@@ -9,7 +9,8 @@ style: procedure
 # Use the company's task tracker
 
 The company's tasks are in [Beads](https://github.com/gastownhall/beads) (`bd` 1.4.2). `scripts/beads.sh` runs `bd` and a
-dashboard in containers, on a database on your machine. The database syncs with one GitHub repository.
+dashboard in containers, on a database on your machine. The database syncs with one shared remote: a GitHub repository
+by SSH, or a DoltHub database, or an S3-compatible bucket (Cloudflare R2).
 
 `bifrost-beads`, Bifrost's adapter for beads, runs `bd` and the syncs for the script. It checks the database folder, holds
 the lock and keeps the mark of an unsent change.
@@ -30,6 +31,10 @@ The tracker is the one place for the company's tasks, for every repo of the comp
 | Thing | Default | Environment variable | Config key |
 | --- | --- | --- | --- |
 | The shared copy, a GitHub repository | `ouroboric-dev/task-tracker` | `TRACKER_REPO` | `repository` |
+| The kind of the shared copy: `ssh`, `dolthub` or `s3` | `ssh` | `TRACKER_REMOTE_KIND` | `remote_kind` |
+| The shared copy, for `dolthub` or `s3` | (none) | `TRACKER_REMOTE` | `remote` |
+| The folder `dolt login` writes, for `dolthub` | `~/.dolt` | `TRACKER_CREDS` | `creds` |
+| The variable names for `s3` (names only, never values) | (none) | `TRACKER_REMOTE_ENV` | `remote_env` |
 | Your copy, the database | `~/.local/share/ouroboric/beads/.beads` | `TRACKER_DATA` (the folder that holds `.beads`) | `data` |
 | The deploy key of this machine | `~/.ssh/task-tracker-deploy` | `TRACKER_KEY` | `key` |
 | The socket of the SSH agent that holds the key | `~/.ssh/task-tracker-agent.sock` | `TRACKER_SOCKET` | `socket` |
@@ -85,6 +90,102 @@ them can miss a change that another made. `git worktree list` names the worktree
     sync and the dashboard. The sync check reads `not known`: `status` does not judge the database folder, because
     `bifrost-beads` checks it only when it syncs. `status` can write marks: it takes over the mark of an older script, and
     holds or releases the mark of the dashboard.
+
+## Set up a machine for DoltHub
+
+A `dolthub` remote has no key and no agent. The credential is the folder that `dolt login` writes, mounted read-only
+into the syncing containers. `setup` checks that the folder exists, builds the image when it is missing, and clones
+the database when there is none. It never asks GitHub, and it never makes or loads a key.
+
+Procedure:
+
+1. Install the `dolt` CLI and run `dolt login`. Register the keypair it makes on the DoltHub database, with write
+   access. Keep the credential folder where `dolt login` put it (`~/.dolt`), or name another one.
+2. In the config file, set `remote_kind` to `dolthub` and `remote` to the database's URL, for example:
+
+   ```json
+   {
+     "remote_kind": "dolthub",
+     "remote": "https://doltremoteapi.dolthub.com/example-org/tracker",
+     "creds": "~/.dolt"
+   }
+   ```
+
+   `TRACKER_REMOTE_KIND`, `TRACKER_REMOTE` and `TRACKER_CREDS` do the same, and win over the file. The `repository`,
+   `key` and `socket` entries are not used on this path.
+3. Build `bifrost-beads` as in [Set up a machine](#set-up-a-machine), step 2.
+4. Run `scripts/beads.sh setup`. If the credential folder is not there, it says to run `dolt login` and lists the
+   clone as left to do; run `dolt login` and run `setup` again.
+5. Run `scripts/beads.sh status`. It shows `remote: dolthub (creds)`.
+
+For `ygg`, add the entry with `auth: creds` and the `creds` folder, and no `socket` or `fingerprint`:
+
+```yaml
+trackers:
+  - project: github.com/ouroboric-dev/yggdrasil
+    kind: command
+    command: bifrost-beads
+    scope: /ABSOLUTE/HOME/.local/share/ouroboric/beads
+    settings:
+      run: container
+      image: localhost/ouroboric-beads:current
+      name: ouroboric-beads
+      actor: agent
+      remote: https://doltremoteapi.dolthub.com/example-org/tracker
+      auth: creds
+      creds: /ABSOLUTE/HOME/.dolt
+```
+
+For the umbrella, add the same entry again with `project: github.com/ouroboric-dev/ouroboric`.
+
+WARNING: the `creds` folder holds the keypair that can push. It is mounted read-only, and never into a `bd` or
+dashboard container: only a syncing container gets it. Keep it outside the database folder.
+
+## Set up a machine for R2 (`s3`)
+
+An `s3` remote (Cloudflare R2) has no key and no agent either. The credentials are environment variables, and the
+config names them only: never put a value in the config file, in `factory.yaml`, or in a commit.
+
+Procedure:
+
+1. In the config file, set `remote_kind` to `s3`, `remote` to the bucket URL, and `remote_env` to the variable names,
+   for example:
+
+   ```json
+   {
+     "remote_kind": "s3",
+     "remote": "s3://example-bucket/tracker",
+     "remote_env": "AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"
+   }
+   ```
+
+   `TRACKER_REMOTE_KIND`, `TRACKER_REMOTE` and `TRACKER_REMOTE_ENV` do the same, and win over the file.
+2. Put the values in the environment before you run the script, for example by exporting them in the shell that runs
+   `scripts/beads.sh`. A sync passes only the named variables into the container; nothing else of the environment
+   goes with them.
+3. Build `bifrost-beads` as in [Set up a machine](#set-up-a-machine), step 2.
+4. Run `scripts/beads.sh setup`. It builds the image when it is missing and clones the database when there is none.
+5. Run `scripts/beads.sh status`. It shows `remote: s3 (env)`.
+
+For `ygg`, add the entry with `auth: env` and the variable names, and no `socket` or `fingerprint`:
+
+```yaml
+trackers:
+  - project: github.com/ouroboric-dev/yggdrasil
+    kind: command
+    command: bifrost-beads
+    scope: /ABSOLUTE/HOME/.local/share/ouroboric/beads
+    settings:
+      run: container
+      image: localhost/ouroboric-beads:current
+      name: ouroboric-beads
+      actor: agent
+      remote: s3://example-bucket/tracker
+      auth: env
+      env: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY
+```
+
+For the umbrella, add the same entry again with `project: github.com/ouroboric-dev/ouroboric`.
 
 ## Use it each day
 
