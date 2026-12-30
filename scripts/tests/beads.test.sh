@@ -692,6 +692,16 @@ fresh; TRACKER_REMOTE_KIND=dolthub run "$B" status
 check "status names the dolthub remote and its auth" 'has "remote:     dolthub (creds)"'
 fresh; TRACKER_REMOTE_KIND=s3 run "$B" status
 check "status names the s3 remote and its auth" 'has "remote:     s3 (env)"'
+fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" status
+check "dolthub status is healthy with no agent" '[ $rc -eq 0 ] && has "remote:     dolthub (creds)"'
+fresh; agent off; TRACKER_REMOTE_KIND=s3 run "$B" status
+check "s3 status is healthy with no agent" '[ $rc -eq 0 ] && has "remote:     s3 (env)"'
+fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" list
+check "dolthub bd needs no agent" '[ $rc -eq 0 ] && [ "$(verbs)" = bd ] && no_log ssh-add'
+fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" sync
+check "dolthub sync needs no agent" '[ $rc -eq 0 ] && plogged "auth=creds" && no_log ssh-add'
+fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" dashboard start
+check "dolthub dashboard start needs no agent" '[ $rc -eq 0 ] && [ "$(runs)" -eq 1 ] && no_log ssh-add'
 
 echo "== the image"
 tagged() { grep -qE "^tag localhost/ouroboric-beads:bd1\.4\.2-[0-9a-f]{12} localhost/ouroboric-beads:current$" "$T/log/podman"; }

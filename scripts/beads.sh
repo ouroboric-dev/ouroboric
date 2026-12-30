@@ -483,7 +483,7 @@ bd_command() {
   esac
   need_outside_repository
   need_program
-  need_agent
+  [ "$KIND" = ssh ] && need_agent # the other kinds need no agent
   need_database
   container_settings
   old_mark
@@ -538,7 +538,7 @@ dash_start() { # PORT WRITE
   [ -z "$2" ] || mode=()
   need_outside_repository
   [ -z "$2" ] || need_program
-  need_agent
+  [ "$KIND" = ssh ] && need_agent # the other kinds need no agent
   need_database
   old_mark
   if dash_running; then tend_dashboard; say "the dashboard is already running on http://$(pm container port "$DASH" 3000); to change it, run $(self) dashboard stop first"; return 0; fi
@@ -728,7 +728,7 @@ show_status() {
   echo "remote:     $KIND ($(remote_auth))"
   agent_state
   echo "agent:      $WHY"
-  [ "$AG" = ready ] || rc=3
+  if [ "$KIND" = ssh ] && [ "$AG" != ready ]; then rc=3; fi # the other kinds need no agent
   pm image exists "$IMAGE" >/dev/null 2>&1 || img=$?
   case "$img" in
     0) echo "image:      $IMAGE" ;;
@@ -772,7 +772,7 @@ case "$cmd" in
     esac ;;
   sync)
     [ $# -eq 1 ] || bad_usage
-    need_outside_repository; need_program; need_agent; need_database
+    need_outside_repository; need_program; [ "$KIND" = ssh ] && need_agent; need_database
     engine_ok || die "the engine does not answer; nothing was synced" 2
     container_settings; old_mark; tend_dashboard
     sync_now ;;
