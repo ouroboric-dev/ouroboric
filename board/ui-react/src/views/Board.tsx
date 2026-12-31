@@ -74,6 +74,8 @@ export function Board() {
   const drawerId = useUiStore((s) => s.drawerId);
   const setDrawerId = useUiStore((s) => s.setDrawerId);
   const [showDone, setShowDone] = useState(false);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const moreActiveCount = (filters.assignee ? 1 : 0) + (filters.labels.length ? 1 : 0) + (filters.epic ? 1 : 0);
   const [overId, setOverId] = useState<string | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -190,28 +192,35 @@ export function Board() {
             <option value="">All priorities</option>{[0, 1, 2, 3, 4].map((p) => <option key={p} value={String(p)}>P{p}</option>)}
           </select>
         </div>
-      </div>
-      <div data-filter-row="2" className="mt-3 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-assignee">Assignee</Label>
-          <select id="board-assignee" value={filters.assignee} onChange={(e) => setFilter("assignee", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-            <option value="">All assignees</option>{assignees.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-labels">Labels</Label>
-          <Input id="board-labels" className="min-w-0 max-w-full" value={filters.labels.join(", ")} onChange={(e) => setFilter("labels", e.target.value.split(",").map((l) => l.trim()).filter(Boolean))} placeholder="Comma-separated labels" list="board-label-suggestions" />
-          <datalist id="board-label-suggestions">{allLabels.map((l) => <option key={l} value={l} />)}</datalist>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-epic">Epic</Label>
-          <select id="board-epic" value={filters.epic} onChange={(e) => setFilter("epic", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-            <option value="">All epics</option>{epics.map((e) => <option key={e.id} value={e.id}>{e.id} · {e.title ?? e.id}</option>)}
-          </select>
-        </div>
-        <div className="flex items-end gap-2">
+        <div className="flex items-end">
           <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
-          {active ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
         </div>
       </div>
-      {active ? <p aria-live="polite" className="mt-2 text-small text-muted">{activeFilterCount(filters)} filter{activeFilterCount(filters) === 1 ? "" : "s"} active · {visible.length} of {issues.length} issues</p> : null}
+      <div className="mt-3 flex items-center gap-2">
+        <Button type="button" variant="ghost" aria-expanded={moreFiltersOpen} aria-controls="board-more-filters" onClick={() => setMoreFiltersOpen((v) => !v)}>
+          More filters{moreActiveCount ? ` (${moreActiveCount} active)` : ""}
+        </Button>
+        {active ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
+      </div>
+      {moreFiltersOpen ? (
+        <div id="board-more-filters" data-filter-row="2" className="mt-3 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-assignee">Assignee</Label>
+            <select id="board-assignee" value={filters.assignee} onChange={(e) => setFilter("assignee", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+              <option value="">All assignees</option>{assignees.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-labels">Labels</Label>
+            <Input id="board-labels" className="min-w-0 max-w-full" value={filters.labels.join(", ")} onChange={(e) => setFilter("labels", e.target.value.split(",").map((l) => l.trim()).filter(Boolean))} placeholder="Comma-separated labels" list="board-label-suggestions" />
+            <datalist id="board-label-suggestions">{allLabels.map((l) => <option key={l} value={l} />)}</datalist>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-epic">Epic</Label>
+            <select id="board-epic" value={filters.epic} onChange={(e) => setFilter("epic", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+              <option value="">All epics</option>{epics.map((e) => <option key={e.id} value={e.id}>{e.id} · {e.title ?? e.id}</option>)}
+            </select>
+          </div>
+        </div>
+      ) : null}
+      <p aria-live="polite" className="mt-2 text-small text-muted">{active ? `${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} active · ${visible.length} of ${issues.length} issues` : `${issues.length} issues`}</p>
 
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
 

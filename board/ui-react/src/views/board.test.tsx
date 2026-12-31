@@ -114,6 +114,7 @@ describe("Board narrow-viewport overflow guards", () => {
   it("groups both filter rows at the base breakpoint, not only at sm/lg", async () => {
     renderBoard();
     await screen.findByText("First issue");
+    fireEvent.click(await screen.findByRole("button", { name: /More filters/ }));
     const rowFor = (label: string) => screen.getByLabelText(label).closest("div")?.parentElement;
     for (const label of ["Search", "Status", "Assignee", "Labels"]) {
       const row = rowFor(label);
@@ -155,9 +156,30 @@ describe("Board layout polish (Batch 4)", () => {
     expect(await screen.findByText("1 filter active · 1 of 2 issues")).toBeInTheDocument();
     expect(document.querySelector("#board-q")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("1");
     expect(document.querySelector("#board-status")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("1");
+    fireEvent.click(await screen.findByRole("button", { name: /More filters/ }));
     expect(document.querySelector("#board-assignee")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("2");
     expect(document.querySelector("#board-epic")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("2");
     expect(activeFilterCount(useUiStore.getState().filters)).toBe(1);
+  });
+
+  it("collapses secondary filters behind a More filters disclosure", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    expect(document.querySelector("#board-assignee")).toBeNull();
+    expect(document.querySelector("#board-labels")).toBeNull();
+    const toggle = await screen.findByRole("button", { name: /More filters/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(document.querySelector("#board-assignee")).not.toBeNull();
+    expect(document.querySelector("#board-epic")).not.toBeNull();
+  });
+
+  it("shows an active count on More filters and the issue count with no filters", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    expect(await screen.findByText("2 issues")).toBeInTheDocument();
+    useUiStore.setState({ filters: { ...EMPTY_FILTERS, labels: [], assignee: "ada" } });
+    expect(await screen.findByRole("button", { name: /More filters \(1 active\)/ })).toBeInTheDocument();
   });
 
   it("shows a scroll affordance on the rail until scrolled to the end", async () => {

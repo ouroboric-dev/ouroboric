@@ -106,9 +106,9 @@ export function Shell({ children }: ShellProps) {
           variant="outline"
           className="min-w-0 flex-1 justify-start text-muted sm:flex-none sm:min-w-56 sm:max-w-full"
           onClick={() => setPaletteOpen(true)}
-          aria-label="Search issues (Ctrl K or slash)"
+          aria-label="Jump to issue (Ctrl K or slash)"
         >
-          <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Search issues</span>
+          <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Jump to issue…</span>
         </Button>
 
         <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
