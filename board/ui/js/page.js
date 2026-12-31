@@ -101,6 +101,16 @@ function cardElement(issue, byId) {
   card.className = 'card';
   card.dataset.id = String(model.id);
   card.draggable = true;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)}`);
+  card.addEventListener('click', () => { void openDrawer(model.id); });
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      void openDrawer(model.id);
+    }
+  });
   card.addEventListener('dragstart', (event) => {
     event.dataTransfer?.setData('text/plain', String(model.id));
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -197,6 +207,7 @@ const state = {
   byId: new Map(),
   filters: { q: '', status: '', type: '', epic: '' },
   view: 'board',
+  drawerId: undefined,
 };
 
 function currentFilters() {
@@ -309,6 +320,79 @@ export function dropAction(columnId, issue) {
   if (columnId === 'done') return { kind: 'close', body: {} };
   if (column.dropStatus) return { kind: 'update', body: { status: column.dropStatus } };
   return null;
+}
+
+export const DRAWER_STATUSES = Object.freeze([
+  'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review',
+]);
+
+// The drawer shows a close reason only when one was really recorded:
+// `bd` writes the placeholder `"Closed"` for a bare close.
+export function drawerFields(issue) {
+  const reason = issue?.close_reason;
+  if (!present(reason) || reason === 'Closed') return {};
+  return { closeReason: reason };
+}
+
+// Dependency records arrive in two shapes: the list's flat
+// `type`/`depends_on_id` and the show record's `dependency_type`/`id`
+// (possibly expanding the target with a title). Normalise both.
+export function dependencyRecords(issue) {
+  if (!Array.isArray(issue?.dependencies)) return [];
+  const records = [];
+  for (const dep of issue.dependencies) {
+    if (!dep || typeof dep !== 'object') continue;
+    const kind = dep.type ?? dep.dependency_type;
+    const targetId = dep.depends_on_id ?? dep.id;
+    if (targetId === undefined || targetId === null || targetId === '') continue;
+    records.push({ kind, targetId, targetTitle: present(dep.title) ? dep.title : undefined });
+  }
+  return records;
+}
+
+function labelsEqual(a, b) {
+  if (a === undefined || b === undefined) return a === b;
+  if (!Array.isArray(a) || !Array.isArray(b)) return a === b;
+  return a.length === b.length && a.every((label, i) => label === b[i]);
+}
+
+// The PATCH body for a drawer edit. With a current issue, only fields
+// that actually changed are sent; without one, every present field is.
+// `status: 'closed'` is never sent: closing goes through Close.
+export function patchBody(changes, current) {
+  const body = {};
+  if (!changes || typeof changes !== 'object') return body;
+  if (present(changes.status) && changes.status !== 'closed') {
+    if (current === undefined || changes.status !== current.status) body.status = changes.status;
+  }
+  if (changes.labels !== undefined) {
+    if (current === undefined || !labelsEqual(changes.labels, current.labels)) body.labels = changes.labels;
+  }
+  if (changes.assignee !== undefined) {
+    if (current === undefined || changes.assignee !== (current.assignee ?? current.owner)) body.assignee = changes.assignee;
+  }
+  return body;
+}
+
+// The POST /api/issues body from raw form values: exactly the contract's
+// create fields, title trimmed, empty optionals omitted. An empty or
+// blank title yields no body, so the caller can keep the form as-is.
+export function createBody(values) {
+  const title = typeof values?.title === 'string' ? values.title.trim() : '';
+  if (!title) return {};
+  const body = { title };
+  if (present(values.description)) body.description = values.description;
+  if (present(values.type)) body.type = values.type;
+  if (present(values.priority)) {
+    body.priority = /^-?\d+$/.test(String(values.priority).trim()) ? Number(String(values.priority).trim()) : values.priority;
+  }
+  if (present(values.labels)) {
+    const labels = String(values.labels).split(',').map((label) => label.trim()).filter(Boolean);
+    if (labels.length) body.labels = labels;
+  }
+  if (present(values.assignee)) body.assignee = values.assignee;
+  if (present(values.notes)) body.notes = values.notes;
+  return body;
 }
 
 function defaultPendingStorage() {
@@ -461,6 +545,225 @@ export async function performAction(action, options = {}) {
   await refresh();
 }
 
+function drawerRow(label, value) {
+  const row = document.createElement('p');
+  const term = document.createElement('span');
+  term.className = 'small';
+  term.textContent = `${label}: `;
+  const val = document.createElement('span');
+  val.textContent = String(value);
+  row.append(term, val);
+  return row;
+}
+
+function field(labelText, control) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = labelText;
+  if (control.id) label.htmlFor = control.id;
+  wrap.append(label, control);
+  return wrap;
+}
+
+function textInput(id, value, placeholder) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.id = id;
+  if (present(value)) input.value = String(value);
+  if (placeholder) input.placeholder = placeholder;
+  return input;
+}
+
+// After a drawer write, re-fetch both the drawer record and the board
+// list; the UI renders from the re-fetched data, never from the payload.
+async function refreshDrawerAndBoard() {
+  await load();
+  if (state.drawerId !== undefined) await fetchDrawer(state.drawerId);
+}
+
+async function fetchDrawer(id) {
+  try {
+    const issue = await state.api.show(id);
+    renderDrawer(issue);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      state.drawerId = undefined;
+      const drawer = document.getElementById('drawer');
+      if (drawer) drawer.hidden = true;
+      showActionError('Issue not found.');
+    } else if (error instanceof ApiError) {
+      showActionError(error.message);
+    } else {
+      throw error;
+    }
+    return false;
+  }
+}
+
+export async function openDrawer(id) {
+  if (id === undefined || id === null) return;
+  state.drawerId = id;
+  await fetchDrawer(id);
+}
+
+function renderDrawer(issue) {
+  const drawer = document.getElementById('drawer');
+  if (!drawer) return;
+  state.drawerId = issue?.id;
+  drawer.replaceChildren();
+  drawer.hidden = false;
+
+  const head = document.createElement('div');
+  head.className = 'drawer-head';
+  const heading = document.createElement('h2');
+  heading.textContent = issue?.title ?? '';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn';
+  close.textContent = 'Close drawer';
+  close.addEventListener('click', closeOverlays);
+  head.append(heading, close);
+  drawer.append(head);
+
+  const type = issue?.issue_type ?? issue?.type;
+  if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
+  if (present(type)) drawer.append(drawerRow('Type', type));
+  if (present(issue?.status)) drawer.append(drawerRow('Status', issue.status));
+  if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
+  if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
+  if (present(issue?.created_by)) drawer.append(drawerRow('Created by', issue.created_by));
+  if (present(issue?.description)) drawer.append(drawerRow('Description', issue.description));
+  if (present(issue?.notes)) drawer.append(drawerRow('Notes', issue.notes));
+  if (Array.isArray(issue?.labels) && issue.labels.length) drawer.append(drawerRow('Labels', issue.labels.join(', ')));
+  if (present(issue?.created_at)) drawer.append(drawerRow('Created', issue.created_at));
+  if (present(issue?.updated_at)) drawer.append(drawerRow('Updated', issue.updated_at));
+  if (present(issue?.started_at)) drawer.append(drawerRow('Started', issue.started_at));
+  if (present(issue?.closed_at)) drawer.append(drawerRow('Closed', issue.closed_at));
+  const { closeReason } = drawerFields(issue);
+  if (present(closeReason)) drawer.append(drawerRow('Close reason', closeReason));
+
+  const blockers = dependencyRecords(issue);
+  if (blockers.length) {
+    const headingEl = document.createElement('h3');
+    headingEl.textContent = 'Dependencies';
+    drawer.append(headingEl);
+    for (const dep of blockers) {
+      const label = present(dep.targetTitle) ? `${dep.targetId} (${dep.targetTitle})` : String(dep.targetId);
+      drawer.append(drawerRow(present(dep.kind) ? String(dep.kind) : 'depends on', label));
+    }
+  }
+
+  // Edit controls: only what PATCH accepts. `closed` is not an option.
+  const editForm = document.createElement('form');
+  editForm.className = 'form';
+  const statusSelect = document.createElement('select');
+  statusSelect.id = 'drawer-status';
+  for (const status of DRAWER_STATUSES) {
+    const option = document.createElement('option');
+    option.value = status;
+    option.textContent = status;
+    statusSelect.append(option);
+  }
+  statusSelect.value = present(issue?.status) ? String(issue.status) : 'open';
+  editForm.append(field('Status', statusSelect));
+  const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
+  editForm.append(field('Labels', labelsInput));
+  const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
+  editForm.append(field('Assignee', assigneeInput));
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'btn btn-primary';
+  save.textContent = 'Save changes';
+  editForm.append(save);
+  editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const labels = labelsInput.value.split(',').map((label) => label.trim()).filter(Boolean);
+    const body = patchBody(
+      { status: statusSelect.value, labels, assignee: assigneeInput.value },
+      { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
+    );
+    if (!Object.keys(body).length) return;
+    await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard });
+  });
+  drawer.append(editForm);
+
+  const closeSection = document.createElement('form');
+  closeSection.className = 'form';
+  const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
+  closeSection.append(field('Close reason', reasonInput));
+  const closeButton = document.createElement('button');
+  closeButton.type = 'submit';
+  closeButton.className = 'btn';
+  closeButton.textContent = 'Close issue';
+  closeSection.append(closeButton);
+  closeSection.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const reason = reasonInput.value.trim();
+    await performAction(
+      { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
+      { refresh: async () => { closeOverlays(); await load(); } },
+    );
+  });
+  drawer.append(closeSection);
+}
+
+function renderNewForm() {
+  const form = document.getElementById('new-form');
+  if (!form || form.childElementCount) return;
+  form.replaceChildren();
+  const heading = document.createElement('h2');
+  heading.textContent = 'New issue';
+  form.append(heading);
+  const body = document.createElement('form');
+  body.className = 'form';
+  const title = textInput('new-title', '', 'Title');
+  body.append(field('Title', title));
+  const description = document.createElement('textarea');
+  description.id = 'new-description';
+  body.append(field('Description', description));
+  const type = textInput('new-type', '', 'Type');
+  body.append(field('Type', type));
+  const priority = textInput('new-priority', '', 'Priority');
+  body.append(field('Priority', priority));
+  const labels = textInput('new-labels', '', 'Comma-separated labels');
+  body.append(field('Labels', labels));
+  const assignee = textInput('new-assignee', '', 'Assignee');
+  body.append(field('Assignee', assignee));
+  const notes = document.createElement('textarea');
+  notes.id = 'new-notes';
+  body.append(field('Notes', notes));
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'btn btn-primary';
+  submit.textContent = 'Create issue';
+  body.append(submit);
+  body.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = {
+      title: title.value,
+      description: description.value,
+      type: type.value,
+      priority: priority.value,
+      labels: labels.value,
+      assignee: assignee.value,
+      notes: notes.value,
+    };
+    const payload = createBody(values);
+    if (!payload.title) {
+      showActionError('A title is required.');
+      return;
+    }
+    // On 422 performAction shows the server message and does not
+    // re-fetch, so the entered values stay in the form.
+    await performAction({ kind: 'create', body: payload }, {
+      refresh: async () => { closeOverlays(); await load(); },
+    });
+  });
+  form.append(body);
+}
+
 function showView(view) {
   state.view = view;
   for (const name of ['board', 'graph', 'needs-you']) {
@@ -474,11 +777,13 @@ function showView(view) {
 }
 
 function openNew() {
+  renderNewForm();
   const form = document.getElementById('new-form');
   if (form) form.hidden = false;
 }
 
 function closeOverlays() {
+  state.drawerId = undefined;
   for (const id of ['drawer', 'new-form']) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
