@@ -1,13 +1,16 @@
 // The board page: fetch once, derive columns through the pure model,
-// render the board and the Needs You inbox, and wire the top-bar
-// filters. Graph, drawer and New form are later tasks; this module owns
-// the board and the refresh behaviour they will build on.
+// render the board, graph, Needs You inbox, drawer and New form, and
+// wire the top-bar filters.
 import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayers, graphScope, isBlocked, needsYou } from './model.mjs';
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
 export const SEARCH_DEBOUNCE_MS = 200;
+export const REFRESH_INTERVAL_MS = 60_000;
 
+// The post-write second refresh waits past the Worker read cache. The
+// fixed 31 s default is the chosen value (spec §14 permits it);
+// BOARD_CACHE_TTL, when a host sets it, overrides it in seconds.
 export function cacheTtlMs() {
   const raw = globalThis.BOARD_CACHE_TTL;
   const seconds = typeof raw === 'number' ? raw : Number.parseInt(String(raw ?? ''), 10);
@@ -51,6 +54,7 @@ export function cardModel(issue, byId) {
     dependencyCount: present(issue?.dependency_count) ? issue.dependency_count : undefined,
     dependentCount: present(issue?.dependent_count) ? issue.dependent_count : undefined,
   };
+  if (present(issue?.parent)) model.parent = issue.parent;
   if ((issue?.issue_type ?? issue?.type) === 'epic') {
     const progress = epicProgress(issue.id, byIdValues(byId));
     if (progress.total > 0) model.epicProgress = progress;
@@ -120,6 +124,8 @@ function cardElement(issue, byId) {
   title.className = 'card-title';
   title.textContent = model.title ?? '';
   card.append(title);
+  if (present(model.id)) card.append(cardIdLine(model.id));
+  if (present(model.parent)) card.append(cardParentLine(model.parent));
 
   const meta = document.createElement('p');
   meta.className = 'card-meta';
@@ -139,6 +145,7 @@ function cardElement(issue, byId) {
   if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} dependent`));
   if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
   card.append(meta);
+  if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
   return card;
 }
 
@@ -146,6 +153,31 @@ function textSpan(text) {
   const span = document.createElement('span');
   span.textContent = text;
   return span;
+}
+
+function cardIdLine(id) {
+  const line = document.createElement('p');
+  line.className = 'card-id mono';
+  line.textContent = String(id);
+  return line;
+}
+
+function cardParentLine(parent) {
+  const line = document.createElement('p');
+  line.className = 'card-parent mono';
+  line.textContent = `Parent: ${String(parent)}`;
+  return line;
+}
+
+function epicProgressBar(progress) {
+  const bar = document.createElement('div');
+  bar.className = 'progress';
+  bar.setAttribute('aria-hidden', 'true');
+  const fill = document.createElement('div');
+  fill.className = 'progress-fill';
+  fill.style.width = `${Math.round((progress.closed / progress.total) * 100)}%`;
+  bar.append(fill);
+  return bar;
 }
 
 function columnElement(key, issues, byId) {
@@ -211,6 +243,8 @@ function needsYouCardElement(issue, byId) {
   title.className = 'card-title';
   title.textContent = issue?.title ?? '';
   card.append(title);
+  if (present(issue?.id)) card.append(cardIdLine(issue.id));
+  if (present(issue?.parent)) card.append(cardParentLine(issue.parent));
 
   const meta = document.createElement('p');
   meta.className = 'card-meta';
@@ -336,7 +370,7 @@ export function renderGraph(container, issues, byId, filters) {
     container.append(emptyState('No issues yet'));
     return;
   }
-  const svg = svgElement('svg', { class: 'graph-svg', role: 'img', 'aria-label': 'Dependency graph' });
+  const svg = svgElement('svg', { class: 'graph-svg', role: 'group', 'aria-label': 'Dependency graph' });
   svg.setAttribute('tabindex', '0');
   const view = { x: 0, y: 0, k: 1 };
   const viewport = svgElement('g', { class: 'graph-viewport' });
@@ -451,40 +485,52 @@ function currentFilters() {
   };
 }
 
-function populateSelect(select, values, current) {
-  if (!select) return;
+// The value a rebuilt select should hold: the current filter when it
+// is still among the values, else ''. Keeping this single decision in
+// one place lets populateFilters write the same value back into
+// state.filters, so the select and the filter cannot diverge when a
+// status, type or epic disappears on a refresh.
+export function syncFilterValue(values, current) {
+  if (!present(current)) return '';
+  return (values ?? []).some((value) => present(value) && String(value) === String(current)) ? String(current) : '';
+}
+
+function populateSelect(select, entries, current) {
+  if (!select) return syncFilterValue(entries?.map((entry) => entry.value), current);
   const first = select.querySelector('option[value=""]');
   select.replaceChildren();
   if (first) select.append(first);
-  for (const value of values) {
-    if (!present(value)) continue;
+  for (const entry of entries ?? []) {
+    if (!present(entry?.value)) continue;
     const option = document.createElement('option');
-    option.value = String(value);
-    option.textContent = String(value);
+    option.value = String(entry.value);
+    option.textContent = present(entry.text) ? String(entry.text) : String(entry.value);
     select.append(option);
   }
-  select.value = present(current) ? String(current) : '';
+  const effective = syncFilterValue(entries?.map((entry) => entry.value), current);
+  select.value = effective;
+  return effective;
 }
 
 function populateFilters() {
   const statuses = [...new Set(state.issues.map((i) => i.status).filter(present))];
-  populateSelect(document.getElementById('filter-status'), statuses, state.filters.status);
+  state.filters.status = populateSelect(
+    document.getElementById('filter-status'),
+    statuses.map((value) => ({ value })),
+    state.filters.status,
+  );
   const types = [...new Set(state.issues.map((i) => i.issue_type ?? i.type).filter(present))];
-  populateSelect(document.getElementById('filter-type'), types, state.filters.type);
+  state.filters.type = populateSelect(
+    document.getElementById('filter-type'),
+    types.map((value) => ({ value })),
+    state.filters.type,
+  );
   const epics = state.issues.filter((i) => (i.issue_type ?? i.type) === 'epic');
-  const epicSelect = document.getElementById('filter-epic');
-  if (epicSelect) {
-    const first = epicSelect.querySelector('option[value=""]');
-    epicSelect.replaceChildren();
-    if (first) epicSelect.append(first);
-    for (const epic of epics) {
-      const option = document.createElement('option');
-      option.value = epic.id;
-      option.textContent = epic.title ?? epic.id;
-      epicSelect.append(option);
-    }
-    epicSelect.value = present(state.filters.epic) ? String(state.filters.epic) : '';
-  }
+  state.filters.epic = populateSelect(
+    document.getElementById('filter-epic'),
+    epics.map((epic) => ({ value: epic.id, text: epic.title ?? epic.id })),
+    state.filters.epic,
+  );
 }
 
 function render() {
@@ -562,6 +608,18 @@ export function dropAction(columnId, issue) {
 export const DRAWER_STATUSES = Object.freeze([
   'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review',
 ]);
+
+// The drawer status select's options: a current status that is not in
+// DRAWER_STATUSES (e.g. `closed`, or an unknown status) is prepended
+// as a display-only option so the select is never blank; patchBody
+// still refuses to send `closed`.
+export function drawerStatusOptions(current) {
+  const options = DRAWER_STATUSES.map((value) => ({ value, displayOnly: false }));
+  if (present(current) && !DRAWER_STATUSES.includes(String(current))) {
+    return [{ value: String(current), displayOnly: true }, ...options];
+  }
+  return options;
+}
 
 // The drawer shows a close reason only when one was really recorded:
 // `bd` writes the placeholder `"Closed"` for a bare close.
@@ -786,7 +844,8 @@ export async function performAction(action, options = {}) {
       showActionError(error.message);
       return;
     }
-    throw error;
+    showActionError('The tracker could not be reached.');
+    return;
   }
   if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
     clearPendingAction(storage);
@@ -847,7 +906,7 @@ async function fetchDrawer(id) {
     } else if (error instanceof ApiError) {
       showActionError(error.message);
     } else {
-      throw error;
+      showActionError('The tracker could not be reached.');
     }
     return false;
   }
@@ -915,10 +974,11 @@ function renderDrawer(issue) {
   editForm.className = 'form';
   const statusSelect = document.createElement('select');
   statusSelect.id = 'drawer-status';
-  for (const status of DRAWER_STATUSES) {
+  for (const entry of drawerStatusOptions(issue?.status)) {
     const option = document.createElement('option');
-    option.value = status;
-    option.textContent = status;
+    option.value = entry.value;
+    option.textContent = entry.value;
+    if (entry.displayOnly) option.disabled = true;
     statusSelect.append(option);
   }
   statusSelect.value = present(issue?.status) ? String(issue.status) : 'open';
@@ -1011,10 +1071,20 @@ function renderNewForm() {
       showActionError('A title is required.');
       return;
     }
-    // On 422 performAction shows the server message and does not
-    // re-fetch, so the entered values stay in the form.
+    // The refresh runs only on success, so clearing here keeps the
+    // entered values on 422/401 (performAction returns before refresh).
     await performAction({ kind: 'create', body: payload }, {
-      refresh: async () => { closeOverlays(); await load(); },
+      refresh: async () => {
+        title.value = '';
+        description.value = '';
+        type.value = '';
+        priority.value = '';
+        labels.value = '';
+        assignee.value = '';
+        notes.value = '';
+        closeOverlays();
+        await load();
+      },
     });
   });
   form.append(body);
@@ -1151,6 +1221,7 @@ function wire() {
 function init() {
   wire();
   void load();
+  setInterval(() => { void load(); }, REFRESH_INTERVAL_MS);
 }
 
 if (typeof document !== 'undefined') {

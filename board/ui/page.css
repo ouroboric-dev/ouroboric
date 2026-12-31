@@ -97,7 +97,6 @@ h3 { font-size: var(--text-h3); }
   flex: 1 1 0; min-width: 240px; display: grid; gap: var(--space-2); align-content: start;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
 }
-.column.active { border-color: var(--color-accent); }
 .column-head { display: flex; align-items: baseline; gap: var(--space-1); }
 .column-head h2 { font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
 .column-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
@@ -107,6 +106,9 @@ h3 { font-size: var(--text-h3); }
   box-shadow: var(--shadow-card); color: var(--color-text); text-decoration: none; min-height: var(--target);
 }
 .card-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); }
+.card-id, .card-parent { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.progress { height: var(--space-1); background: var(--color-surface); border-radius: var(--radius-button); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--color-accent-text); }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--color-muted); flex: none; }
 .dot-ok { background: var(--color-ok); }

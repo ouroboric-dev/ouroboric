@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardModel, effectiveStatus, groupByColumn, statusTone } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -60,6 +60,32 @@ test('cardModel has no epic progress for an epic without children or a non-epic'
   const child = issue({ id: 'c1', parent: 'epic', status: 'closed' });
   const byId = byIdOf([issue({ id: 'epic', issue_type: 'epic' }), child]);
   assert.equal('epicProgress' in cardModel(issue({ id: 'task', issue_type: 'task', parent: 'epic' }), byId), false);
+});
+
+test('cardModel passes the parent id through when present', () => {
+  assert.equal(cardModel(issue({ parent: 'epic-1' }), new Map()).parent, 'epic-1');
+  assert.equal('parent' in cardModel(issue(), new Map()), false);
+});
+
+test('the periodic refresh interval is 60 seconds', () => {
+  assert.equal(REFRESH_INTERVAL_MS, 60_000);
+});
+
+test('syncFilterValue keeps a current value still present and clears a stale one', () => {
+  assert.equal(syncFilterValue(['open', 'closed'], 'closed'), 'closed');
+  assert.equal(syncFilterValue(['open'], 'closed'), '');
+  assert.equal(syncFilterValue(['open'], ''), '');
+  assert.equal(syncFilterValue([], 'open'), '');
+});
+
+test('drawerStatusOptions prepends an unknown or closed status as a display-only option', () => {
+  assert.deepEqual(drawerStatusOptions('closed').map((entry) => [entry.value, entry.displayOnly]), [
+    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['blocked', false], ['deferred', false], ['pinned', false], ['review', false],
+  ]);
+  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.equal(drawerStatusOptions('triaged')[0].displayOnly, true);
+  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
 });
 
 test('groupByColumn orders columns and inserts unknown statuses between review and blocked', () => {

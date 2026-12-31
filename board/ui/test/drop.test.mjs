@@ -105,6 +105,22 @@ test('performAction clears the store on a second 401 after retry', async () => {
   assert.equal(takePendingAction(storage), null);
 });
 
+test('performAction dispatches create through the API and re-fetches on success', async () => {
+  let refreshes = 0;
+  const api = stubApi();
+  await performAction({ kind: 'create', body: { title: 'New issue' } }, { api, storage: memoryStorage(), refresh: async () => { refreshes += 1; } });
+  assert.deepEqual(api.calls, [{ name: 'create', args: [{ title: 'New issue' }] }]);
+  assert.equal(refreshes, 1);
+});
+
+test('performAction swallows a non-ApiError network failure without re-fetching', async () => {
+  const api = stubApi({ update: async () => { throw new TypeError('fetch failed'); } });
+  await performAction(
+    { kind: 'update', id: 'ou-1', body: { status: 'review' } },
+    { api, storage: memoryStorage(), refresh: async () => { throw new Error('must not refresh'); } },
+  );
+});
+
 test('performAction shows a 422 and a 502 without storing or re-fetching', async () => {
   for (const status of [422, 502]) {
     const storage = memoryStorage();

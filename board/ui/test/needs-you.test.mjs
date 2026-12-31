@@ -72,6 +72,13 @@ test('gates come before flagged items, each in list order', () => {
   assert.deepEqual(result.flagged.map((i) => i.id), ['flagged-1', 'flagged-2']);
 });
 
+test('a gate that is also flagged appears only in gates', () => {
+  const gate = issue({ id: 'g', issue_type: 'gate', await_type: 'human', labels: ['needs-human'] });
+  const result = needsYou([gate], byIdOf([gate]));
+  assert.deepEqual(result.gates.map((i) => i.id), ['g']);
+  assert.deepEqual(result.flagged, []);
+});
+
 test('needsYou handles empty and missing input', () => {
   assert.deepEqual(needsYou([], new Map()), { gates: [], flagged: [] });
   assert.deepEqual(needsYou(undefined, new Map()), { gates: [], flagged: [] });

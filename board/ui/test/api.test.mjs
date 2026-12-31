@@ -188,6 +188,17 @@ test('a non-2xx JSON error without an error field still throws ApiError with the
   });
 });
 
+test('an empty error string falls back to the status message', async () => {
+  const { fetchFn } = stubFetch(() => jsonResponse(422, { error: '' }));
+  const api = new BoardApi(fetchFn, memoryStorage());
+  await assert.rejects(api.create({ title: '' }), (err) => {
+    assert.equal(err instanceof ApiError, true);
+    assert.equal(err.status, 422);
+    assert.notEqual(err.message, '');
+    return true;
+  });
+});
+
 test('pending-action helpers round-trip through storage without clearing on take', () => {
   const storage = memoryStorage();
   assert.equal(takePendingAction(storage), null);

@@ -6,7 +6,7 @@
 
 export class ApiError extends Error {
   constructor(status, message) {
-    super(message ?? `Request failed with status ${status}`);
+    super(message || `Request failed with status ${status}`);
     this.name = 'ApiError';
     this.status = status;
   }

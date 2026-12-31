@@ -89,13 +89,16 @@ export function epicProgress(epicId, issues) {
 export function needsYou(issues, byId) {
   const gates = [];
   const flagged = [];
+  const gateIds = new Set();
   for (const issue of issues ?? []) {
     if (!issue) continue;
     if ((issue.issue_type ?? issue.type) === 'gate' && issue.await_type === 'human'
         && issue.status !== 'closed' && !isBlocked(issue, byId)) {
       gates.push(issue);
+      gateIds.add(issue.id);
     }
     const labels = Array.isArray(issue.labels) ? issue.labels : [];
+    if (gateIds.has(issue.id)) continue;
     if ((labels.includes('needs-human') || labels.includes('human'))
         && issue.status !== 'closed' && issue.status !== 'deferred') {
       flagged.push(issue);
