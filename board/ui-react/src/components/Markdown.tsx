@@ -76,7 +76,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   let index = 0;
   for (const part of parts) {
     if (part.length >= 2 && part.startsWith("`") && part.endsWith("`")) {
-      nodes.push(<code key={`${keyPrefix}-c${index++}`}>{part.slice(1, -1)}</code>);
+      nodes.push(<code key={`${keyPrefix}-c${index++}`} className="break-words">{part.slice(1, -1)}</code>);
       continue;
     }
     // Links in the remaining plain text; emphasis applies to the text
@@ -108,7 +108,10 @@ type Block =
 function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
   let list: { kind: "ul" | "ol"; items: string[] } | null = null;
-  const flush = () => { if (list) { blocks.push(list); list = null; } };
+  let paragraph: string | null = null;
+  const flushList = () => { if (list) { blocks.push(list); list = null; } };
+  const flushParagraph = () => { if (paragraph) { blocks.push({ kind: "paragraph", text: paragraph }); paragraph = null; } };
+  const flush = () => { flushList(); flushParagraph(); };
   for (const line of text.split(/\r?\n/)) {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     const taskOrBullet = /^\s*[-*]\s+(.*)$/.exec(line);
@@ -117,16 +120,19 @@ function parseBlocks(text: string): Block[] {
       flush();
       blocks.push({ kind: "heading", level: heading[1].length, text: heading[2] });
     } else if (taskOrBullet) {
-      if (list?.kind !== "ul") { flush(); list = { kind: "ul", items: [] }; }
+      flushParagraph();
+      if (list?.kind !== "ul") { flushList(); list = { kind: "ul", items: [] }; }
       list.items.push(taskOrBullet[1]);
     } else if (ordered) {
-      if (list?.kind !== "ol") { flush(); list = { kind: "ol", items: [] }; }
+      flushParagraph();
+      if (list?.kind !== "ol") { flushList(); list = { kind: "ol", items: [] }; }
       list.items.push(ordered[1]);
     } else if (line.trim() === "") {
       flush();
     } else {
-      flush();
-      blocks.push({ kind: "paragraph", text: line });
+      // Soft-wrapped lines belong to one paragraph (CommonMark joins
+      // them with a space), not one <p> per source line.
+      paragraph = paragraph ? `${paragraph} ${line.trim()}` : line.trim();
     }
   }
   flush();
@@ -140,11 +146,13 @@ export function Markdown({ text }: { text: string }) {
         if (block.kind === "heading") {
           const level = Math.min(block.level, 6);
           const content = renderInline(block.text, `h${i}`);
-          if (level === 1) return <h2 key={i} className="font-heading text-h3">{content}</h2>;
-          if (level === 2) return <h3 key={i} className="font-heading text-h3">{content}</h3>;
-          if (level === 3) return <h4 key={i} className="font-heading text-h3">{content}</h4>;
-          if (level === 4) return <h5 key={i} className="font-heading text-h3">{content}</h5>;
-          return <h6 key={i} className="font-heading text-h3">{content}</h6>;
+          // Distinct steps per level, so structure reads at a glance
+          // instead of every heading at one size.
+          if (level === 1) return <h2 key={i} className="font-heading text-h2 leading-heading">{content}</h2>;
+          if (level === 2) return <h3 key={i} className="font-heading text-h3 leading-heading">{content}</h3>;
+          if (level === 3) return <h4 key={i} className="font-semibold">{content}</h4>;
+          if (level === 4) return <h5 key={i} className="font-medium">{content}</h5>;
+          return <h6 key={i} className="font-medium">{content}</h6>;
         }
         if (block.kind === "ul" || block.kind === "ol") {
           const List = block.kind === "ul" ? "ul" : "ol";
@@ -170,4 +178,10 @@ export function Markdown({ text }: { text: string }) {
       })}
     </div>
   );
+}
+
+/** Inline-only Markdown for one line of text, in a span: excerpts that
+ * must stay inside phrasing content (such as a button card). */
+export function MarkdownInline({ text }: { text: string }) {
+  return <span>{renderInline(text, "inline")}</span>;
 }

@@ -45,6 +45,16 @@ describe("NeedsYou", () => {
     expect(screen.queryByText("Deferred flag")).not.toBeInTheDocument();
   });
 
+  it("renders a Markdown excerpt of the description, not raw markers", async () => {
+    issues = [
+      { id: "flag-1", title: "Flagged task", status: "open", labels: ["needs-human"], description: "A **bold** decision.\nMore detail on the next line." },
+    ];
+    const { container } = renderNeedsYou();
+    await screen.findByRole("button", { name: /Open Flagged task/ });
+    expect(container.querySelector("strong")?.textContent).toBe("bold");
+    expect(screen.queryByText(/\*\*bold\*\*/)).not.toBeInTheDocument();
+  });
+
   it("is read-only: no respond/dismiss/approve controls, click opens the drawer", async () => {
     issues = [{ id: "gate-1", title: "Human gate", status: "open", issue_type: "gate", await_type: "human" }];
     renderNeedsYou();

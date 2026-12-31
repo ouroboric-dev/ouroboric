@@ -73,6 +73,30 @@ describe("Markdown safe subset", () => {
     expect(link).toHaveAttribute("href", "https://example.com");
     expect(container.querySelector("strong")?.textContent).toBe("bold");
   });
+  it("joins consecutive plain lines into one paragraph", () => {
+    const { container } = render(<Markdown text={"First line\nsecond line\nthird line"} />);
+    expect(container.querySelectorAll("p")).toHaveLength(1);
+    expect(container.querySelector("p")?.textContent).toBe("First line second line third line");
+  });
+  it("keeps blank-line-separated paragraphs apart", () => {
+    const { container } = render(<Markdown text={"One\n\nTwo"} />);
+    expect(container.querySelectorAll("p")).toHaveLength(2);
+  });
+  it("gives heading levels distinct sizes", () => {
+    const { container } = render(<Markdown text={"# One\n\n## Two\n\n### Three\n\n#### Four"} />);
+    const headings = container.querySelectorAll("h2, h3, h4, h5");
+    expect(headings).toHaveLength(4);
+    expect(headings[0].className).toContain("text-h2");
+    expect(headings[1].className).toContain("text-h3");
+    expect(headings[2].className).toContain("text-body");
+    expect(headings[2].className).toContain("font-semibold");
+    expect(headings[3].className).toContain("text-body");
+    expect(headings[3].className).toContain("font-medium");
+  });
+  it("wraps long inline code", () => {
+    const { container } = render(<Markdown text={"`a-very-long-token`" } />);
+    expect(container.querySelector("code")?.className).toContain("break-words");
+  });
   it("renders protocol-relative links as plain text, not links", () => {
     const { container } = render(<Markdown text={"[x](//evil.example)"} />);
     expect(screen.queryByRole("link", { name: "x" })).toBeNull();
