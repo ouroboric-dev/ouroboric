@@ -165,6 +165,23 @@ describe("Graph cold-load fit", () => {
   });
 });
 
+describe("Graph narrow viewport", () => {
+  it("defaults to a readable list below 640px and shows the graph on request", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (() => ({ matches: true, media: "", addEventListener: () => {}, removeEventListener: () => {} })) as typeof window.matchMedia;
+    try {
+      issues = fixture;
+      renderGraph();
+      expect(await screen.findByText("Child work")).toBeInTheDocument();
+      expect(screen.queryByTestId("graph-canvas")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Show graph" }));
+      expect(await screen.findByTestId("graph-canvas")).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+});
+
 describe("Graph live-only filter", () => {
   it("hides closed and unlinked beads and reports hidden by filter", async () => {
     issues = [
