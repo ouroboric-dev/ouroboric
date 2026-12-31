@@ -23,6 +23,7 @@ case "$args" in
   "gh pr create"*) echo "https://github.com/ouroboric-dev/gleipnir/pull/7" ;;
   "gh pr view "*) echo "${FAKE_BASE:-main}" ;;
   "gh repo view"*) echo main ;;
+  *"/compare/"*) if [ -n "${FAKE_COMPARE:-}" ]; then echo "$FAKE_COMPARE"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   "gh pr list"*) printf '%s' "${FAKE_OPEN:-[]}" ;;
   "gh pr merge"*) if [ -n "${FAKE_MERGE_FAIL:-}" ]; then echo "GraphQL: Auto merge is not allowed for this repository" >&2; exit 1; fi ;;
   *"contents/.github/pull-requests.json"*)
@@ -44,6 +45,7 @@ printf 'pre-commit %s\n' "$*" >> "$FAKE_LOG"
 exit "${FAKE_PRECOMMIT_RC:-0}"
 FAKE
 chmod +x "$T/bin/pre-commit"
+export FAKE_COMPARE='{"behind_by": 0}'
 export FAKE_LOG="$T/log" OUROBORIC_HOME="$T/home" YGG_SCRIPTS_FROM="$HERE/.." PR_OPEN_PRECOMMIT="$T/bin/pre-commit"
 U=https://github.com/ouroboric-dev/gleipnir/pull/7
 
@@ -85,6 +87,7 @@ check "stacked on, another open: exit 2" [ "$rc" = 2 ]
 check "stacked on, another open: nothing is created" bash -c "! grep -q 'pr create' '$FAKE_LOG'"
 check "stacked on, another open: names the open pull request and the stacked base" \
   bash -c "grep -q '#9' '$T/err' && grep -q -- '--base other-branch' '$T/err'"
+check "stacked on, another open: says to rebase first" bash -c "grep -q 'git fetch origin && git rebase origin/other-branch' '$T/err'"
 
 : > "$FAKE_LOG"
 out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"other-branch"}]' "$T/s/pr-open.sh" gleipnir --base=main --head=my-branch --title t 2>"$T/err")"; rc=$?
@@ -104,6 +107,53 @@ check "stacked on, the same head open: the guard does not refuse" [ "$rc" = 0 ]
 out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"other-branch"}]' FAKE_BASE=other-branch "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"; rc=$?
 check "stacked on, based on the open pull request: exit 0" [ "$rc" = 0 ]
 check "stacked on, based on the open pull request: auto-merge is not armed" bash -c "! grep -q 'pr merge' '$FAKE_LOG'"
+
+: > "$FAKE_LOG"
+out="$(FAKE_BASE=other/branch "$T/s/pr-open.sh" gleipnir --base other/branch --head my-branch --title t 2>"$T/err")"; rc=$?
+check "stacked, in line: GitHub compares the two branches, read only" \
+  bash -c "grep -q -e '^--read gleipnir gh api .*repos/ouroboric-dev/gleipnir/compare/other%2Fbranch\.\.\.my-branch' '$FAKE_LOG'"
+check "stacked, in line: created" bash -c "[ $rc = 0 ] && grep -q 'pr create' '$FAKE_LOG'"
+for form in "--base other-branch --head my-branch" "--base=other-branch --head=my-branch" "-B other-branch -H my-branch"; do
+  : > "$FAKE_LOG"; read -ra a <<<"$form"
+  out="$(FAKE_COMPARE='{"behind_by": 2}' FAKE_BASE=other-branch "$T/s/pr-open.sh" gleipnir "${a[@]}" --title t 2>"$T/err")"; rc=$?
+  check "the head lacks commits of the branch below ($form): exit 2" [ "$rc" = 2 ]
+  check "($form): nothing is created, and pre-commit is not run" bash -c "! grep -q -e 'pr create' -e '^pre-commit' '$FAKE_LOG'"
+  check "($form): says how many, and prints the rebase command" \
+    bash -c "grep -q 'my-branch lacks 2 commits of other-branch' '$T/err' && grep -q 'git fetch origin && git rebase origin/other-branch' '$T/err'"
+done
+check "the way out needs no force push: a new branch name" bash -c "grep -q 'under a new branch name' '$T/err'"
+for form in "-Bother-branch -Hmy-branch" "-B=other-branch --head my-branch"; do
+  : > "$FAKE_LOG"; read -ra a <<<"$form"
+  out="$("$T/s/pr-open.sh" gleipnir "${a[@]}" --title t 2>"$T/err")"; rc=$?
+  check "a joined short flag ($form): exit 2, no call" bash -c "[ $rc = 2 ] && [ ! -s '$FAKE_LOG' ]"
+done
+git init -q -b here "$T/repo"
+g() { git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgSign=false "$@"; }
+: > "$FAKE_LOG"
+out="$(cd "$T/repo" && FAKE_COMPARE='{"behind_by": 1}' "$T/s/pr-open.sh" gleipnir --base other-branch --title t 2>"$T/err")"; rc=$?
+check "no --head: the branch of the folder is compared" bash -c "[ $rc = 2 ] && grep -q 'here lacks 1 commit of other-branch' '$T/err'"
+g commit -q --allow-empty -m one; g update-ref refs/remotes/origin/other-branch HEAD; g checkout -q --detach
+: > "$FAKE_LOG"
+out="$(cd "$T/repo" && "$T/s/pr-open.sh" gleipnir --base other-branch --title t 2>"$T/err")"; rc=$?
+check "no --head and no branch in the folder: exit 2, says so" bash -c "[ $rc = 2 ] && grep -q 'no --head' '$T/err' && ! grep -q 'pr create' '$FAKE_LOG'"
+out="$(cd "$T/repo" && FAKE_BASE=other-branch "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"
+check "pre-commit compares with the fetched branch below, not a local one" grep -q 'pre-commit run --from-ref origin/other-branch --to-ref HEAD' "$FAKE_LOG"
+: > "$FAKE_LOG"
+out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"theirs","isCrossRepository":true}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "stacked on, only a fork's pull request open: ours is opened" [ "$rc" = 0 ]
+# shellcheck disable=SC2016 # the name holds a dollar sign on purpose
+out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"theirs","isCrossRepository":true},{"number":8,"headRefName":"x;touch${IFS}y;","isCrossRepository":false}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "a branch name in a printed command is quoted, and a fork's is not in it" \
+  bash -c "[ $rc = 2 ] && grep -qF 'git rebase origin/x\\;touch' '$T/err' && ! grep -q -e 'origin/x;' -e theirs '$T/err'"
+for odd in '' '{}' '{"behind_by": "1"}' 'x'; do
+  : > "$FAKE_LOG"
+  out="$(FAKE_COMPARE="$odd" "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"; rc=$?
+  check "the branches cannot be compared ('$odd'): exit 2, says so, nothing is created" \
+    bash -c "[ $rc = 2 ] && grep -q 'cannot compare' '$T/err' && ! grep -q 'pr create' '$FAKE_LOG'"
+done
+: > "$FAKE_LOG"
+out="$(FAKE_COMPARE='{"behind_by": 2}' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "behind the default branch is no matter of the stack: opened" bash -c "[ $rc = 0 ] && ! grep -q '/compare/' '$FAKE_LOG'"
 
 : > "$FAKE_LOG"
 out="$(FAKE_STACKED=off FAKE_OPEN='[{"number":9,"headRefName":"other-branch"}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?

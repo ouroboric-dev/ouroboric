@@ -114,6 +114,11 @@ on a non-default base, so a human merges it. Where the opt-in is absent, stackin
 stacking is on, before anything is created: open the new one stacked on the open one's branch instead.
 A setting that cannot be read refuses too, since an unreadable setting is not a setting that is off.
 
+Each branch of a stack holds every commit of the branch below it. `--base` only names that branch, so rebase
+on `origin/<branch below>` first. `pr-open.sh` and `pr-stack.sh link` refuse a branch that lacks a commit of the one
+below and print the rebase command; `pr-stack.sh status` marks one that needs a rebase. A rebase takes approvals away,
+so it comes before them.
+
 ## 4. Pointer bumps after merges
 
 A leaf pull request's merge is followed by a pointer bump in its parent repo: the submodule pointer

@@ -28,19 +28,24 @@ that setting; never write the setting yourself.
 
 1. Work sits on a development branch. One branch per pull request, each from the branch below, the bottom one from the
    default branch; cherry-pick its commits. Each one builds and passes its tests alone.
+   `git fetch` first and cut from `origin/<branch below>`, never from a local copy: that one may be old. `--base` only
+   names the branch below. It does not put its commits in yours; `git rebase origin/<branch below>` does.
 2. Push each as the bot, `scripts/as-bot.sh REPO git push -u origin BRANCH`: a push with the person's login makes
    them the last pusher. Then open each with `pr-open.sh REPO`: the bottom one `--base main`, each further one
    `--base <the branch below>`.
 3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns off the auto-merge the bot armed, on the
    bottom one too, leaves one a person armed (never turn that off), and makes the stack. More later: run it again
    with every open number of the stack, then the new ones.
+   It refuses a branch that lacks a commit of the one below, as `pr-open.sh` does. Rebase it, and no force push: before
+   a pull request is open, push it under a new branch name; one that is open but in no stack is closed, with a comment
+   that names the new one; one that is in the stack goes the way of "A fix in a lower pull request".
    Exit 1: a step failed, and it says what holds now; run it again. Exit 2: refused, nothing changed; mend what the
    line names, or tell the person.
 
 ## 3. Tell the person
 
 A table, bottom to top: number, what it does, and the checks and approval that `scripts/pr-stack.sh status REPO`
-shows. They approve **all** of them first, then merge the **top** one, once. Say when the checks have passed. Where the
+shows. Where it says `needs a rebase`, rebase before you ask for approvals: a rebase takes them away. They approve **all** of them first, then merge the **top** one, once. Say when the checks have passed. Where the
 ruleset wants an approval by someone other than the last pusher, a branch they pushed themselves may not count their
 approval: say so before.
 

@@ -91,6 +91,8 @@ check "a landed id that is no commit of the leaf: exit 2" [ "$rc" -eq 2 ]
 mkrun "done" "$LANDED"
 check "...and nothing was pushed or opened" bash -c '[ ! -e "$1" ]' _ "$T/calls"
 
+prs --after-merge --base other "$W"
+check "after-merge takes no --base: exit 2, nothing pushed" bash -c '[ "$1" -eq 2 ] && grep -q "takes no --base" "$2"' _ "$rc" "$T/err"
 prs --after-merge "$W"
 check "after-merge before phase 1: exit 2, it says to run phase 1" bash -c '[ "$1" -eq 2 ] && grep -q "phase 1" "$2"' _ "$rc" "$T/err"
 

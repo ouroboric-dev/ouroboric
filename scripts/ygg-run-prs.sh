@@ -17,7 +17,7 @@
 # of the run with its paths and the note of the person who approved it. It is drawn from the run's own files only,
 # and the script refuses a body that holds a path of the operator's home. The URL of each pull request is printed and
 # written, with the leaf and the commit, to WORKFOLDER/prs.txt, which phase 2 reads.
-# --base BRANCH (default main) is the base of the pull request: another open branch of the repo stacks this one on it
+# --base BRANCH (default main, phase 1 only) is the base of the pull request: another open branch of the repo stacks this one on it
 # (the founder's rule); pr-open.sh then arms no auto-merge. --dry-run writes the bodies and prints the plan; it pushes
 # and opens nothing. It never merges, never approves, and refuses (exit 2, before any push) a run that is not done,
 # one where nothing landed, a landed id that does not descend from the leaf's base, a leaf with no address, and a
@@ -55,6 +55,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$work" ] || usage
+[ "$after" = 0 ] || [ "$base" = main ] || fail "--after-merge makes its branch on main and takes no --base"
 for tool in git jq realpath; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 work="$(cd "$work" 2>/dev/null && pwd)" || fail "no folder $work"
 # A command given with a relative path keeps its meaning, and then every command starts in the work folder: git and gh
