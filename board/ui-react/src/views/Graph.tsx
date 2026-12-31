@@ -350,7 +350,8 @@ export function Graph() {
           <span className="text-small text-muted">Hide closed &amp; unlinked</span>
         </label>
 
-        <span className={`${isNarrow && !showGraph ? "hidden" : "flex"} items-center gap-2`}>
+        {!(isNarrow && !showGraph) ? (
+        <span className="flex items-center gap-2">
           <Button type="button" variant="outline" aria-label="Zoom out" onClick={() => applyZoom(1 / 1.25, canvasSize.w / 2 || 400, canvasSize.h / 2 || 300)}>
             <Minus aria-hidden="true" />
           </Button>
@@ -362,6 +363,7 @@ export function Graph() {
             Zoom {Math.round(view.k * 100)}%
           </span>
         </span>
+        ) : null}
       </div>
 
       <p className="graph-subtitle mt-3 text-small text-text">
