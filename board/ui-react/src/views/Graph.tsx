@@ -157,6 +157,9 @@ export function Graph() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveScope, liveOnly, spotlight, layout.nodes]);
 
+  // The canvas only renders once data has loaded, so measure when it
+  // mounts — not only on first mount, or a cold load leaves
+  // canvasSize at {0, 0} and the fit never fires.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -170,7 +173,7 @@ export function Graph() {
     });
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, []);
+  }, [query.isPending]);
 
   const applyZoom = useCallback((factor: number, cx: number, cy: number) => {
     const next = zoomAt(viewRef.current, factor, cx, cy);

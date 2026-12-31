@@ -7,8 +7,9 @@ import { graphViewKey, useUiStore } from "../store/ui";
 import { computeGraphFit, graphLayout } from "../model/graph";
 
 let issues: Issue[] = [];
+let pending = false;
 vi.mock("../api/hooks", () => ({
-  useIssues: () => ({ data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() }),
+  useIssues: () => ({ data: pending ? undefined : issues, isPending: pending, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() }),
   useUpdateIssue: () => ({ mutate: vi.fn(), isPending: false }),
   useCloseIssue: () => ({ mutate: vi.fn(), isPending: false }),
   useCreateIssue: () => ({ mutate: vi.fn(), isPending: false }),
@@ -19,7 +20,7 @@ function renderGraph() {
   const rootRoute = createRootRoute({ component: () => <Graph /> });
   const route = createRoute({ getParentRoute: () => rootRoute, path: "/graph" });
   const router = createRouter({ routeTree: rootRoute.addChildren([route]) });
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 const fixture: Issue[] = [
@@ -32,6 +33,7 @@ const fixture: Issue[] = [
 
 beforeEach(() => {
   sessionStorage.clear();
+  pending = false;
   useUiStore.setState({ graphPrefsByKey: {} });
 });
 
@@ -110,6 +112,33 @@ describe("Graph narrow first paint", () => {
       });
       renderGraph();
       await screen.findByTestId("graph-canvas");
+      const expected = computeGraphFit(layout.nodes, 390, 420)!;
+      expect(expected.k).not.toBe(1);
+      expect(await screen.findByText(`Zoom ${Math.round(expected.k * 100)}%`)).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+});
+
+describe("Graph cold-load fit", () => {
+  it("fits the canvas when data arrives after mount, not only with synchronous data", async () => {
+    const original = globalThis.ResizeObserver;
+    class NarrowResizeObserver {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 390, height: 420 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = NarrowResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      issues = fixture;
+      pending = true;
+      const { rerender, router } = renderGraph();
+      expect(await screen.findByText("Loading issues…")).toBeInTheDocument();
+      pending = false;
+      rerender(<RouterProvider router={router} />);
+      const layout = graphLayout(issues, { epicId: "epic" });
       const expected = computeGraphFit(layout.nodes, 390, 420)!;
       expect(expected.k).not.toBe(1);
       expect(await screen.findByText(`Zoom ${Math.round(expected.k * 100)}%`)).toBeInTheDocument();
