@@ -208,7 +208,16 @@ test('filterIssues q matches description, notes and parent', () => {
 
 
 test('filterIssues status, type, priority, assignee and labels compose', () => {
-  assert.deepEqual(filterIssues(filterFixture(), { status: 'open' }).map((i) => i.id), ['a', 'd', 'epic']);
+  // Status filters speak display words: Ready covers both open and ready.
+  assert.deepEqual(filterIssues(filterFixture(), { status: 'Ready' }).map((i) => i.id), ['a', 'b', 'd', 'epic']);
+  const mixed = [
+    { id: 'r1', status: 'ready', title: 'ready one' },
+    { id: 'r2', status: 'open', title: 'open one' },
+    { id: 'h1', status: 'hooked', title: 'hooked one' },
+    { id: 'p1', status: 'in_progress', title: 'progress one' },
+  ];
+  assert.deepEqual(filterIssues(mixed, { status: 'Ready' }).map((i) => i.id), ['r1', 'r2']);
+  assert.deepEqual(filterIssues(mixed, { status: 'In progress' }).map((i) => i.id), ['h1', 'p1']);
   assert.deepEqual(filterIssues(filterFixture(), { type: 'bug' }).map((i) => i.id), ['a', 'b']);
   assert.deepEqual(filterIssues(filterFixture(), { priority: 1 }).map((i) => i.id), ['a', 'c', 'epic']);
   assert.deepEqual(filterIssues(filterFixture(), { assignee: 'founder' }).map((i) => i.id), ['a', 'b', 'd']);

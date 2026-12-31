@@ -17,6 +17,21 @@ export const COLUMNS = Object.freeze([
 const BLOCKING_TYPES = new Set(['blocks', 'conditional-blocks', 'waits-for']);
 const LAYERING_TYPES = new Set([...BLOCKING_TYPES, 'parent-child']);
 
+// The one vocabulary read surfaces use, matching the column heads:
+// open and ready are the same Ready column, closed is Done. The
+// status filter compares display words, so one Ready option covers
+// both raw values.
+export const DISPLAY_STATUSES = Object.freeze({
+  open: 'Ready', ready: 'Ready', in_progress: 'In progress', hooked: 'In progress',
+  review: 'In review', closed: 'Done', blocked: 'Blocked',
+  deferred: 'Backlog', pinned: 'Pinned',
+});
+
+export function displayStatus(status) {
+  if (status === undefined || status === null || status === '') return '';
+  return DISPLAY_STATUSES[status] ?? String(status);
+}
+
 export function blockingDeps(issue, byId) {
   if (!issue || !Array.isArray(issue.dependencies)) return [];
   const result = [];
@@ -479,7 +494,7 @@ export function filterIssues(issues, filters) {
       ];
       if (!haystacks.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle))) return false;
     }
-    if (present(f.status) && issue.status !== f.status) return false;
+    if (present(f.status) && displayStatus(issue.status) !== f.status) return false;
     if (present(f.type) && (issue.issue_type ?? issue.type) !== f.type) return false;
     if (present(f.priority) && (!present(issue.priority) || String(issue.priority) !== String(f.priority))) return false;
     if (present(f.assignee) && (issue.assignee ?? issue.owner) !== f.assignee) return false;
