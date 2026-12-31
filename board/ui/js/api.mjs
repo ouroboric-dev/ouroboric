@@ -30,7 +30,10 @@ function defaultStorage() {
 
 export class BoardApi {
   constructor(fetchFn, storage) {
-    this.fetchFn = fetchFn ?? globalThis.fetch;
+    // Bind the default: calling `this.fetchFn(...)` would detach the
+    // global fetch from its receiver and browsers reject it with
+    // "Illegal invocation".
+    this.fetchFn = fetchFn ?? globalThis.fetch.bind(globalThis);
     this.storage = storage ?? defaultStorage();
   }
 
