@@ -948,7 +948,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   for (const [swatchClass, label] of [
     ['graph-legend-swatch-blocking', 'Blocked by'],
     ['graph-legend-swatch-parent-child', 'Child of'],
-    ['graph-legend-swatch-related', 'related'],
+    ['graph-legend-swatch-related', 'Related'],
   ]) {
     const item = document.createElement('span');
     item.className = 'graph-legend-item';
@@ -1502,6 +1502,13 @@ function syncSignInButton() {
   if (typeof document === 'undefined') return;
   const button = document.getElementById('signin');
   if (button) button.textContent = state.signedIn ? 'Signed in' : 'Sign in';
+  try { sessionStorage.setItem('board-signed-in', state.signedIn ? '1' : ''); } catch { /* private mode */ }
+}
+
+function restoreSignInFlag() {
+  try {
+    if (sessionStorage.getItem('board-signed-in') === '1') { state.signedIn = true; syncSignInButton(); }
+  } catch { /* private mode */ }
 }
 
 // The shared write path for drag-and-drop, the drawer and the New form.
@@ -1704,7 +1711,8 @@ function renderDrawerLoading(id) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'btn';
-  close.textContent = 'Close drawer';
+  close.textContent = 'Close';
+  close.setAttribute('aria-label', 'Close drawer');
   close.addEventListener('click', closeOverlays);
   head.append(heading, close);
   drawer.append(head);
@@ -1739,7 +1747,8 @@ function renderDrawer(issue) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'btn';
-  close.textContent = 'Close drawer';
+  close.textContent = 'Close';
+  close.setAttribute('aria-label', 'Close drawer');
   close.addEventListener('click', closeOverlays);
   head.append(heading, close);
   drawer.append(head);
@@ -2213,6 +2222,7 @@ function wire() {
     state.showDone = !state.showDone;
     render();
   });
+  restoreSignInFlag();
   showPendingBanner();
   document.getElementById('signin')?.addEventListener('click', () => {
     const url = document.documentElement?.getAttribute('data-signin-url') ?? '';
@@ -2224,7 +2234,7 @@ function wire() {
     const body = document.getElementById('about-sheet-body');
     const about = document.getElementById('about');
     if (sheet && body && about) {
-      body.replaceChildren(...[...about.querySelectorAll('p'), ...document.querySelectorAll('.page-foot > p')].map((node) => node.cloneNode(true)));
+      body.replaceChildren(...[...about.querySelectorAll('p')].map((node) => node.cloneNode(true)));
       sheet.hidden = false;
       document.getElementById('about-close')?.focus();
     }
