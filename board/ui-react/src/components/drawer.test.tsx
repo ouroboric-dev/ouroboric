@@ -92,6 +92,12 @@ describe("Drawer", () => {
     expect(screen.getByRole("button", { name: /Open Child task/ })).toBeInTheDocument();
   });
 
+  it("has a single Close control, the 44px custom one", async () => {
+    renderDrawer(issue);
+    expect(await screen.findByLabelText("Close drawer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  });
+
   it("focuses the title on open, not the destructive Close button", async () => {
     renderDrawer(issue);
     const title = await screen.findByRole("heading", { name: "First issue" });

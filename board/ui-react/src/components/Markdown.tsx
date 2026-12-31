@@ -141,7 +141,7 @@ function parseBlocks(text: string): Block[] {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="max-w-[70ch]">
+    <div className="max-w-[65ch]">
       {parseBlocks(text).map((block, i) => {
         if (block.kind === "heading") {
           const level = Math.min(block.level, 6);
@@ -164,7 +164,7 @@ export function Markdown({ text }: { text: string }) {
                   <li key={j}>
                     {task ? (
                       <>
-                        <input type="checkbox" disabled checked={task[1].toLowerCase() === "x"} className="mr-2 align-middle" aria-label={task[2]} />
+                        <input type="checkbox" readOnly checked={task[1].toLowerCase() === "x"} className="mr-2 align-middle" aria-label={task[2]} />
                         {renderInline(task[2], `t${i}-${j}`)}
                       </>
                     ) : renderInline(item, `l${i}-${j}`)}
@@ -174,7 +174,7 @@ export function Markdown({ text }: { text: string }) {
             </List>
           );
         }
-        return <p key={i} className="mt-4 first:mt-0 leading-body">{renderInline(block.text, `p${i}`)}</p>;
+        return <p key={i} className="mt-4 first:mt-0 leading-body [text-wrap:pretty]">{renderInline(block.text, `p${i}`)}</p>;
       })}
     </div>
   );

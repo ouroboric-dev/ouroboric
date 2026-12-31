@@ -15,11 +15,12 @@ describe("Markdown safe subset", () => {
     expect(container.querySelectorAll("ol li")).toHaveLength(2);
     expect(screen.getByText("two")).toBeInTheDocument();
   });
-  it("renders task checkboxes disabled with checked state", () => {
+  it("renders task checkboxes read-only (announced, not implying editability) with checked state", () => {
     const { container } = render(<Markdown text={"- [ ] todo\n- [x] done"} />);
     const boxes = container.querySelectorAll('input[type="checkbox"]');
     expect(boxes).toHaveLength(2);
-    expect(boxes[0]).toBeDisabled();
+    expect(boxes[0]).not.toBeDisabled();
+    expect(boxes[0]).toHaveAttribute("readonly");
     expect(boxes[0]).not.toBeChecked();
     expect(boxes[1]).toBeChecked();
   });
@@ -95,7 +96,7 @@ describe("Markdown safe subset", () => {
   });
   it("gives headings top rhythm and caps the prose measure", () => {
     const { container } = render(<Markdown text={"Intro\n\n# Heading\n\nBody"} />);
-    expect(container.firstElementChild?.className).toContain("max-w-[70ch]");
+    expect(container.firstElementChild?.className).toContain("max-w-[65ch]");
     expect(screen.getByRole("heading", { name: "Heading" }).className).toContain("mt-6");
   });
   it("wraps long inline code", () => {

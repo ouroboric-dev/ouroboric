@@ -21,6 +21,12 @@ it("does not shrink below its content height in a max-height column", () => {
   expect(container.querySelector("article")?.className).toContain("shrink-0");
 });
 
+it("uses the text-floor focus ring, not accent", () => {
+  const { container } = render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={vi.fn()} />);
+  expect(container.querySelector("article")?.className).toContain("focus-visible:ring-text");
+  expect(container.querySelector("article")?.className).not.toContain("ring-accent");
+});
+
 const epic: Issue = { id: "ou-1", title: "Big epic", status: "open", issue_type: "epic", priority: 1, parent: null };
 const all: Issue[] = [
   epic,

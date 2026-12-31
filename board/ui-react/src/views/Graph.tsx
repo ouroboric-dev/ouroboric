@@ -369,7 +369,7 @@ export function Graph() {
 
       <p className="graph-subtitle mt-3 text-small text-text">
         {isNarrow && !showGraph
-          ? "List view — open an issue from the list, or use Show graph to see the dependency graph."
+          ? "Open an issue from the list, or use Show graph to see the dependency graph."
           : `${spotlight
           ? "Select an issue to highlight its blocked-by and parent-child chains; select it again to open it."
           : "Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom."}${liveOnly ? " Live dependencies only: closed and unlinked issues are hidden." : ""}${effectiveScope ? ` · Scope ${effectiveScope}` : ""} · ${layout.nodes.length} issues shown${layout.hidden > 0 ? ` · ${layout.hidden} hidden by filter` : ""}${!effectiveScope && layout.nodes.length > 50 ? " · Scope to an epic to read the graph." : ""}`}

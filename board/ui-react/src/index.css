@@ -177,6 +177,10 @@
     display: none;
   }
 
+  :root[data-theme="dark"] .logo-dark {
+    display: block;
+  }
+
   :root[data-theme="light"] .logo-dark {
     display: none;
   }
@@ -188,6 +192,18 @@
 
     :root:not([data-theme="light"]) .logo-dark {
       display: block;
+    }
+  }
+
+  /* Motion that nothing else gates: skeleton pulses and smooth
+     scrolling stop under reduced motion; the content stays. */
+  @media (prefers-reduced-motion: reduce) {
+    .animate-pulse {
+      animation: none;
+    }
+
+    html {
+      scroll-behavior: auto;
     }
   }
 }
