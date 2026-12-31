@@ -1,0 +1,8 @@
+schema: impeccable.record-context/v1
+build:
+  tree: 742c0ae29f16164875b5557f4c1b80e94a02f503
+  commit: 5cc6eb9fa3d7d4eb39337a887a3a7b7aa2884959
+scope: "board-ui-react/1"
+impeccable: 4.13.20
+judge_saw: [unknown]
+note: "React comparison build (ou-9s6.7); read-only audit; live Vite server, 232 issues; round 2."

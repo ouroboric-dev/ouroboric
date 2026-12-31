@@ -1,0 +1,204 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/Inter[opsz,wght].woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono[wght].woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("/fonts/Literata[opsz,wght].woff2") format("woff2");
+}
+
+/* Control-border: a delimiter for controls and border-only cards,
+   derived from the text and border tokens so it tracks both themes
+   (45% text keeps it >= 3:1 against --color-bg and --color-surface). */
+:root {
+  --color-control-border: color-mix(in srgb, var(--color-text) 45%, var(--color-border));
+}
+
+@theme inline {
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-border: var(--color-border);
+  --color-control-border: var(--color-control-border);
+  --color-text: var(--color-text);
+  --color-muted: var(--color-muted);
+  --color-accent: var(--color-accent);
+  --color-accent-text: var(--color-accent-text);
+  --color-on-accent: var(--color-on-accent);
+  --color-ok: var(--color-ok);
+  --color-warn: var(--color-warn);
+  --color-crit: var(--color-crit);
+
+  --font-sans: var(--font-body);
+  --font-body: var(--font-body);
+  --font-heading: var(--font-heading);
+  --font-display: var(--font-display);
+  --font-wordmark: var(--font-wordmark);
+  --font-mono: var(--font-mono);
+  --font-ui: var(--font-ui);
+  --font-ornament: var(--font-ornament);
+  --font-initial: var(--font-initial);
+
+  --text-small: var(--text-small);
+  --text-body: var(--text-body);
+  --text-h3: var(--text-h3);
+  --text-h2: var(--text-h2);
+  --text-h1: var(--text-h1);
+  --text-display: var(--text-display);
+  --text-display-xl: var(--text-display-xl);
+
+  --leading-body: var(--leading-body);
+  --leading-heading: var(--leading-heading);
+  --leading-display: var(--leading-display);
+
+  --space-1: var(--space-1);
+  --space-2: var(--space-2);
+  --space-3: var(--space-3);
+  --space-4: var(--space-4);
+  --space-5: var(--space-5);
+  --space-6: var(--space-6);
+  --space-7: var(--space-7);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-overlay: var(--shadow-overlay);
+}
+
+/* Tinted status fills: --color-text on a light wash of warn/crit stays
+   >= 4.5:1 in both themes, unlike the solid fills with --color-on-accent. */
+.tint-warn {
+  background: color-mix(in srgb, var(--color-warn) 15%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.tint-crit {
+  background: color-mix(in srgb, var(--color-crit) 15%, var(--color-surface));
+  color: var(--color-text);
+}
+
+/* Graph (Task 6): card nodes in foreignObject, edges by kind. */
+.graph-node-card {
+  overflow: hidden;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 0.75rem;
+}
+
+/* An outline does not render on an SVG <g>; a stroke on the element itself does. */
+.graph-node:focus-visible {
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.graph-edge-label {
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 4;
+}
+
+.graph-node-card--selected {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card);
+}
+
+.graph-edge-blocking {
+  stroke: var(--color-warn);
+}
+
+.graph-edge-related {
+  stroke: var(--color-accent);
+  stroke-dasharray: 6 4;
+}
+
+.graph-edge-other {
+  stroke: var(--color-muted);
+  opacity: 0.6;
+}
+
+.graph-legend-swatch-blocking {
+  border-color: var(--color-warn);
+}
+
+.graph-legend-swatch-parent-child {
+  border-color: var(--color-muted);
+}
+
+.graph-legend-swatch-related {
+  border-color: var(--color-accent);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-body);
+  }
+
+  /* The SVG root carries only a viewBox, so without an explicit size
+     the logo collapses to 0x0. Brand minimum: 36px tall. */
+  .logo {
+    height: 36px;
+    width: auto;
+  }
+
+  /* Logo variants follow data-theme, falling back to the system scheme. */
+  .logo-dark {
+    display: none;
+  }
+
+  :root[data-theme="dark"] .logo-light {
+    display: none;
+  }
+
+  :root[data-theme="dark"] .logo-dark {
+    display: block;
+  }
+
+  :root[data-theme="light"] .logo-dark {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .logo-light {
+      display: none;
+    }
+
+    :root:not([data-theme="light"]) .logo-dark {
+      display: block;
+    }
+  }
+
+  /* Motion that nothing else gates: skeleton pulses and smooth
+     scrolling stop under reduced motion; the content stays. */
+  @media (prefers-reduced-motion: reduce) {
+    .animate-pulse {
+      animation: none;
+    }
+
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}

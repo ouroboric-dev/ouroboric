@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Board · Ouroboric</title>
+    <link rel="icon" href="/logo/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/logo/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Port of board/ui/mode.js: apply the saved mode before the body is
+      // drawn, so the page is never painted in the other mode first.
+      (function () {
+        try {
+          var mode = localStorage.getItem("board-mode");
+          if (mode === "light" || mode === "dark") {
+            document.documentElement.dataset.theme = mode;
+          }
+        } catch (e) {
+          /* Storage unavailable: the mode follows the system. */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
