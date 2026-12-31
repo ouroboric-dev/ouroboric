@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, blockingDeps, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
 
 export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
@@ -209,7 +209,8 @@ function cardElement(issue, byId) {
   meta2.className = 'card-meta';
   if (present(model.type)) meta2.append(textSpan(typeLabel(model.type)));
   if (present(model.assignee) && model.assignee !== 'agent') meta2.append(textSpan(String(model.assignee)));
-  if (model.dependencyCount) meta2.append(textSpan(`Blocked by ${model.dependencyCount}`));
+  const blockerCount = blockingDeps(issue, byId).length;
+  if (blockerCount) meta2.append(textSpan(`Blocked by ${blockerCount}`));
   if (model.epicProgress) meta2.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
   if (meta2.childNodes.length) card.append(meta2);
   if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
@@ -545,6 +546,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   // The fit is defined once the SVG exists, below; the Center button in
   // the top-bar controls calls through this ref so it can be built first.
   const fitRef = { fn: () => {} };
+  const zoomRef = { fn: () => {} };
 
   if (controlsContainer) {
     controlsContainer.replaceChildren();
@@ -626,9 +628,21 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     zoomReadout.className = 'small';
     zoomReadout.setAttribute('aria-label', 'Graph zoom');
     zoomReadout.setAttribute('aria-live', 'polite');
+    const zoomOut = document.createElement('button');
+    zoomOut.type = 'button';
+    zoomOut.className = 'btn';
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+    zoomOut.textContent = '−';
+    zoomOut.addEventListener('click', () => zoomRef.fn(1 / 1.25));
+    const zoomIn = document.createElement('button');
+    zoomIn.type = 'button';
+    zoomIn.className = 'btn';
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    zoomIn.textContent = '+';
+    zoomIn.addEventListener('click', () => zoomRef.fn(1.25));
     const zoomGroup = document.createElement('span');
     zoomGroup.className = 'graph-zoom-group';
-    zoomGroup.append(center, zoomReadout);
+    zoomGroup.append(zoomOut, zoomIn, center, zoomReadout);
     controlsContainer.append(zoomGroup);
   }
 
@@ -839,23 +853,44 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     saveView();
   };
   fitRef.fn = () => fit(true);
+  zoomRef.fn = (factor) => zoom(viewport, view, factor, canvas.clientWidth / 2, canvas.clientHeight / 2);
 
   let drag = null;
   let dragged = false;
+  const pointers = new Map();
   svg.addEventListener('pointerdown', (event) => {
     if (event.target !== svg && event.target !== background) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     drag = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y };
     dragged = false;
     svg.setPointerCapture?.(event.pointerId);
   });
   svg.addEventListener('pointermove', (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    const previous = pointers.get(event.pointerId);
+    const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2 && other) {
+      // Two pointers: pinch zoom about the midpoint, no pan.
+      const oldDist = Math.hypot(other.x - previous.x, other.y - previous.y);
+      const newDist = Math.hypot(other.x - event.clientX, other.y - event.clientY);
+      if (oldDist > 0) {
+        const rect = svg.getBoundingClientRect();
+        zoom(viewport, view, newDist / oldDist, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
+      }
+      dragged = true;
+      return;
+    }
     if (!drag) return;
     if (Math.abs(event.clientX - drag.startX) > 3 || Math.abs(event.clientY - drag.startY) > 3) dragged = true;
     view.x = drag.x + (event.clientX - drag.startX);
     view.y = drag.y + (event.clientY - drag.startY);
     graphApplyTransform(viewport, view);
   });
-  const endDrag = () => { drag = null; };
+  const endDrag = () => {
+    drag = null;
+    if (pointers.size <= 1) pointers.clear();
+  };
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('click', (event) => {
@@ -891,7 +926,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   legend.setAttribute('aria-label', 'Edge kinds: blocked by, parent-child, related');
   for (const [swatchClass, label] of [
     ['graph-legend-swatch-blocking', 'Blocked by →'],
-    ['graph-legend-swatch-parent-child', 'parent-child'],
+    ['graph-legend-swatch-parent-child', 'Child of'],
     ['graph-legend-swatch-related', 'related'],
   ]) {
     const item = document.createElement('span');
@@ -916,11 +951,11 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   }
 }
 
-function showFetchError(container, error) {
-  // The banner goes above the columns in the view's flex column, not
-  // inside `.board`, where it would squeeze the columns as a flex item.
-  const host = container.closest?.('.view') ?? container;
-  let banner = host.querySelector('.fetch-error');
+function showFetchError(error) {
+  // Above the views in the page column, so it shows whichever view is
+  // active — not only the board.
+  const host = document.querySelector?.('.page') ?? document.body;
+  let banner = host.querySelector?.('.fetch-error');
   if (!banner) {
     banner = document.createElement('p');
     banner.className = 'fetch-error';
@@ -930,11 +965,15 @@ function showFetchError(container, error) {
   banner.replaceChildren();
   const message = document.createElement('span');
   const status = error?.status;
-  message.textContent = (status === 502 || status === undefined)
-    ? 'The tracker could not be reached. Showing the last loaded issues.'
-    : status >= 500
-      ? 'The tracker returned an error. Showing the last loaded issues.'
-      : 'Could not load issues. Showing the last loaded issues.';
+  if (!state.loaded) {
+    message.textContent = 'Could not load issues. Check your connection and try again.';
+  } else {
+    message.textContent = (status === 502 || status === undefined)
+      ? 'The tracker could not be reached. Showing the last loaded issues.'
+      : status >= 500
+        ? 'The tracker returned an error. Showing the last loaded issues.'
+        : 'Could not load issues. Showing the last loaded issues.';
+  }
   const retry = document.createElement('button');
   retry.type = 'button';
   retry.className = 'btn';
@@ -943,14 +982,15 @@ function showFetchError(container, error) {
   banner.append(message, retry);
 }
 
-function clearFetchError(container) {
-  (container.closest?.('.view') ?? container).querySelector('.fetch-error')?.remove();
+function clearFetchError() {
+  document.querySelector?.('.page .fetch-error')?.remove();
 }
 
 const state = {
   api: new BoardApi(),
   issues: [],
   loaded: false,
+  lastUpdated: undefined,
   loadFailed: false,
   byId: new Map(),
   filters: { q: '', status: '', type: '', priority: '', epic: '' },
@@ -1069,7 +1109,8 @@ async function load() {
     state.issues = issues;
     state.byId = new Map(issues.map((issue) => [issue.id, issue]));
     state.loaded = true;
-    if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    state.lastUpdated = new Date();
+    if (updated) updated.textContent = `Updated ${state.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     render();
     return true;
   } catch (error) {
@@ -1077,15 +1118,16 @@ async function load() {
     // load there is nothing to keep, so the Loading state gives way
     // to the error state instead of spinning forever.
     state.loadFailed = !state.loaded;
-    const container = document.getElementById('board');
+    if (updated) {
+      updated.textContent = state.lastUpdated
+        ? `Update failed — last updated ${state.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '';
+    }
     render();
-    if (container) showFetchError(container, error);
+    showFetchError(error);
     return false;
   } finally {
     if (refreshButton) refreshButton.disabled = false;
-    if (updated && state.loaded && updated.textContent === 'Updating…') {
-      updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    }
   }
 }
 
@@ -1138,7 +1180,6 @@ export function dropAction(columnId, issue) {
 export const DRAWER_STATUSES = Object.freeze([
   { value: 'open', label: 'Ready' },
   { value: 'in_progress', label: 'In progress' },
-  { value: 'hooked', label: 'In progress' },
   { value: 'deferred', label: 'Backlog' },
   { value: 'pinned', label: 'Pinned' },
   { value: 'review', label: 'In review' },
@@ -1217,6 +1258,27 @@ export function patchBody(changes, current) {
     if (currentAssignee === undefined || changes.assignee !== currentAssignee) body.assignee = changes.assignee;
   }
   return body;
+}
+
+// A datalist of values already in the loaded list, so assignee and
+// label fields suggest without forbidding free text.
+function suggestionList(id, values) {
+  const list = document.createElement('datalist');
+  list.id = id;
+  for (const value of values) {
+    const option = document.createElement('option');
+    option.value = value;
+    list.append(option);
+  }
+  return list;
+}
+
+function assigneeSuggestions() {
+  return [...new Set((state.issues ?? []).map((issue) => issue?.assignee ?? issue?.owner).filter((value) => typeof value === 'string' && value))].sort();
+}
+
+function labelSuggestions() {
+  return [...new Set((state.issues ?? []).flatMap((issue) => Array.isArray(issue?.labels) ? issue.labels : []))].sort();
 }
 
 // The POST /api/issues body from raw form values: exactly the contract's
@@ -1369,7 +1431,7 @@ function showSignInPrompt() {
     el.append(link);
   } else {
     const hint = document.createElement('span');
-    hint.textContent = 'Sign in through Cloudflare Access and return.';
+    hint.textContent = '1. Open this board’s main address in your browser — Cloudflare Access will ask you to sign in with GitHub. 2. Come back here and press Retry.';
     el.append(hint);
   }
 }
@@ -1684,12 +1746,18 @@ function renderDrawer(issue) {
     if (entry.displayOnly) option.disabled = true;
     statusSelect.append(option);
   }
-  statusSelect.value = present(issue?.status) && issue.status !== 'ready' ? String(issue.status) : 'open';
+  statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
   editForm.append(field('Move to', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
-  editForm.append(field('Labels', labelsInput));
+  labelsInput.setAttribute('list', 'drawer-label-suggestions');
+  editForm.append(field('Labels', labelsInput), suggestionList('drawer-label-suggestions', labelSuggestions()));
   const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
-  editForm.append(field('Assignee', assigneeInput));
+  assigneeInput.setAttribute('list', 'drawer-assignee-suggestions');
+  editForm.append(field('Assignee', assigneeInput), suggestionList('drawer-assignee-suggestions', assigneeSuggestions()));
+  const moveHint = document.createElement('p');
+  moveHint.className = 'graph-check-hint';
+  moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
+  editForm.append(moveHint);
   const save = document.createElement('button');
   save.type = 'submit';
   save.className = 'btn btn-primary';
@@ -1773,7 +1841,10 @@ function renderDrawer(issue) {
         // there, instead of hiding the recovery behind a reopen.
         await performAction(
           { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
-          { refresh: refreshDrawerAndBoard, errorTarget: drawer },
+          {
+            refresh: refreshDrawerAndBoard, errorTarget: drawer,
+            undo: { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: 'open' } }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) },
+          },
         );
       } finally {
         closeButton.disabled = false;
@@ -1826,9 +1897,11 @@ function renderNewForm() {
   for (const value of [0, 1, 2, 3, 4]) priority.append(new Option(priorityLabel(value), String(value)));
   body.append(field('Priority', priority));
   const labels = textInput('new-labels', '', 'Comma-separated labels');
-  body.append(field('Labels', labels));
+  labels.setAttribute('list', 'new-label-suggestions');
+  body.append(field('Labels', labels), suggestionList('new-label-suggestions', labelSuggestions()));
   const assignee = textInput('new-assignee', '', 'Assignee');
-  body.append(field('Assignee', assignee));
+  assignee.setAttribute('list', 'new-assignee-suggestions');
+  body.append(field('Assignee', assignee), suggestionList('new-assignee-suggestions', assigneeSuggestions()));
   const notes = document.createElement('textarea');
   notes.id = 'new-notes';
   body.append(field('Notes', notes));
