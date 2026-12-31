@@ -36,9 +36,9 @@ describe("Shell New issue wiring", () => {
     expect(await screen.findByLabelText("Title")).toBeInTheDocument();
   });
 
-  it("shows the Ouroboric logo at the brand-minimum 36px height", () => {
+  it("shows the Ouroboric logo at the brand-minimum 36px height", async () => {
     renderShell();
-    const logo = screen.getByAltText("Ouroboric");
+    const logo = await screen.findByAltText("Ouroboric");
     expect(logo).toHaveClass("logo");
     const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.logo\s*\{[^}]*height:\s*36px;/);
