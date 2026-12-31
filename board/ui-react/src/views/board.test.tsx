@@ -157,7 +157,7 @@ describe("Board layout polish (Batch 4)", () => {
     await screen.findByText("First issue");
     expect(screen.queryByLabelText("Other")).not.toBeInTheDocument();
     const ready = screen.getByLabelText("Ready");
-    expect(ready.className).toContain("w-72");
+    expect(ready.className).toContain("w-64");
     expect(ready.className).toContain("shrink-0");
     expect(ready.className).toContain("snap-start");
   });

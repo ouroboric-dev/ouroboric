@@ -85,6 +85,16 @@ describe("Epics index", () => {
     expect(screen.getAllByText("No epic")).toHaveLength(1);
     expect(screen.getByRole("button", { name: /Open Loose/ })).toBeInTheDocument();
   });
+  it("lays epics out in a two-column grid on wide screens", async () => {
+    issues = [
+      { id: "ou-1", title: "First epic", status: "open", issue_type: "epic" },
+      { id: "ou-2", title: "Second epic", status: "closed", issue_type: "epic" },
+    ];
+    renderEpics();
+    const first = await screen.findByRole("button", { name: /Open epic First epic/ });
+    expect(first.parentElement?.className).toContain("sm:grid-cols-2");
+  });
+
   it("lists epics sorted by id with descendant progress", async () => {
     issues = [
       { id: "ou-2", title: "Second epic", status: "open", issue_type: "epic" },

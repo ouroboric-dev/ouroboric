@@ -8,6 +8,7 @@ import { fetchErrorMessage } from "./Board";
 import { Drawer } from "../components/Drawer";
 import { MarkdownInline } from "../components/Markdown";
 import { Button } from "../components/ui/button";
+import { LoadingSkeleton } from "../components/LoadingSkeleton";
 
 function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== "";
@@ -73,7 +74,7 @@ export function NeedsYou() {
     <main className="mx-auto max-w-4xl px-4 py-6">
       <h1 className="font-heading text-h1 leading-heading">Needs You</h1>
 
-      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+      {query.isPending ? <LoadingSkeleton /> : null}
       {query.isError && !query.data ? (
         <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
           <p>{fetchErrorMessage(query.error, false)}</p>

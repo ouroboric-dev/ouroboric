@@ -34,7 +34,7 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
   const { setNodeRef, isOver: innerOver } = useDroppable({ id: columnKey, disabled: !droppable });
   const over = isOver || innerOver;
   return (
-    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex w-72 shrink-0 snap-start flex-col rounded-lg border border-control-border bg-surface">
+    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex w-64 shrink-0 snap-start flex-col rounded-lg border border-control-border bg-surface">
       <div className="flex items-center justify-between px-3 py-2">
         <h2 className="font-heading text-h3 leading-heading">{columnName(columnKey)}</h2>
         <span className="text-small text-muted">{issues.length}</span>
@@ -242,7 +242,7 @@ export function Board() {
           <p className="text-muted">Loading issues…</p>
           <div data-testid="board-skeleton" aria-hidden="true" className="mt-4 flex gap-3 overflow-hidden">
             {[0, 1, 2].map((column) => (
-              <div key={column} className="w-72 shrink-0 animate-pulse rounded-lg border border-border bg-surface p-3">
+              <div key={column} className="w-64 shrink-0 animate-pulse rounded-lg border border-border bg-surface p-3">
                 <div className="h-5 w-24 rounded bg-border" />
                 <div className="mt-4 space-y-2">
                   <div className="h-20 rounded-md bg-border/60" />

@@ -61,7 +61,7 @@ describe("Graph scope", () => {
     expect(select).toHaveValue("epic");
     const values = [...select.querySelectorAll("option")].map((o) => o.value);
     expect(values).toEqual(["", "epic"]);
-    expect(screen.getByText("epic · Root epic")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "epic" })).toBeInTheDocument();
   });
 
   it("defaults to the smallest epic and reports issues shown", async () => {
@@ -173,6 +173,8 @@ describe("Graph narrow viewport", () => {
       issues = fixture;
       renderGraph();
       expect(await screen.findByText("Child work")).toBeInTheDocument();
+      expect(screen.getByText(/List view — open an issue from the list/)).toBeInTheDocument();
+      expect(screen.queryByText(/Drag to pan, scroll to zoom/)).not.toBeInTheDocument();
       expect(screen.queryByTestId("graph-canvas")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Zoom in")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Show graph" }));
