@@ -174,7 +174,7 @@ describe("Graph narrow viewport", () => {
       renderGraph();
       expect(await screen.findByText("Child work")).toBeInTheDocument();
       expect(screen.queryByTestId("graph-canvas")).not.toBeInTheDocument();
-      expect(screen.queryByLabelText("Zoom in")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Zoom in")).not.toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Show graph" }));
       expect(await screen.findByTestId("graph-canvas")).toBeInTheDocument();
     } finally {
