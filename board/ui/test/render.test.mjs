@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardModel, groupByColumn, statusTone } from '../js/page.js';
+import { cardModel, effectiveStatus, groupByColumn, statusTone } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -92,6 +92,23 @@ test('groupByColumn includes every column even when empty', () => {
     ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'blocked', 'done'],
   );
   for (const column of groups.values()) assert.deepEqual(column, []);
+});
+
+test('a derived-blocked card resolves to the blocked tone, not its raw status tone', () => {
+  const blocker = issue({ id: 'blocker', status: 'open' });
+  const blocked = issue({
+    id: 'waiting',
+    status: 'open',
+    dependencies: [{ issue_id: 'waiting', depends_on_id: 'blocker', type: 'blocks' }],
+  });
+  const byId = byIdOf([blocker, blocked]);
+  assert.equal(statusTone(blocked.status), 'muted');
+  assert.equal(effectiveStatus(blocked, byId), 'blocked');
+  assert.equal(statusTone(effectiveStatus(blocked, byId)), 'warn');
+  // A raw blocked status and an unblocked issue keep their own status.
+  assert.equal(effectiveStatus(issue({ status: 'blocked' }), byId), 'blocked');
+  assert.equal(effectiveStatus(blocker, byId), 'open');
+  assert.equal(effectiveStatus(issue({ status: 'closed' }), byId), 'closed');
 });
 
 test('statusTone uses the pinned mapping and never crit', () => {

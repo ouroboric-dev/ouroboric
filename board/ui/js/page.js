@@ -2,7 +2,7 @@
 // render the board, and wire the top-bar filters. Graph, Needs You,
 // drawer and New form are later tasks; this module owns the board and
 // the refresh behaviour they will build on.
-import { COLUMNS, columnOf, epicProgress, filterIssues } from './model.mjs';
+import { COLUMNS, columnOf, epicProgress, filterIssues, isBlocked } from './model.mjs';
 import { BoardApi } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -19,6 +19,14 @@ export function statusTone(status) {
   if (status === 'blocked') return 'warn';
   if (status === 'in_progress' || status === 'hooked' || status === 'review') return 'accent';
   return 'muted';
+}
+
+// The status a card shows: a derived Blocked issue (raw `open` with an
+// open blocker) is `blocked` for both its dot tone and its text, so a
+// card in the Blocked column never renders a `muted` dot beside `open`.
+export function effectiveStatus(issue, byId) {
+  if (isBlocked(issue, byId)) return 'blocked';
+  return issue?.status;
 }
 
 function present(value) {
@@ -100,12 +108,13 @@ function cardElement(issue, byId) {
 
   const meta = document.createElement('p');
   meta.className = 'card-meta';
+  const shownStatus = effectiveStatus(issue, byId);
   const dot = document.createElement('span');
-  dot.className = `dot dot-${statusTone(issue?.status)}`;
+  dot.className = `dot dot-${statusTone(shownStatus)}`;
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = issue?.status ?? '';
+  status.textContent = shownStatus ?? '';
   meta.append(status);
   if (present(model.type)) meta.append(textSpan(String(model.type)));
   if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
