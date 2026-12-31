@@ -108,7 +108,7 @@ export function Shell({ children }: ShellProps) {
           onClick={() => setPaletteOpen(true)}
           aria-label="Jump to issue (Ctrl K or slash)"
         >
-          <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Jump to issue…</span>
+          <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Jump to issue…</span> <kbd className="shrink-0 rounded border border-border bg-bg px-1 py-0.5 font-mono text-small text-muted">Ctrl K</kbd>
         </Button>
 
         <div className="ml-auto flex w-full flex-wrap items-center gap-1 sm:w-auto sm:gap-2">
