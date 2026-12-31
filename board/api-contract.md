@@ -2,7 +2,7 @@
 
 The public API is served by the Worker at `/api/...`. The Worker proxies
 to the board Container, which exposes the same routes without the `/api`
-prefix (`/issues`, `/issues/:id`, `/issues/:id/close`) on its internal
+prefix (`/issues`, `/issues/:id`, `/issues/:id/<close|respond|dismiss>`) on its internal
 port. The Container is not public; the frontend talks only to the Worker.
 
 `bd` stays pinned at 1.4.2. Every response body from a successful route
@@ -53,8 +53,11 @@ Public. Query parameters:
 | `type` | `--type` | Issue type filter, for example `task` or `bug`. |
 | `q` | `--title-contains` | Title substring search. `bd` 1.4.2 has no general free-text flag, so `q` searches titles only. |
 
-Maps to `bd list --json` with those flags. The Worker caches successful
-read responses for `BOARD_CACHE_TTL` seconds (default 30, sent as
+Maps to `bd list --json` with those flags. When the request has no
+`status` parameter the bridge also passes `--all`, so closed and pinned
+issues and the done/frozen custom statuses are included; an explicit
+`status` takes no `--all`. The Worker caches successful read responses
+for `BOARD_CACHE_TTL` seconds (default 30, sent as
 `Cache-Control: public, max-age=<ttl>`).
 
 ### `GET /api/issues/:id`
@@ -102,6 +105,25 @@ Write. Closes an issue. Optional request body (JSON object):
 
 An empty body is allowed. Maps to `bd close --json :id`. Returns `200`
 with the `bd close --json` body, only after the push succeeds.
+
+### `POST /api/issues/:id/respond`
+
+Write. Answers a human-flagged issue. Request body (JSON object):
+
+| Field | Type | Required | `bd` flag |
+| --- | --- | --- | --- |
+| `response` | string | Yes, non-empty | `--response` |
+
+Maps to `bd human respond --json :id`. Returns `200` with the
+`bd human respond --json` body, only after the push succeeds. A missing
+or blank `response` returns `422` without running `bd`.
+
+### `POST /api/issues/:id/dismiss`
+
+Write. Dismisses a human-flagged issue. The request body is optional;
+an empty body is allowed. Maps to `bd human dismiss --json :id`.
+Returns `200` with the `bd human dismiss --json` body, only after the
+push succeeds.
 
 ## Errors
 

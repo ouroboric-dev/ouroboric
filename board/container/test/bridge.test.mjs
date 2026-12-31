@@ -40,6 +40,7 @@ case "$1" in
   create) echo '{"id":"bd-99","title":"Created"}' ;;
   update) echo '{"id":"bd-42","status":"in_progress"}' ;;
   close) echo '{"id":"bd-42","status":"closed"}' ;;
+  human) echo '{"id":"bd-42","human":true}' ;;
   *) echo '{"ok":true}' ;;
 esac
 `;
@@ -125,6 +126,23 @@ describe('bridge reads', { concurrency: 1 }, () => {
     assert.ok(envLines.every((line) => line.includes(`beads_dir=${beadsDir}`)));
   });
 
+  test('an unfiltered list read passes --all so closed and pinned issues show', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(argvLog(), ['dolt pull', 'list --json --all']);
+  });
+
+  test('an unfiltered list with type or q still passes --all', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues?type=task&q=login`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'list --json --all --type task --title-contains login',
+    ]);
+  });
+
   test('a single-issue read runs dolt pull before bd show', async () => {
     writeFileSync(logFile, '');
     const response = await fetch(`${baseUrl}/issues/bd-42`);
@@ -158,7 +176,7 @@ describe('bridge reads', { concurrency: 1 }, () => {
     try {
       const response = await fetch(`${baseUrl}/issues`);
       assert.equal(response.status, 502);
-      assert.deepEqual(argvLog(), ['dolt pull', 'list --json']);
+      assert.deepEqual(argvLog(), ['dolt pull', 'list --json --all']);
     } finally {
       resetStubFlags();
     }
@@ -287,6 +305,82 @@ describe('bridge writes', { concurrency: 1 }, () => {
       body: JSON.stringify({ type: 'task' }),
     });
     assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('a respond runs pull, human respond with the forwarded actor, then push', async () => {
+    writeFileSync(logFile, '');
+    writeFileSync(envLogFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+      body: JSON.stringify({ response: 'Approved, proceed' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: 'bd-42', human: true });
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'human respond --json bd-42 --response Approved, proceed',
+      'dolt push',
+    ]);
+    assert.ok(envLog().every((line) => line.includes('actor=founder@example.test')));
+  });
+
+  test('a respond without a response returns 422 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('a respond with a blank response returns 422 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+      body: JSON.stringify({ response: '   ' }),
+    });
+    assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('a respond without an X-Beads-Actor header returns 401 and never spawns bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ response: 'Approved' }),
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('a dismiss runs pull, human dismiss, then push', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/dismiss`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: 'bd-42', human: true });
+    assert.deepEqual(argvLog(), [
+      'dolt pull',
+      'human dismiss --json bd-42',
+      'dolt push',
+    ]);
+  });
+
+  test('a dismiss without an X-Beads-Actor header returns 401 and never spawns bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/bd-42/dismiss`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+    });
+    assert.equal(response.status, 401);
     assert.deepEqual(argvLog(), []);
   });
 

@@ -149,7 +149,8 @@ function isWriteRoute(method: string, pathname: string): boolean {
   return (
     (method === 'POST' && pathname === '/api/issues') ||
     (method === 'PATCH' && /^\/api\/issues\/[^/]+$/.test(pathname)) ||
-    (method === 'POST' && /^\/api\/issues\/[^/]+\/close$/.test(pathname))
+    (method === 'POST' && /^\/api\/issues\/[^/]+\/close$/.test(pathname)) ||
+    (method === 'POST' && /^\/api\/issues\/[^/]+\/(respond|dismiss)$/.test(pathname))
   );
 }
 
@@ -179,7 +180,7 @@ export default {
     const isRead = isReadRoute(request.method, url.pathname);
     if (!isWrite && !isRead) {
       // Known paths with the wrong method are a 405; anything else a 404.
-      if (/^\/api\/issues(\/[^/]+)?(\/close)?$/.test(url.pathname)) {
+      if (/^\/api\/issues(\/[^/]+)?(\/(close|respond|dismiss))?$/.test(url.pathname)) {
         return jsonError(405, 'method not allowed');
       }
       return jsonError(404, 'not found');

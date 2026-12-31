@@ -253,6 +253,64 @@ describe('worker routes', () => {
     );
   });
 
+  test('a respond route without an assertion returns 401 and never calls the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues/bd-42/respond`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ response: 'Nope' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(calls, []);
+  });
+
+  test('a respond route with a valid assertion forwards the public name as the actor', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues/bd-42/respond`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion(),
+        },
+        body: JSON.stringify({ response: 'Approved' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      [`${CONTAINER_URL}/issues/bd-42/respond`],
+    );
+    const headers = new Headers(calls[0].init?.headers);
+    assert.equal(headers.get('x-beads-actor'), 'founder');
+  });
+
+  test('a dismiss route with a valid assertion forwards to the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues/bd-42/dismiss`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion(),
+        },
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      calls.map((call) => call.url),
+      [`${CONTAINER_URL}/issues/bd-42/dismiss`],
+    );
+  });
+
   test('a known path with the wrong method returns 405 without calling the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     stubContainerFetch(calls);
