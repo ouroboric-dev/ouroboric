@@ -257,22 +257,31 @@ function columnElement(key, issues, byId) {
   head.className = 'column-head';
   const heading = document.createElement('h2');
   heading.textContent = columnName(key);
-  if (key === 'other') heading.title = 'Backlog and Pinned, both empty';
+  if (key === 'other') {
+    heading.setAttribute('aria-label', 'Backlog and Pinned, both empty');
+    heading.title = 'Backlog and Pinned, both empty';
+  }
   const count = document.createElement('span');
   count.className = 'column-count';
   count.textContent = String(issues.length);
   head.append(heading, count);
+  const railNote = key === 'other' ? (() => {
+    const note = document.createElement('p');
+    note.className = 'column-note';
+    note.textContent = 'Backlog and Pinned, both empty';
+    return note;
+  })() : null;
   const cards = document.createElement('div');
   cards.className = 'column-cards';
-  if (issues.length === 0) {
+  if (issues.length === 0 && !railNote) {
     const empty = document.createElement('p');
-    empty.className = key === 'other' ? 'column-note' : 'column-empty';
-    empty.textContent = key === 'other' ? 'Empty' : 'No issues';
+    empty.className = 'column-empty';
+    empty.textContent = 'No issues';
     cards.append(empty);
-  } else {
+  } else if (issues.length) {
     for (const issue of issues) cards.append(cardElement(issue, byId));
   }
-  section.append(head, cards);
+  section.append(head, ...(railNote ? [railNote] : []), cards);
   return section;
 }
 
@@ -632,13 +641,25 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     zoomOut.type = 'button';
     zoomOut.className = 'btn';
     zoomOut.setAttribute('aria-label', 'Zoom out');
-    zoomOut.textContent = '−';
+    const minusIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    minusIcon.setAttribute('class', 'icon icon-16');
+    minusIcon.setAttribute('aria-hidden', 'true');
+    const minusUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    minusUse.setAttribute('href', '#icon-minus');
+    minusIcon.append(minusUse);
+    zoomOut.append(minusIcon);
     zoomOut.addEventListener('click', () => zoomRef.fn(1 / 1.25));
     const zoomIn = document.createElement('button');
     zoomIn.type = 'button';
     zoomIn.className = 'btn';
     zoomIn.setAttribute('aria-label', 'Zoom in');
-    zoomIn.textContent = '+';
+    const plusIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    plusIcon.setAttribute('class', 'icon icon-16');
+    plusIcon.setAttribute('aria-hidden', 'true');
+    const plusUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    plusUse.setAttribute('href', '#icon-plus');
+    plusIcon.append(plusUse);
+    zoomIn.append(plusIcon);
     zoomIn.addEventListener('click', () => zoomRef.fn(1.25));
     const zoomGroup = document.createElement('span');
     zoomGroup.className = 'graph-zoom-group';
@@ -846,7 +867,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     // On a phone the canvas pans instead of becoming an unreadable
   // strip; narrow canvases may go lower so something is visible.
   // Small layouts fit tighter so the right half does not sit empty.
-  view.k = Math.min(1, Math.max(w < 480 ? 0.25 : 0.7, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 1 : 0.8)));
+  view.k = Math.min(1, Math.max(w < 480 ? (layout.nodes.length <= 10 ? 0.5 : 0.25) : 0.7, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 1 : 0.8)));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
@@ -925,7 +946,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   legend.setAttribute('role', 'img');
   legend.setAttribute('aria-label', 'Edge kinds: blocked by, parent-child, related');
   for (const [swatchClass, label] of [
-    ['graph-legend-swatch-blocking', 'Blocked by →'],
+    ['graph-legend-swatch-blocking', 'Blocked by'],
     ['graph-legend-swatch-parent-child', 'Child of'],
     ['graph-legend-swatch-related', 'related'],
   ]) {
@@ -991,6 +1012,7 @@ const state = {
   issues: [],
   loaded: false,
   lastUpdated: undefined,
+  signedIn: false,
   loadFailed: false,
   byId: new Map(),
   filters: { q: '', status: '', type: '', priority: '', epic: '' },
@@ -1462,11 +1484,24 @@ function showPendingBanner(storage) {
   discard.type = 'button';
   discard.className = 'btn';
   discard.textContent = 'Discard';
+  let discardArmed = false;
   discard.addEventListener('click', () => {
+    if (!discardArmed) {
+      discardArmed = true;
+      discard.textContent = 'Confirm discard';
+      discard.focus();
+      return;
+    }
     clearPendingAction(storage ?? pendingStorage(state.api, {}));
     showPendingBanner(storage);
   });
   el.append(discard);
+}
+
+function syncSignInButton() {
+  if (typeof document === 'undefined') return;
+  const button = document.getElementById('signin');
+  if (button) button.textContent = state.signedIn ? 'Signed in' : 'Sign in';
 }
 
 // The shared write path for drag-and-drop, the drawer and the New form.
@@ -1524,6 +1559,8 @@ export async function performAction(action, options = {}) {
     }
   } catch (error) {
     if (isSignInNeeded(error)) {
+      state.signedIn = false;
+      syncSignInButton();
       if (isRetry) {
         clearPendingAction(storage);
         removeNotice('pending-banner');
@@ -1559,6 +1596,8 @@ export async function performAction(action, options = {}) {
   }
   removeNotice('signin-prompt');
   removeNotice('pending-banner');
+  state.signedIn = true;
+  syncSignInButton();
   const undo = options.undo ?? (typeof options.undoFactory === 'function' ? options.undoFactory(result) : undefined);
   showActionSuccess(action, undo);
   await refresh();
@@ -1654,9 +1693,13 @@ function renderDrawerLoading(id) {
   state.drawerId = id;
   drawer.replaceChildren();
   drawer.hidden = false;
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-modal', 'true');
+  drawer.setAttribute('aria-labelledby', 'drawer-heading');
   const head = document.createElement('div');
   head.className = 'drawer-head';
   const heading = document.createElement('h2');
+  heading.id = 'drawer-heading';
   heading.textContent = 'Loading issue…';
   const close = document.createElement('button');
   close.type = 'button';
@@ -1684,10 +1727,14 @@ function renderDrawer(issue) {
   const wasHidden = drawer.hidden;
   drawer.replaceChildren();
   drawer.hidden = false;
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-modal', 'true');
+  drawer.setAttribute('aria-labelledby', 'drawer-heading');
 
   const head = document.createElement('div');
   head.className = 'drawer-head';
   const heading = document.createElement('h2');
+  heading.id = 'drawer-heading';
   heading.textContent = issue?.title ?? '';
   const close = document.createElement('button');
   close.type = 'button';
@@ -1859,7 +1906,11 @@ function renderNewForm() {
   const form = document.getElementById('new-form');
   if (!form || form.childElementCount) return;
   form.replaceChildren();
+  form.setAttribute('role', 'dialog');
+  form.setAttribute('aria-modal', 'true');
+  form.setAttribute('aria-labelledby', 'new-form-heading');
   const heading = document.createElement('h2');
+  heading.id = 'new-form-heading';
   heading.textContent = 'New issue';
   const cancel = document.createElement('button');
   cancel.type = 'button';
@@ -2027,6 +2078,18 @@ function closeOverlays() {
   state.invoker = undefined;
 }
 
+// Keep Tab inside an open dialog surface; Esc already closes it.
+function trapTab(container, event) {
+  if (event.key !== 'Tab') return;
+  const focusables = [...container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => !el.disabled && el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+
 // The toggle shows the mode it will switch to: moon while light (or
 // system-light), sun while dark.
 function syncThemeIcon() {
@@ -2183,6 +2246,16 @@ function wire() {
     if (event.key === 'Escape') {
       document.getElementById('done-confirm')?.setAttribute('hidden', '');
       closeOverlays();
+      return;
+    }
+    if (event.key === 'Tab') {
+      for (const id of ['drawer', 'new-form', 'about-sheet']) {
+        const overlay = document.getElementById(id);
+        if (overlay && !overlay.hidden && overlay.contains(document.activeElement)) {
+          trapTab(overlay, event);
+          return;
+        }
+      }
       return;
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;

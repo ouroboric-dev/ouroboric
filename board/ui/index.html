@@ -132,8 +132,8 @@
 </div>
 <aside class="drawer" id="drawer" aria-label="Issue detail" hidden></aside>
 <section class="sheet" id="new-form" aria-label="New issue" hidden></section>
-<section class="sheet" id="about-sheet" aria-label="About this board" hidden>
-  <h2>About this board</h2>
+<section class="sheet" id="about-sheet" role="dialog" aria-modal="true" aria-labelledby="about-sheet-heading" aria-label="About this board" hidden>
+  <h2 id="about-sheet-heading">About this board</h2>
   <div id="about-sheet-body"></div>
   <button type="button" class="btn" id="about-close">Close</button>
 </section>
