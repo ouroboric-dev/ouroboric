@@ -8,12 +8,11 @@ web
 
 ## Stack
 
-delegated: no-build static HTML, CSS and JavaScript in `board/ui/`, served
-by the Cloudflare Worker as static assets. No runtime dependencies, no
-package manager. The Worker verifies Cloudflare Access assertions and
-proxies `/api/*` to a Node Container bridge that shells out to the
-pinned `bd` 1.4.2. Chosen to match the dependency-free board backend
-and Odin's embedded `graphserve` pages.
+delegated: a React + TypeScript build in `board/ui-react/` (Vite,
+Tailwind CSS, shadcn/ui on Radix), served by the Cloudflare Worker as
+static assets. The Worker verifies Cloudflare Access assertions and
+proxies `/api/*` to a Node bridge that shells out to the pinned
+`bd` 1.4.2.
 
 ## Users
 
