@@ -27,7 +27,7 @@ export function IssueCard({ issue, byId, allIssues, onOpen }: IssueCardProps) {
       aria-label={ariaLabel}
       aria-grabbed={isDragging}
       className={cn(
-        "min-h-11 cursor-pointer rounded-md border border-border bg-bg p-3 shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent touch-manipulation",
+        "min-h-11 shrink-0 cursor-pointer rounded-md border border-border bg-bg p-3 shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent touch-manipulation",
         isDragging && "opacity-50",
       )}
       style={{ transform: CSS.Translate.toString(transform) }}
