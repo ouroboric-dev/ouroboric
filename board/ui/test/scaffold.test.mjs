@@ -11,6 +11,12 @@ test('index.html loads mode.js in the head and page.js as a module', () => {
   assert.match(html, /<script type="module" src="js\/page\.js" defer><\/script>/);
 });
 
+test('the shell has one h1 and the select hides its native arrow so the brand chevron is the only one', () => {
+  assert.match(html, /<h1 class="visually-hidden">Board<\/h1>/);
+  assert.match(css, /\.visually-hidden\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /\.select select\s*\{[^}]*appearance:\s*none/);
+});
+
 test('wrangler serves ./ui as assets and routes /api/* to the Worker first', () => {
   assert.match(wrangler, /\[assets\]/);
   assert.match(wrangler, /directory = "\.\/ui"/);

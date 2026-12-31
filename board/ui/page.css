@@ -20,6 +20,7 @@ h1 { font-size: var(--text-h1); }
 h2 { font-size: var(--text-h2); }
 h3 { font-size: var(--text-h3); }
 .small { font-size: var(--text-small); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .mono { font-family: var(--font-mono); }
 .ui { font-family: var(--font-ui); }
 
@@ -61,7 +62,7 @@ h3 { font-size: var(--text-h3); }
   border: 1px solid var(--color-border); border-radius: var(--radius-button);
   background: var(--color-surface); color: var(--color-text); font: inherit;
 }
-.select select { border: 0; background: transparent; color: inherit; font: inherit; min-height: var(--target); }
+.select select { border: 0; background: transparent; color: inherit; font: inherit; min-height: var(--target); appearance: none; padding-inline-end: var(--space-2); }
 .views { display: flex; align-items: center; gap: var(--space-1); }
 .view-btn {
   display: inline-flex; align-items: center; gap: var(--space-1);
@@ -147,7 +148,7 @@ h3 { font-size: var(--text-h3); }
 .graph-viewport { cursor: grab; }
 .graph-viewport:active { cursor: grabbing; }
 .graph-edge { stroke: var(--color-border); stroke-width: 2; }
-.graph-edge-label { font: var(--weight-mono) var(--text-small) var(--font-mono); fill: var(--color-muted); }
+.graph-edge-label { font: var(--weight-mono) var(--text-small) var(--font-mono); fill: var(--color-muted); paint-order: stroke; stroke: var(--color-surface); stroke-width: 4px; }
 .graph-node { cursor: pointer; outline: none; }
 .graph-node:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .graph-node-hit { fill: transparent; }

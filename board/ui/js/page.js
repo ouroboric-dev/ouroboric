@@ -348,7 +348,7 @@ export function renderGraph(container, issues, byId, filters) {
   for (const edge of layout.edges) {
     viewport.append(svgElement('line', { class: 'graph-edge', x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }));
     if (present(edge.type)) {
-      const label = svgElement('text', { class: 'graph-edge-label', x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 - 6, 'text-anchor': 'middle' });
+      const label = svgElement('text', { class: 'graph-edge-label', x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 - 20, 'text-anchor': 'middle' });
       label.textContent = String(edge.type);
       viewport.append(label);
     }
@@ -855,6 +855,9 @@ async function fetchDrawer(id) {
 
 export async function openDrawer(id) {
   if (id === undefined || id === null) return;
+  if (typeof document !== 'undefined' && document.activeElement instanceof Element) {
+    state.invoker = document.activeElement;
+  }
   state.drawerId = id;
   await fetchDrawer(id);
 }
@@ -863,6 +866,7 @@ function renderDrawer(issue) {
   const drawer = document.getElementById('drawer');
   if (!drawer) return;
   state.drawerId = issue?.id;
+  const wasHidden = drawer.hidden;
   drawer.replaceChildren();
   drawer.hidden = false;
 
@@ -958,6 +962,7 @@ function renderDrawer(issue) {
     );
   });
   drawer.append(closeSection);
+  if (wasHidden && typeof close.focus === 'function') close.focus();
 }
 
 function renderNewForm() {
@@ -1028,9 +1033,19 @@ function showView(view) {
 }
 
 function openNew() {
+  if (typeof document !== 'undefined' && document.activeElement instanceof Element) {
+    state.invoker = document.activeElement;
+  }
+  // The sheet and the drawer never stack: opening New closes the drawer.
+  state.drawerId = undefined;
+  const drawer = document.getElementById('drawer');
+  if (drawer) drawer.hidden = true;
   renderNewForm();
   const form = document.getElementById('new-form');
-  if (form) form.hidden = false;
+  if (form) {
+    form.hidden = false;
+    document.getElementById('new-title')?.focus();
+  }
 }
 
 function closeOverlays() {
@@ -1039,6 +1054,10 @@ function closeOverlays() {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
   }
+  if (state.invoker && typeof document !== 'undefined' && document.contains(state.invoker)) {
+    state.invoker.focus();
+  }
+  state.invoker = undefined;
 }
 
 function toggleTheme() {
