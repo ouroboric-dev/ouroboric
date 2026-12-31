@@ -1,4 +1,4 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Shell } from "./components/Shell";
 
 function Placeholder({ title, body }: { title: string; body: string }) {
   return (
@@ -10,48 +10,7 @@ function Placeholder({ title, body }: { title: string; body: string }) {
 }
 
 function RootLayout() {
-  return (
-    <div className="min-h-screen bg-bg font-body text-text">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:bg-surface focus:px-3 focus:py-2"
-      >
-        Skip to content
-      </a>
-      <header className="flex items-center gap-6 border-b border-border px-4 py-3">
-        <Link to="/" aria-label="Board home">
-          <img
-            className="logo logo-light"
-            src="/logo/ouroboric-logo-horizontal.svg"
-            alt="Ouroboric"
-          />
-          <img
-            className="logo logo-dark"
-            src="/logo/ouroboric-logo-horizontal-dark.svg"
-            alt=""
-            aria-hidden="true"
-          />
-        </Link>
-        <nav aria-label="Views" className="flex gap-4">
-          <Link to="/epics" className="[&.active]:font-bold" activeProps={{ className: "font-bold" }}>
-            Epics
-          </Link>
-          <Link to="/" className="[&.active]:font-bold" activeProps={{ className: "font-bold" }}>
-            Board
-          </Link>
-          <Link to="/graph" className="[&.active]:font-bold" activeProps={{ className: "font-bold" }}>
-            Graph
-          </Link>
-          <Link to="/needs-you" className="[&.active]:font-bold" activeProps={{ className: "font-bold" }}>
-            Needs You
-          </Link>
-        </nav>
-      </header>
-      <div id="main">
-        <Outlet />
-      </div>
-    </div>
-  );
+  return <Shell />;
 }
 
 export function BoardPage() {

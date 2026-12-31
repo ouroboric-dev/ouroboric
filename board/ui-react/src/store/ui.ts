@@ -1,0 +1,177 @@
+import { create } from "zustand";
+import type { FilterOptions } from "../model/model";
+
+/** UI filter state, mirroring `FilterOptions` in the model layer.
+ * Empty strings and an empty label list mean "no filter". */
+export type UiFilters = Required<Omit<FilterOptions, "priority">> & {
+  priority: string;
+};
+
+export const EMPTY_FILTERS: UiFilters = Object.freeze({
+  q: "",
+  status: "",
+  type: "",
+  priority: "",
+  assignee: "",
+  labels: [] as string[],
+  epic: "",
+}) as UiFilters;
+
+export function hasActiveFilters(filters: UiFilters): boolean {
+  return (
+    filters.q !== "" ||
+    filters.status !== "" ||
+    filters.type !== "" ||
+    filters.priority !== "" ||
+    filters.assignee !== "" ||
+    filters.epic !== "" ||
+    filters.labels.length > 0
+  );
+}
+
+export interface GraphNodeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GraphPrefs {
+  scope: string;
+  liveOnly: boolean;
+  spotlight: boolean;
+}
+
+/** The graph view key, ported from `graphViewKey` in board/ui/js/page.js:
+ * scope, live-only flag, node count and the nodes' bounding box. */
+export function graphViewKey(
+  scope: string,
+  liveOnly: boolean,
+  nodes: readonly GraphNodeBounds[] | null | undefined,
+): string {
+  const list = nodes ?? [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const node of list) {
+    minX = Math.min(minX, node.x);
+    minY = Math.min(minY, node.y);
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + node.height);
+  }
+  const bounds = list.length ? `${minX},${minY},${maxX},${maxY}` : "empty";
+  return `${scope}|${liveOnly ? 1 : 0}|${list.length}|${bounds}`;
+}
+
+export const GRAPH_PREFS_KEY = "board-graph-prefs";
+export const SIGNED_IN_KEY = "board-signed-in";
+
+function readSessionStorage(key: string): string | null {
+  try {
+    return globalThis.sessionStorage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionStorage(key: string, value: string): void {
+  try {
+    globalThis.sessionStorage?.setItem(key, value);
+  } catch {
+    /* Storage unavailable: prefs hold for this visit only. */
+  }
+}
+
+function readGraphPrefs(): Record<string, GraphPrefs> {
+  try {
+    const raw = readSessionStorage(GRAPH_PREFS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const out: Record<string, GraphPrefs> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "object" && value !== null) {
+        const prefs = value as Partial<GraphPrefs>;
+        out[key] = {
+          scope: typeof prefs.scope === "string" ? prefs.scope : "",
+          liveOnly: prefs.liveOnly === true,
+          spotlight: prefs.spotlight === true,
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+interface UiState {
+  filters: UiFilters;
+  setFilter: <K extends keyof UiFilters>(key: K, value: UiFilters[K]) => void;
+  setFilters: (partial: Partial<UiFilters>) => void;
+  clearFilters: () => void;
+
+  graphPrefsByKey: Record<string, GraphPrefs>;
+  setGraphPrefs: (
+    scope: string,
+    liveOnly: boolean,
+    nodes: readonly GraphNodeBounds[] | null | undefined,
+    partial?: Partial<Pick<GraphPrefs, "spotlight">>,
+  ) => void;
+  getGraphPrefs: (key: string) => GraphPrefs;
+
+  epicsId: string | null;
+  setEpicsId: (id: string | null) => void;
+
+  signedIn: boolean;
+  setSignedIn: (signedIn: boolean) => void;
+
+  pendingCount: number;
+  pendingBannerVisible: boolean;
+  setPendingCount: (count: number) => void;
+  setPendingBannerVisible: (visible: boolean) => void;
+  clearPendingUI: () => void;
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  filters: { ...EMPTY_FILTERS, labels: [] },
+
+  setFilter: (key, value) =>
+    set((state) => ({ filters: { ...state.filters, [key]: value } })),
+  setFilters: (partial) =>
+    set((state) => ({ filters: { ...state.filters, ...partial } })),
+  clearFilters: () => set({ filters: { ...EMPTY_FILTERS, labels: [] } }),
+
+  graphPrefsByKey: readGraphPrefs(),
+  setGraphPrefs: (scope, liveOnly, nodes, partial) => {
+    const key = graphViewKey(scope, liveOnly, nodes);
+    const graphPrefsByKey = {
+      ...get().graphPrefsByKey,
+      [key]: { scope, liveOnly, spotlight: partial?.spotlight ?? false },
+    };
+    writeSessionStorage(GRAPH_PREFS_KEY, JSON.stringify(graphPrefsByKey));
+    set({ graphPrefsByKey });
+  },
+  getGraphPrefs: (key) => {
+    const stored = get().graphPrefsByKey[key];
+    if (stored) return stored;
+    const [scope, liveOnly] = key.split("|");
+    return { scope: scope ?? "", liveOnly: liveOnly === "1", spotlight: false };
+  },
+
+  epicsId: null,
+  setEpicsId: (id) => set({ epicsId: id }),
+
+  signedIn: readSessionStorage(SIGNED_IN_KEY) === "1",
+  setSignedIn: (signedIn) => {
+    writeSessionStorage(SIGNED_IN_KEY, signedIn ? "1" : "");
+    set({ signedIn });
+  },
+
+  pendingCount: 0,
+  pendingBannerVisible: false,
+  setPendingCount: (count) => set({ pendingCount: count }),
+  setPendingBannerVisible: (visible) => set({ pendingBannerVisible: visible }),
+  clearPendingUI: () => set({ pendingCount: 0, pendingBannerVisible: false }),
+}));
