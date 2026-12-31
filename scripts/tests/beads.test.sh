@@ -675,6 +675,9 @@ check "dolthub setup clones with auth=creds, the creds folder and the remote" '[
 fresh; rm -r "$T/data/.beads"
 run env TRACKER_REMOTE_KIND=dolthub TRACKER_REMOTE="https://doltremoteapi.dolthub.com/example-org/tracker" TRACKER_CREDS="$T/no-such-dolt" "$B" setup
 check "dolthub setup with no dolt credentials says to run dolt login, and clones nothing" '[ $rc -eq 3 ] && has "run dolt login" && no_log program && no_log ssh-keygen'
+fresh; rm "$T/st/image"
+run env TRACKER_REMOTE_KIND=dolthub TRACKER_REMOTE="https://doltremoteapi.dolthub.com/example-org/tracker" TRACKER_CREDS="$T/no-such-dolt" "$B" setup
+check "dolthub setup with no credentials and no image reports left to do without building or tagging" '[ $rc -eq 3 ] && has "run dolt login" && has "left to do" && ! logged "build " && ! grep -q "^tag " "$T/log/podman" && no_log program'
 cat >"$T/s3.json" <<EOT
 {"repository": "acme/tracker", "key": "$T/ssh/deploy", "socket": "$T/ssh/agent.sock", "data": "$T/data", "port": 8931, "actor": "tester", "remote_kind": "s3", "remote": "s3://example-bucket/tracker", "remote_env": "AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"}
 EOT
@@ -696,6 +699,9 @@ fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" status
 check "dolthub status is healthy with no agent" '[ $rc -eq 0 ] && has "remote:     dolthub (creds)"'
 fresh; agent off; TRACKER_REMOTE_KIND=s3 run "$B" status
 check "s3 status is healthy with no agent" '[ $rc -eq 0 ] && has "remote:     s3 (env)"'
+mkdir -p "$T/few-status"; for x in bash dirname basename readlink timeout jq git sha256sum cut cat sed awk grep; do ln -sf "$(command -v $x)" "$T/few-status/$x"; done
+fresh; run env PATH="$T/few-status" TRACKER_REMOTE_KIND=dolthub "$B" status
+check "status for a non-SSH kind exits 0 with ssh-add absent from PATH" '[ $rc -eq 0 ] && has "remote:     dolthub (creds)" && has "agent:" && ! has "ssh-add is not installed"'
 fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" list
 check "dolthub bd needs no agent" '[ $rc -eq 0 ] && [ "$(verbs)" = bd ] && no_log ssh-add'
 fresh; agent off; TRACKER_REMOTE_KIND=dolthub run "$B" sync
