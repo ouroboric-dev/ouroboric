@@ -22,11 +22,17 @@ accepted, the status codes, and the sync and actor rules below.
   `exp` and `aud` claims. A missing, malformed, expired, wrong-audience
   or bad-signature assertion returns `401` and the Container is never
   called.
-- The verified identity's `email` claim is forwarded to the Container as
-  the `X-Beads-Actor` header, which the Container sets as `BEADS_ACTOR`
-  for the `bd` invocation. That email is the actor `bd` records with the
-  change. The Container never invents an actor for a write the Worker
-  forwarded; writes only reach it after verification.
+- The Worker maps the verified identity's `email` claim to a public name
+  from its `BOARD_ACTORS` setting (a JSON object mapping an email to a
+  public name, for example `{"founder@example.test": "founder"}`) and
+  forwards that public name to the Container as the `X-Beads-Actor`
+  header, which the Container sets as `BEADS_ACTOR` for the `bd`
+  invocation. That public name is the actor `bd` records with the change;
+  the email itself is never sent to the Container, logged or returned.
+  An identity with no entry in `BOARD_ACTORS` (or a missing or malformed
+  setting) returns `401` and the Container is never called. The Container
+  never invents an actor for a write the Worker forwarded; writes only
+  reach it after verification.
 
 ## Sync rule
 

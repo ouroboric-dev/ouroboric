@@ -17,6 +17,11 @@ AUDIENCE = "example-audience"
 CONTAINER_URL = "https://container.example.test"
 # Seconds Worker-cached read responses stay fresh (default 30).
 BOARD_CACHE_TTL = "30"
+# JSON object mapping a verified identity's email to the public name
+# recorded as the bd actor on writes. Identities without an entry are
+# refused. Use placeholder addresses here; the real file is not committed
+# with real identities.
+BOARD_ACTORS = '{"founder@example.test": "founder"}'
 
 # The Container binding is deployment-specific: point wrangler at
 # ./container/Containerfile (see board/container/Containerfile) and

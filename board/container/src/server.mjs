@@ -6,8 +6,8 @@
 // push is a 502, never a success. bd refusals map to 422, other bd or
 // sync failures to 502.
 //
-// The Worker passes the verified identity's email as X-Beads-Actor, which
-// becomes BEADS_ACTOR for the bd invocations. A write without that header
+// The Worker passes the verified identity's public name as X-Beads-Actor,
+// which becomes BEADS_ACTOR for the bd invocations. A write without that header
 // is refused with 401 before any bd call; the bridge never invents an actor.
 // BD_NON_INTERACTIVE=1 and
 // BEADS_DIR are set on every invocation; a cold start runs

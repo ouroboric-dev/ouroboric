@@ -14,7 +14,7 @@ there without updating the contract.
 | --- | --- |
 | `worker/src/index.ts` | Worker: `verifyAccessAssertion` against the team's JWKS, the read/write route split, short-TTL read caching. |
 | `worker/test/access.test.ts` | `node:test` cases for assertion verification and the route split. |
-| `container/src/server.mjs` | Container bridge: `/issues` routes mapping to `bd --json`, pull/push ordering, `BEADS_ACTOR` from the verified identity. |
+| `container/src/server.mjs` | Container bridge: `/issues` routes mapping to `bd --json`, pull/push ordering, `BEADS_ACTOR` from the public name the Worker forwards. |
 | `container/test/bridge.test.mjs` | `node:test` cases against a stub `bd` on `PATH` recording argv. |
 | `container/Containerfile` | Builds the bridge onto the existing `bd` base image; copies only `server.mjs`. |
 | `wrangler.toml.example` | Placeholder Worker configuration; copy to `wrangler.toml` and fill in real values. |
@@ -42,13 +42,16 @@ Deployment is not part of this change. In outline:
 2. Build the board image with
    `podman build --build-arg BASE=localhost/ouroboric-beads-base:<recipe-id> -f board/container/Containerfile board/container`.
 3. Copy `wrangler.toml.example` to `board/wrangler.toml`, set the real
-   team domain, audience and container URL, and declare the Container
-   instance with a writable `/data` volume and the DoltHub credential
-   mounted read-only at `/tmp/.dolt`. Set `BOARD_REMOTE` on the
-   Container for its cold start. No credential value, account name or
-   home path belongs in any committed file.
+   team domain, audience, container URL and `BOARD_ACTORS` (a JSON
+   object mapping each writer's email to the public name recorded as
+   the `bd` actor; identities without an entry are refused on writes),
+   and declare the Container instance with a writable `/data` volume
+   and the DoltHub credential mounted read-only at `/tmp/.dolt`. Set
+   `BOARD_REMOTE` on the Container for its cold start. No credential
+   value, account name or home path belongs in any committed file.
 4. Deploy the Worker with wrangler from `board/`.
 
 Reads are public and cached for `BOARD_CACHE_TTL` seconds (default 30).
-Writes require a valid Access assertion; the verified email becomes
-`BEADS_ACTOR` for the `bd` change.
+Writes require a valid Access assertion; the Worker maps the verified
+identity to a public name from `BOARD_ACTORS`, and that name becomes
+`BEADS_ACTOR` for the `bd` change. The email itself is never forwarded.

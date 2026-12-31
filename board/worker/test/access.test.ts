@@ -71,6 +71,7 @@ const env = {
   AUDIENCE,
   CONTAINER_URL,
   BOARD_CACHE_TTL: '30',
+  BOARD_ACTORS: JSON.stringify({ 'founder@example.test': 'founder' }),
 };
 
 describe('verifyAccessAssertion', () => {
@@ -139,7 +140,7 @@ describe('worker routes', () => {
     assert.deepEqual(calls, []);
   });
 
-  test('a write route with a valid assertion forwards the identity email as the actor', async () => {
+  test('a write route with a valid assertion forwards the public name as the actor', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     stubContainerFetch(calls);
     const response = await worker.fetch(
@@ -157,7 +158,70 @@ describe('worker routes', () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, `${CONTAINER_URL}/issues`);
     const headers = new Headers(calls[0].init?.headers);
-    assert.equal(headers.get('x-beads-actor'), 'founder@example.test');
+    assert.equal(headers.get('x-beads-actor'), 'founder');
+    assert.equal(JSON.stringify(calls[0].init?.headers).includes('@'), false);
+  });
+
+  test('a write route with a made-up email forwards its mapped public name, not the email', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion({ email: 'someone-else@example.test' }),
+        },
+        body: JSON.stringify({ title: 'From the board' }),
+      }),
+      {
+        ...env,
+        BOARD_ACTORS: JSON.stringify({ 'someone-else@example.test': 'founder' }),
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    const headers = new Headers(calls[0].init?.headers);
+    assert.equal(headers.get('x-beads-actor'), 'founder');
+    assert.equal(headers.get('x-beads-actor')?.includes('@'), false);
+  });
+
+  test('a write route from an identity without a public name returns 401 and never calls the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion({ email: 'unmapped@example.test' }),
+        },
+        body: JSON.stringify({ title: 'Nope' }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(calls, []);
+    assert.equal(JSON.stringify(await response.json()).includes('@'), false);
+  });
+
+  test('a write route with no BOARD_ACTORS setting returns 401 and never calls the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const { BOARD_ACTORS: _omitted, ...envWithoutActors } = env;
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion(),
+        },
+        body: JSON.stringify({ title: 'Nope' }),
+      }),
+      envWithoutActors,
+    );
+    assert.equal(response.status, 401);
+    assert.deepEqual(calls, []);
   });
 
   test('a read route without an assertion is forwarded to the Container', async () => {
