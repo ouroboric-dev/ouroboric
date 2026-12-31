@@ -15,10 +15,25 @@ export interface AccessClaims {
   [key: string]: unknown;
 }
 
+// Minimal shape of the Durable Object binding the bridge Container
+// class is bound under (see container.ts). Kept structural so the
+// handler stays free of Cloudflare runtime types in tests.
+export interface ContainerStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface ContainerBinding {
+  idFromName(name: string): unknown;
+  get(id: unknown): ContainerStub;
+}
+
 export interface WorkerEnv {
   TEAM_DOMAIN?: string;
   AUDIENCE?: string;
-  CONTAINER_URL?: string;
+  BOARD_BRIDGE?: ContainerBinding;
+  // Secrets forwarded to the Container at start (see container.ts).
+  BOARD_REMOTE?: string;
+  DOLT_CRED_JWK?: string;
   BOARD_CACHE_TTL?: string;
   // JSON object mapping a verified identity's email to the public name
   // recorded as the bd actor, e.g. {"founder@example.test": "founder"}.
@@ -207,7 +222,7 @@ export default {
       }
     }
 
-    if (!env.CONTAINER_URL) {
+    if (!env.BOARD_BRIDGE) {
       return jsonError(502, 'container not configured');
     }
 
@@ -221,27 +236,26 @@ export default {
       }
     }
 
-    const containerUrl = `${env.CONTAINER_URL.replace(/\/$/, '')}${url.pathname.slice('/api'.length)}${url.search}`;
-    const headers = new Headers();
-    const contentType = request.headers.get('content-type');
-    if (contentType) {
-      headers.set('content-type', contentType);
-    }
-    const accept = request.headers.get('accept');
-    if (accept) {
-      headers.set('accept', accept);
-    }
+    // Forward to the single bridge Container (container.ts), stripping
+    // the /api prefix the bridge does not know. The actor header is
+    // the only addition; everything else travels as sent.
+    const target = new URL(url.pathname.slice('/api'.length) || '/', 'http://container');
+    target.search = url.search;
+    const headers = new Headers(request.headers);
+    headers.delete('host');
     if (actor) {
       headers.set('x-beads-actor', actor);
     }
-
     let upstream: Response;
     try {
-      upstream = await fetch(containerUrl, {
-        method: request.method,
-        headers,
-        body: ['POST', 'PATCH'].includes(request.method) ? await request.arrayBuffer() : undefined,
-      });
+      const stub = env.BOARD_BRIDGE.get(env.BOARD_BRIDGE.idFromName('board-bridge'));
+      upstream = await stub.fetch(
+        new Request(target, {
+          method: request.method,
+          headers,
+          body: ['POST', 'PATCH'].includes(request.method) ? request : undefined,
+        }),
+      );
     } catch {
       return jsonError(502, 'container unreachable');
     }

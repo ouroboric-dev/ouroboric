@@ -15,7 +15,7 @@
 // `bd metrics off` once, when BOARD_REMOTE is set.
 
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,25 @@ function classifyBdFailure(result) {
     return 422;
   }
   return 502;
+}
+
+// Seed ~/.dolt/creds from a base64 JWK secret, when one is given and
+// no credential file exists yet. A Cloudflare Container starts on a
+// fresh disk, so the DoltHub credential cannot be a host mount; the
+// Worker passes the secret as the container's DOLT_CRED_JWK env var.
+// An existing file is never overwritten: a credential the operator
+// generated inside a previous instance stays authoritative.
+export function seedDoltCreds(env = process.env) {
+  if (!env.DOLT_CRED_JWK) {
+    return;
+  }
+  const credsDir = join(env.HOME ?? '/tmp', '.dolt', 'creds');
+  const file = join(credsDir, env.DOLT_CRED_FILENAME ?? 'credential.jwk');
+  if (existsSync(file)) {
+    return;
+  }
+  mkdirSync(credsDir, { recursive: true });
+  writeFileSync(file, Buffer.from(env.DOLT_CRED_JWK, 'base64').toString('utf8'));
 }
 
 export async function ensureInitialized(env = process.env) {
@@ -183,6 +202,13 @@ export function createBoardServer(options = {}) {
         sendJson(res, outcome.status, outcome.body);
       }
     };
+
+    if (req.method === 'GET' && pathname === '/health') {
+      // Readiness for the container runtime: the port only opens
+      // after the cold-start init, so a 200 means bd is usable.
+      sendJson(res, 200, { ok: true });
+      return;
+    }
 
     if (req.method === 'GET' && pathname === '/issues') {
       const failure = await pull();
@@ -391,6 +417,7 @@ export function createBoardServer(options = {}) {
 
 export async function startBoardServer(options = {}) {
   const env = { ...(options.env ?? process.env) };
+  seedDoltCreds(env);
   await ensureInitialized(env);
   const server = createBoardServer({ env });
   const port = Number.parseInt(env.PORT ?? '8080', 10);

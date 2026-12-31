@@ -12,7 +12,8 @@ there without updating the contract.
 
 | Path | What it is |
 | --- | --- |
-| `worker/src/index.ts` | Worker: `verifyAccessAssertion` against the team's JWKS, the read/write route split, short-TTL read caching. |
+| `worker/src/index.ts` | Worker: `verifyAccessAssertion` against the team's JWKS, the read/write route split, short-TTL read caching, proxy to the Container binding. |
+| `worker/src/container.ts` | Durable Object that starts the bridge Container (fresh disk each start; credential and remote passed as env) and waits for its `/health`. |
 | `worker/test/access.test.ts` | `node:test` cases for assertion verification and the route split. |
 | `container/src/server.mjs` | Container bridge: `/issues` routes mapping to `bd --json`, pull/push ordering, `BEADS_ACTOR` from the public name the Worker forwards. |
 | `container/test/bridge.test.mjs` | `node:test` cases against a stub `bd` on `PATH` recording argv. |
@@ -39,19 +40,28 @@ Deployment is not part of this change. In outline:
 1. Build the `bd` base image with `scripts/beads.sh setup` (it builds
    `localhost/ouroboric-beads-base:<recipe-id>` from the dashboard's
    pinned image recipe).
-2. Build the board image with
-   `podman build --build-arg BASE=localhost/ouroboric-beads-base:<recipe-id> -f board/container/Containerfile board/container`.
-3. Build the frontend: `cd board/ui-react && npm ci && npm run build`.
+2. Build the frontend: `cd board/ui-react && npm ci && npm run build`.
    Copy `wrangler.toml.example` to `board/wrangler.toml`, set the real
-   team domain, audience, container URL and `BOARD_ACTORS` (a JSON
-   object mapping each writer's email to the public name recorded as
-   the `bd` actor; identities without an entry are refused on writes).
-   No credential value, account name or home path belongs in any
-   committed file.
-4. Run the Container on Fly.io (see `ou-9s6.10`): a writable `/data`
-   volume and `BOARD_REMOTE` for its cold start; the Worker reaches
-   it at `CONTAINER_URL`.
-5. Deploy the Worker with wrangler from `board/`.
+   team domain, audience and `BOARD_ACTORS` (a JSON object mapping
+   each writer's email to the public name recorded as the `bd` actor;
+   identities without an entry are refused on writes). No credential
+   value, account name or home path belongs in any committed file.
+3. Push the bd base image to a registry: build it locally with
+   `scripts/beads.sh setup` (it prints the recipe id), then tag and
+   push `localhost/ouroboric-beads-base:<recipe-id>` as
+   `ghcr.io/ouroboric-dev/board-beads-base:bd1.4.2-<recipe-id>`.
+   Put the same recipe id in `wrangler.toml`'s `build_vars`.
+4. Set the Worker secrets: `wrangler secret put BOARD_REMOTE` (the
+   DoltHub remote URL) and `wrangler secret put DOLT_CRED_JWK` (the
+   base64 of your `~/.dolt/creds/*.jwk` file). The Container class
+   forwards both to the bridge at start; the bridge seeds its
+   credential from `DOLT_CRED_JWK` and clones the existing database
+   with `bd init --remote`. The container starts on a fresh disk
+   each time and needs no volume: DoltHub is the source of truth,
+   and the bridge pulls before every request and pushes after
+   every write.
+5. Deploy the Worker (and the Container it builds) with wrangler
+   from `board/`.
 
 Reads are public and cached for `BOARD_CACHE_TTL` seconds (default 30).
 Writes require a valid Access assertion; the Worker maps the verified

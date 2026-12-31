@@ -1,9 +1,9 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBoardServer, ensureInitialized } from '../src/server.mjs';
+import { createBoardServer, ensureInitialized, seedDoltCreds, startBoardServer } from '../src/server.mjs';
 
 const STUB_BD = `#!/bin/sh
 printf '%s\\n' "$*" >> "$BD_STUB_LOG"
@@ -108,6 +108,64 @@ after(async () => {
   resetStubFlags();
   await new Promise((resolve) => server.close(resolve));
   rmSync(workDir, { recursive: true, force: true });
+});
+
+describe('dolt credential seeding', { concurrency: 1 }, () => {
+  test('a GET /health answers 200 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/health`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(argvLog(), []);
+  });
+
+  test('seedDoltCreds writes the decoded JWK under HOME/.dolt/creds', () => {
+    const home = join(workDir, 'seed-home');
+    seedDoltCreds({ HOME: home, DOLT_CRED_JWK: Buffer.from('{"kty":"OKP"}', 'utf8').toString('base64') });
+    assert.equal(readFileSync(join(home, '.dolt', 'creds', 'credential.jwk'), 'utf8'), '{"kty":"OKP"}');
+  });
+
+  test('seedDoltCreds never overwrites an existing credential file', () => {
+    const home = join(workDir, 'seed-home-once');
+    const encoded = Buffer.from('{"kty":"first"}', 'utf8').toString('base64');
+    seedDoltCreds({ HOME: home, DOLT_CRED_JWK: encoded });
+    seedDoltCreds({ HOME: home, DOLT_CRED_JWK: Buffer.from('{"kty":"second"}', 'utf8').toString('base64') });
+    assert.equal(readFileSync(join(home, '.dolt', 'creds', 'credential.jwk'), 'utf8'), '{"kty":"first"}');
+  });
+
+  test('seedDoltCreds does nothing without DOLT_CRED_JWK', () => {
+    const home = join(workDir, 'seed-home-empty');
+    seedDoltCreds({ HOME: home });
+    assert.equal(existsSync(join(home, '.dolt')), false);
+  });
+
+  test('startBoardServer seeds the credential before the cold-start init', async () => {
+    const home = join(workDir, 'cold-home');
+    const coldLog = join(workDir, 'cold-start-argv.log');
+    const server = await startBoardServer({
+      env: {
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        BD_STUB_LOG: coldLog,
+        BD_STUB_ENV_LOG: join(workDir, 'cold-start-env.log'),
+        BEADS_DIR: join(workDir, 'cold-start-beads'),
+        HOME: home,
+        PORT: '0',
+        BOARD_REMOTE: 'https://doltremoteapi.dolthub.com/example-org/tracker',
+        DOLT_CRED_JWK: Buffer.from('{"kty":"cold"}', 'utf8').toString('base64'),
+      },
+    });
+    try {
+      assert.equal(readFileSync(join(home, '.dolt', 'creds', 'credential.jwk'), 'utf8'), '{"kty":"cold"}');
+      assert.deepEqual(readFileSync(coldLog, 'utf8').trim().split('\n'), [
+        'init --remote https://doltremoteapi.dolthub.com/example-org/tracker',
+        'metrics off',
+      ]);
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
+      assert.equal(response.status, 200);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 describe('bridge reads', { concurrency: 1 }, () => {
