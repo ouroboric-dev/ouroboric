@@ -74,6 +74,8 @@
   <div id="graph-controls" hidden></div>
   <div class="actions">
     <span class="small" id="last-updated"></span>
+    <button type="button" class="btn" id="signin" title="Guests can read; signing in with GitHub enables changes">Sign in</button>
+    <button type="button" class="btn" id="about-link" title="What this board is, and what the terms mean">About</button>
     <button type="button" class="btn" id="refresh">Refresh</button>
     <button type="button" class="btn btn-primary" id="new-issue">
       <svg class="icon icon-16" aria-hidden="true"><use href="#icon-plus"></use></svg> New
@@ -115,7 +117,7 @@
     </section>
     <footer class="page-foot">
       <p>Keyboard: <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> Board / Graph / Needs You · <kbd>/</kbd> search · <kbd>n</kbd> new issue · <kbd>r</kbd> refresh · <kbd>t</kbd> theme · <kbd>Esc</kbd> close. Drag cards, or open a card to edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
-      <details class="about">
+      <details class="about" id="about">
         <summary>About this board</summary>
         <p>The company tracker. Guests can read everything; signing in with GitHub enables changes (drag, edit, new, close). Writes are stored and retried after sign-in.</p>
         <p><strong>Statuses:</strong> Backlog (deferred), Pinned, Ready (open, not blocked), Blocked (derived from open blockers — never a drop target), In progress, In review, Done (closed). <strong>Priorities:</strong> P0 urgent through P4 lowest.</p>

@@ -163,7 +163,7 @@ export function emptyState(text) {
 }
 
 function columnName(key) {
-  if (key === 'other') return 'Other · Backlog & Pinned';
+  if (key === 'other') return 'Other';
   const known = COLUMNS.find((column) => column.id === key);
   if (known) return known.name;
   return key.startsWith('status:') ? key.slice('status:'.length) : key;
@@ -177,7 +177,7 @@ function cardElement(issue, byId) {
   card.draggable = true;
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)}`);
+  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)} — ${displayStatus(effectiveStatus(issue, byId))}${present(model.type) ? `, ${typeLabel(model.type)}` : ''}${present(model.priority) ? `, ${priorityLabel(model.priority)}` : ''}`);
   card.addEventListener('click', () => { void openDrawer(model.id); });
   card.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -208,11 +208,7 @@ function cardElement(issue, byId) {
   status.textContent = displayStatus(shownStatus);
   meta.append(status);
   if (present(model.type)) meta.append(textSpan(typeLabel(model.type)));
-  if (present(model.priority)) {
-    const priority = textSpan(`P${model.priority}`);
-    priority.setAttribute('aria-label', `Priority ${model.priority}`);
-    meta.append(priority);
-  }
+  if (present(model.priority)) meta.append(textSpan(priorityLabel(model.priority)));
   if (present(model.assignee) && model.assignee !== 'agent') meta.append(textSpan(String(model.assignee)));
   if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
   if (model.dependencyCount) meta.append(textSpan(`${model.dependencyCount} blocker${model.dependencyCount === 1 ? '' : 's'}`));
@@ -263,6 +259,7 @@ function columnElement(key, issues, byId) {
   head.className = 'column-head';
   const heading = document.createElement('h2');
   heading.textContent = columnName(key);
+  if (key === 'other') heading.title = 'Backlog and Pinned, both empty';
   const count = document.createElement('span');
   count.className = 'column-count';
   count.textContent = String(issues.length);
@@ -577,9 +574,10 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     scopeLabel.textContent = 'Scope';
     scopeField.append(scopeLabel, scope);
     controlsContainer.append(scopeField);
-    const checkbox = (id, labelText, checked, onChange) => {
+    const checkbox = (id, labelText, checked, onChange, hint) => {
       const label = document.createElement('label');
       label.className = 'graph-check';
+      if (hint) label.title = hint;
       const input = document.createElement('input');
       input.type = 'checkbox';
       input.id = id;
@@ -595,20 +593,24 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       state.graph.focusId = null;
       persistGraphPrefs();
       rerender();
-    }));
+    }, 'Highlight the chains an issue blocks and is blocked by'));
     controlsContainer.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
       state.graph.liveOnly = event.target.checked;
       state.graph.focusId = null;
       persistGraphPrefs();
       rerender();
-    }));
+    }, 'Hide closed and unlinked issues'));
     const center = document.createElement('button');
     center.type = 'button';
     center.id = 'graph-center';
     center.className = 'btn';
     center.textContent = 'Center';
     center.addEventListener('click', () => fitRef.fn());
-    controlsContainer.append(center);
+    const zoomReadout = document.createElement('span');
+    zoomReadout.id = 'graph-zoom';
+    zoomReadout.className = 'small';
+    zoomReadout.setAttribute('aria-label', 'Graph zoom');
+    controlsContainer.append(center, zoomReadout);
   }
 
   container.replaceChildren();
@@ -779,6 +781,11 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     viewport.append(group);
   }
 
+  const syncZoom = () => {
+    const readout = document.getElementById('graph-zoom');
+    if (readout) readout.textContent = `${Math.round(view.k * 100)}%`;
+  };
+  const zoom = (...args) => { graphZoom(...args); syncZoom(); saveView(); };
   const panBy = (dx, dy) => {
     view.x += dx;
     view.y += dy;
@@ -842,8 +849,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   svg.addEventListener('wheel', (event) => {
     event.preventDefault();
     const rect = svg.getBoundingClientRect();
-    graphZoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
-    saveView();
+    zoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false });
   svg.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 96 : 24;
@@ -852,8 +858,8 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       case 'ArrowRight': event.preventDefault(); panBy(-step, 0); break;
       case 'ArrowUp': event.preventDefault(); panBy(0, step); break;
       case 'ArrowDown': event.preventDefault(); panBy(0, -step); break;
-      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); saveView(); break;
-      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); saveView(); break;
+      case '+': case '=': event.preventDefault(); zoom(viewport, view, 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); break;
+      case '-': case '_': event.preventDefault(); zoom(viewport, view, 1 / 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); break;
       case '0': event.preventDefault(); fit(true); break;
       default: break;
     }
@@ -876,9 +882,11 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     item.append(swatch, document.createTextNode(label));
     legend.append(item);
   }
-  canvas.append(legend);
+  // A static row below the canvas, never an overlay on the nodes.
+  container.append(legend);
 
   fit();
+  syncZoom();
 }
 
 function showFetchError(container, error) {
@@ -894,9 +902,12 @@ function showFetchError(container, error) {
   }
   banner.replaceChildren();
   const message = document.createElement('span');
-  message.textContent = error?.status === 502
+  const status = error?.status;
+  message.textContent = (status === 502 || status === undefined)
     ? 'The tracker could not be reached. Showing the last loaded issues.'
-    : 'Could not load issues. Showing the last loaded issues.';
+    : status >= 500
+      ? 'The tracker returned an error. Showing the last loaded issues.'
+      : 'Could not load issues. Showing the last loaded issues.';
   const retry = document.createElement('button');
   retry.type = 'button';
   retry.className = 'btn';
@@ -974,7 +985,7 @@ function populateFilters() {
   );
   state.filters.priority = populateSelect(
     document.getElementById('filter-priority'),
-    [0, 1, 2, 3, 4].map((value) => ({ value: String(value), text: `P${value}` })),
+    [0, 1, 2, 3, 4].map((value) => ({ value: String(value), text: priorityLabel(value) })),
     state.filters.priority,
   );
   const epics = state.issues.filter((i) => (i.issue_type ?? i.type) === 'epic');
@@ -1012,7 +1023,6 @@ function render() {
   if (count) {
     const n = needsYouCount(state.issues, state.byId);
     count.textContent = String(n);
-    count.hidden = n === 0;
   }
   if (focusKey) {
     const replacement = document.querySelector(focusKey);
@@ -1342,6 +1352,15 @@ function showPendingBanner(storage) {
     showPendingBanner(storage);
   });
   el.append(retry);
+  const discard = document.createElement('button');
+  discard.type = 'button';
+  discard.className = 'btn';
+  discard.textContent = 'Discard';
+  discard.addEventListener('click', () => {
+    clearPendingAction(storage ?? pendingStorage(state.api, {}));
+    removeNotice('pending-banner');
+  });
+  el.append(discard);
 }
 
 // The shared write path for drag-and-drop, the drawer and the New form.
@@ -1358,18 +1377,19 @@ export async function performAction(action, options = {}) {
   const isRetry = options.isRetry ?? false;
   const refresh = options.refresh ?? refreshAfterWrite;
   const errorTarget = options.errorTarget ?? null;
+  let result;
   try {
     switch (action.kind) {
       case 'create':
-        await api.create(action.body);
+        result = await api.create(action.body);
         break;
       case 'update':
         if (action.id === undefined || action.id === null) return false;
-        await api.update(action.id, action.body);
+        result = await api.update(action.id, action.body);
         break;
       case 'close':
         if (action.id === undefined || action.id === null) return false;
-        await api.close(action.id, action.body?.reason);
+        result = await api.close(action.id, action.body?.reason);
         break;
       default:
         return false;
@@ -1404,9 +1424,10 @@ export async function performAction(action, options = {}) {
   }
   removeNotice('signin-prompt');
   removeNotice('pending-banner');
-  showActionSuccess(action, options.undo);
+  const undo = options.undo ?? (typeof options.undoFactory === 'function' ? options.undoFactory(result) : undefined);
+  showActionSuccess(action, undo);
   await refresh();
-  return true;
+  return result ?? true;
 }
 
 const DEP_KIND_LABELS = {
@@ -1485,10 +1506,8 @@ async function fetchDrawer(id) {
       const drawer = document.getElementById('drawer');
       if (drawer) drawer.hidden = true;
       showActionError('Issue not found.');
-    } else if (error instanceof ApiError) {
-      showActionError(error.message);
     } else {
-      showActionError('The tracker could not be reached.');
+      showActionError('The tracker could not be reached. Try again.');
     }
     return false;
   }
@@ -1727,7 +1746,7 @@ function renderNewForm() {
   const priority = document.createElement('select');
   priority.id = 'new-priority';
   priority.append(new Option('Choose priority (optional)', ''));
-  for (const value of [0, 1, 2, 3, 4]) priority.append(new Option(`P${value}`, String(value)));
+  for (const value of [0, 1, 2, 3, 4]) priority.append(new Option(priorityLabel(value), String(value)));
   body.append(field('Priority', priority));
   const labels = textInput('new-labels', '', 'Comma-separated labels');
   body.append(field('Labels', labels));
@@ -1767,6 +1786,10 @@ function renderNewForm() {
     try {
       await performAction({ kind: 'create', body: payload }, {
         errorTarget: form,
+        undoFactory: (created) => {
+          const issue = Array.isArray(created) ? created[0] : created?.issues?.[0] ?? created;
+          return issue?.id ? { apply: () => performAction({ kind: 'close', id: issue.id, body: {} }) } : undefined;
+        },
         refresh: async () => {
           title.value = '';
           description.value = '';
@@ -1974,6 +1997,15 @@ function wire() {
   }
   document.getElementById('clear-filters')?.addEventListener('click', clearFilters);
   showPendingBanner();
+  document.getElementById('signin')?.addEventListener('click', () => {
+    const url = document.documentElement?.getAttribute('data-signin-url') ?? '';
+    if (url) { window.location.assign(url); return; }
+    showSignInPrompt();
+  });
+  document.getElementById('about-link')?.addEventListener('click', () => {
+    const about = document.getElementById('about');
+    if (about) { about.open = true; about.scrollIntoView({ block: 'start' }); }
+  });
   document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
   document.getElementById('new-issue')?.addEventListener('click', openNew);
   document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);

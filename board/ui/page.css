@@ -112,6 +112,7 @@ h3 { font-size: var(--text-h3); }
   .bar { flex-wrap: wrap; }
   .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: stretch; }
   .filters label, #graph-controls select, #graph-controls .select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
+  #graph-controls .btn, #graph-controls .graph-check { justify-self: start; }
   .search input { min-width: 0; width: 100%; }
 }
 @media (max-width: 720px) {
@@ -266,13 +267,11 @@ h3 { font-size: var(--text-h3); }
 .graph-edge-dim { opacity: 0.12; }
 @keyframes graph-dash { to { stroke-dashoffset: -10; } }
 .graph-legend {
-  position: absolute; left: 50%; bottom: var(--space-2); transform: translateX(-50%);
-  display: flex; gap: var(--space-2) var(--space-3); padding: var(--space-1) var(--space-2);
+  flex: none; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-2);
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md);
   font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted);
-  pointer-events: none;
 }
-.graph-legend { flex-wrap: wrap; }
 .graph-legend-item { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 .graph-legend-swatch { display: inline-block; width: 24px; }
 .graph-legend-swatch-blocking { border-top: 2px solid var(--color-warn); }
@@ -310,14 +309,10 @@ h3 { font-size: var(--text-h3); }
   border: 1px solid var(--color-border); border-radius: var(--radius-button);
   background: var(--color-surface); color: var(--color-text); font: inherit;
 }
-/* On narrow canvases the legend leaves the overlay and becomes a
-   static row above the canvas, so it stops covering the nodes it
-   describes. Placed after the base legend rules so it wins. */
 @media (max-width: 720px) {
   .page { overflow-y: auto; }
   .page-foot > p { display: none; }
-  .graph-canvas { display: flex; flex-direction: column; }
-  .graph-legend { position: relative; z-index: 1; transform: none; order: -1; flex-wrap: nowrap; overflow-x: auto; max-width: none; }
+  .column--empty { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
