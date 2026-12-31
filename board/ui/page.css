@@ -114,6 +114,10 @@ h3 { font-size: var(--text-h3); }
   .brand { order: 0; }
   .actions { order: 1; }
   .filters, #graph-controls { order: 2; flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); align-items: stretch; }
+  #graph-controls { grid-template-columns: 1fr auto auto auto; }
+  #graph-controls .graph-check-wrap { flex-direction: row; align-items: center; gap: var(--space-1); }
+  #graph-controls .graph-check-hint { white-space: nowrap; }
+  .graph-zoom-group { display: inline-flex; align-items: center; gap: var(--space-2); }
   #graph-controls .select { grid-column: 1 / -1; }
   .filters label, #graph-controls select, #graph-controls .select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
   #graph-controls .btn, #graph-controls .graph-check, #graph-controls .graph-check-wrap { justify-self: start; align-self: start; }
@@ -129,7 +133,10 @@ h3 { font-size: var(--text-h3); }
   #board-controls, #graph-controls { order: 2; }
   .board { min-height: 38dvh; }
   .page-foot > p { overflow-wrap: anywhere; }
-  .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .filters { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
+  #graph-controls .graph-zoom-group { grid-column: 1 / -1; justify-self: end; }
+  #graph-controls .graph-check-hint { display: none; }
   .filters label, #graph-controls select, #graph-controls .btn { min-width: 0; }
   .filters .select select { min-width: 0; }
   .filters .select .small { display: none; }
@@ -148,9 +155,6 @@ h3 { font-size: var(--text-h3); }
 .btn-icon { padding: var(--space-1); }
 @media (max-width: 480px) {
   #last-updated { display: none; }
-  /* The footer About section duplicates this button; dropping it
-     keeps Sign in / Refresh / New / theme on one row. */
-  #about-link { display: none; }
 }
 @media (pointer: coarse) {
   .btn, .view-btn, .search, .select, .search input, .select select { min-height: var(--target-touch); }
@@ -187,7 +191,7 @@ h3 { font-size: var(--text-h3); }
   flex: 1 1 0; min-width: 190px; min-height: 0; display: flex; flex-direction: column;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
 }
-.column--empty { flex: 0 0 auto; min-width: 96px; }
+.column--empty { flex: 0 0 96px; overflow: hidden; }
 .column-note { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .column-head { flex: none; display: flex; align-items: baseline; gap: var(--space-1); }
 .column-cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; gap: var(--space-2); align-content: start; }

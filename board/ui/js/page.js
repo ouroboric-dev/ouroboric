@@ -266,7 +266,7 @@ function columnElement(key, issues, byId) {
   if (issues.length === 0) {
     const empty = document.createElement('p');
     empty.className = key === 'other' ? 'column-note' : 'column-empty';
-    empty.textContent = key === 'other' ? 'Backlog and Pinned, both empty' : 'No issues';
+    empty.textContent = key === 'other' ? 'Empty' : 'No issues';
     cards.append(empty);
   } else {
     for (const issue of issues) cards.append(cardElement(issue, byId));
@@ -608,13 +608,13 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       state.graph.focusId = null;
       persistGraphPrefs();
       rerender();
-    }, 'Highlight the chains an issue blocks and is blocked by'));
+    }, 'Highlight chains'));
     controlsContainer.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
       state.graph.liveOnly = event.target.checked;
       state.graph.focusId = null;
       persistGraphPrefs();
       rerender();
-    }, 'Hide closed and unlinked issues'));
+    }, 'Hide closed & unlinked'));
     const center = document.createElement('button');
     center.type = 'button';
     center.id = 'graph-center';
@@ -626,7 +626,10 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     zoomReadout.className = 'small';
     zoomReadout.setAttribute('aria-label', 'Graph zoom');
     zoomReadout.setAttribute('aria-live', 'polite');
-    controlsContainer.append(center, zoomReadout);
+    const zoomGroup = document.createElement('span');
+    zoomGroup.className = 'graph-zoom-group';
+    zoomGroup.append(center, zoomReadout);
+    controlsContainer.append(zoomGroup);
   }
 
   container.replaceChildren();
@@ -1148,7 +1151,7 @@ export const DRAWER_STATUSES = Object.freeze([
 export function drawerStatusOptions(current) {
   const options = DRAWER_STATUSES.map((entry) => ({ ...entry, displayOnly: false }));
   if (present(current) && String(current) !== 'ready' && !DRAWER_STATUSES.some((entry) => entry.value === String(current))) {
-    return [{ value: String(current), label: statusLabel(current), displayOnly: true }, ...options];
+    return [{ value: String(current), label: displayStatus(current), displayOnly: true }, ...options];
   }
   return options;
 }
@@ -1297,8 +1300,15 @@ function showActionSuccess(action, undo) {
       await undo.apply();
     });
     el.append(button);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'btn';
+    dismiss.textContent = 'Dismiss';
+    dismiss.addEventListener('click', () => removeNotice('action-success'));
+    el.append(dismiss);
+  } else {
+    setTimeout(() => removeNotice('action-success'), 4000);
   }
-  setTimeout(() => removeNotice('action-success'), undo?.apply ? 8000 : 4000);
 }
 
 function removeNotice(className) {
@@ -1670,12 +1680,12 @@ function renderDrawer(issue) {
   for (const entry of drawerStatusOptions(issue?.status)) {
     const option = document.createElement('option');
     option.value = entry.value;
-    option.textContent = entry.label ?? statusLabel(entry.value);
+    option.textContent = entry.label ?? displayStatus(entry.value);
     if (entry.displayOnly) option.disabled = true;
     statusSelect.append(option);
   }
   statusSelect.value = present(issue?.status) && issue.status !== 'ready' ? String(issue.status) : 'open';
-  editForm.append(field('Status', statusSelect));
+  editForm.append(field('Move to', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
   editForm.append(field('Labels', labelsInput));
   const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
@@ -2078,7 +2088,7 @@ function wire() {
     const body = document.getElementById('about-sheet-body');
     const about = document.getElementById('about');
     if (sheet && body && about) {
-      body.replaceChildren(...[...about.querySelectorAll('p')].map((node) => node.cloneNode(true)));
+      body.replaceChildren(...[...about.querySelectorAll('p'), ...document.querySelectorAll('.page-foot > p')].map((node) => node.cloneNode(true)));
       sheet.hidden = false;
       document.getElementById('about-close')?.focus();
     }
