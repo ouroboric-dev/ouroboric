@@ -38,7 +38,7 @@
     <img class="logo" data-logo="light" src="logo/ouroboric-logo-horizontal.svg" alt="Ouroboric">
     <img class="logo" data-logo="dark" src="logo/ouroboric-logo-horizontal-dark.svg" alt="Ouroboric">
   </div>
-  <div class="filters">
+  <div class="filters" id="board-controls">
     <label class="search">
       <svg class="icon icon-16" aria-hidden="true"><use href="#icon-search"></use></svg>
       <input type="search" id="search" placeholder="Search" aria-label="Search issues">
@@ -65,11 +65,7 @@
       <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
     </label>
   </div>
-  <nav class="views" aria-label="Views">
-    <button type="button" class="view-btn" data-view="board" aria-current="page">Board</button>
-    <button type="button" class="view-btn" data-view="graph">Graph</button>
-    <button type="button" class="view-btn" data-view="needs-you">Needs You <span class="view-count" id="needs-you-count"></span></button>
-  </nav>
+  <div id="graph-controls" hidden></div>
   <div class="actions">
     <button type="button" class="btn" id="refresh">Refresh</button>
     <button type="button" class="btn btn-primary" id="new-issue">
@@ -80,17 +76,26 @@
     </button>
   </div>
 </header>
-<main class="page">
-  <section class="view" id="view-board" aria-label="Board">
-    <div class="board" id="board"></div>
-  </section>
-  <section class="view" id="view-graph" aria-label="Graph" hidden>
-    <div class="panel" id="graph"></div>
-  </section>
-  <section class="view" id="view-needs-you" aria-label="Needs You" hidden>
-    <div class="panel" id="needs-you"></div>
-  </section>
-</main>
+<div class="shell">
+  <aside class="sidebar">
+    <nav class="views" aria-label="Views">
+      <button type="button" class="view-btn" data-view="board" aria-current="page">Board</button>
+      <button type="button" class="view-btn" data-view="graph">Graph</button>
+      <button type="button" class="view-btn" data-view="needs-you">Needs You <span class="view-count" id="needs-you-count"></span></button>
+    </nav>
+  </aside>
+  <main class="page">
+    <section class="view" id="view-board" aria-label="Board">
+      <div class="board" id="board"></div>
+    </section>
+    <section class="view" id="view-graph" aria-label="Graph" hidden>
+      <div class="panel" id="graph"></div>
+    </section>
+    <section class="view" id="view-needs-you" aria-label="Needs You" hidden>
+      <div class="panel" id="needs-you"></div>
+    </section>
+  </main>
+</div>
 <aside class="drawer" id="drawer" aria-label="Issue detail" hidden></aside>
 <section class="sheet" id="new-form" aria-label="New issue" hidden></section>
 </body>

@@ -122,3 +122,17 @@ no-build, token-only static UI.
   neutral fallback icon.
 - Whether the spotlight dimming is applied via inline opacity or a
   class; either is acceptable if the lit set is correct.
+
+## Follow-up after first feedback (same item)
+
+- **Spotlight chains include `parent-child` and closed beads.** The
+  first version followed Scotty's flow-only, closed-excluded walk, and
+  on this tracker most beads (closed epics, children) lit only
+  themselves with a "0 upstream · 0 downstream" chip. Spotlight now
+  walks blocking types plus `parent-child` over the visible beads,
+  closed included; `related` and `discovered-from` stay context.
+- **Left panel decides the view, top bar controls it.** Board, Graph
+  and Needs You moved into a left sidebar; the top bar shows the
+  board search and filters only on the board, the graph scope,
+  Spotlight and Live checkboxes and Center only on the graph, and
+  neither on Needs You (`viewControls` in `page.js`).

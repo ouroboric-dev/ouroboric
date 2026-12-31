@@ -213,20 +213,37 @@ test('liveOnlyBeads keeps an always-visible closed bead', () => {
   assert.deepEqual(liveOnlyBeads(issues, new Set(['epic'])).map((i) => i.id), ['epic']);
 });
 
-test('graphNeighborhood walks flow types only and excludes closed beads', () => {
+test('graphNeighborhood walks blocking and parent-child chains, including closed beads', () => {
   const issues = [
     issue({ id: 'a', status: 'open' }),
     issue({ id: 'b', status: 'open', dependencies: [{ depends_on_id: 'a', type: 'blocks' }] }),
     issue({ id: 'c', status: 'open', dependencies: [{ depends_on_id: 'b', type: 'parent-child' }] }),
     issue({ id: 'd', status: 'closed', dependencies: [{ depends_on_id: 'b', type: 'blocks' }] }),
     issue({ id: 'e', status: 'open', dependencies: [{ depends_on_id: 'b', type: 'blocks' }] }),
+    issue({ id: 'rel', status: 'open', dependencies: [{ depends_on_id: 'b', type: 'related' }] }),
   ];
   const visible = new Set(issues.map((i) => i.id));
   const focus = graphNeighborhood(issues, visible, 'b');
-  assert.deepEqual([...focus.all].sort(), ['a', 'b', 'e']);
+  assert.deepEqual([...focus.all].sort(), ['a', 'b', 'c', 'd', 'e']);
   assert.equal(focus.up, 1);
-  assert.equal(focus.down, 1);
-  assert.deepEqual([...focus.edgeIds].sort(), ['b->a:blocks', 'e->b:blocks']);
+  assert.equal(focus.down, 3);
+  assert.deepEqual(
+    [...focus.edgeIds].sort(),
+    ['b->a:blocks', 'c->b:parent-child', 'd->b:blocks', 'e->b:blocks'],
+  );
+});
+
+test('graphNeighborhood lights a closed epic and its parent-child chain', () => {
+  const issues = [
+    issue({ id: 'epic', issue_type: 'epic', status: 'closed' }),
+    issue({ id: 'kid', status: 'open', dependencies: [{ depends_on_id: 'epic', type: 'parent-child' }] }),
+    issue({ id: 'grand', status: 'closed', dependencies: [{ depends_on_id: 'kid', type: 'parent-child' }] }),
+  ];
+  const visible = new Set(issues.map((i) => i.id));
+  const focus = graphNeighborhood(issues, visible, 'epic');
+  assert.deepEqual([...focus.all].sort(), ['epic', 'grand', 'kid']);
+  assert.equal(focus.up, 0);
+  assert.equal(focus.down, 2);
 });
 
 test('graphLayers terminates on a two-node cycle', () => {
