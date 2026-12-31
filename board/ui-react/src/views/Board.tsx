@@ -91,8 +91,8 @@ export function Board() {
   // it closed (i.e. it was reopened). Never on a refetch itself: a write
   // invalidates the list and delivers new dataUpdatedAt / issue objects
   // while the issue is still closed, and the banner must survive that.
-  const [closedUndo, setClosedUndo] = useState<{ id: string; title: string } | null>(null);
-  const closedSeenRef = useRef(false);
+  const [dragUndo, setDragUndo] = useState<{ id: string; title: string; from: string; to: string } | null>(null);
+  const dragSeenRef = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor));
 
   const issues = query.data ?? [];
@@ -130,18 +130,18 @@ export function Board() {
   const drawerIssue = drawerId ? byId.get(drawerId) : undefined;
   const active = hasActiveFilters(filters);
 
-  // Re-keyed on the issue's status only (see closedUndo above): a refetch
-  // that still shows the issue closed keeps the banner; one that shows it
-  // non-closed after a closed sighting means it was reopened, so drop it.
-  // The seen-closed guard stops stale pre-refetch data (still open) from
-  // clearing the banner before the invalidation lands.
+  // Re-keyed on the issue's status only: a refetch that still shows the
+  // dropped-to status keeps the banner; one that shows a different status
+  // after a sighting of the dropped-to status means it was moved again,
+  // so drop it. The seen guard stops stale pre-refetch data (still at the
+  // old status) from clearing the banner before the invalidation lands.
   useEffect(() => {
-    if (!closedUndo) return;
-    const current = byId.get(closedUndo.id);
+    if (!dragUndo) return;
+    const current = byId.get(dragUndo.id);
     if (!current) return;
-    if (current.status === "closed") { closedSeenRef.current = true; return; }
-    if (closedSeenRef.current) setClosedUndo(null);
-  }, [closedUndo, byId]);
+    if (effectiveStatus(current, byId) === dragUndo.to) { dragSeenRef.current = true; return; }
+    if (dragSeenRef.current) setDragUndo(null);
+  }, [dragUndo, byId]);
 
   function onDragOver(event: DragOverEvent) {
     setOverId(event.over ? String(event.over.id) : null);
@@ -154,13 +154,19 @@ export function Board() {
     if (!issue) return;
     const action = dropAction(String(over.id), issue);
     if (!action) return;
+    const from = String(issue.status ?? "");
     if (action.kind === "close") {
-      closedSeenRef.current = false;
+      dragSeenRef.current = false;
       close.mutate({ id: issue.id }, {
-        onSuccess: () => setClosedUndo({ id: issue.id, title: issue.title ?? issue.id }),
+        onSuccess: () => setDragUndo({ id: issue.id, title: issue.title ?? issue.id, from, to: "closed" }),
       });
     }
-    else update.mutate({ id: issue.id, body: action.body });
+    else if (action.body.status) {
+      dragSeenRef.current = false;
+      update.mutate({ id: issue.id, body: action.body }, {
+        onSuccess: () => setDragUndo({ id: issue.id, title: issue.title ?? issue.id, from, to: String(action.body.status) }),
+      });
+    }
   }
 
   const types = [...new Set(issues.map((i) => i.issue_type ?? i.type).filter(Boolean))].sort();
@@ -181,11 +187,11 @@ export function Board() {
         </div>
       ) : null}
 
-      {closedUndo ? (
+      {dragUndo ? (
         <div role="status" className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-ok bg-surface p-3 text-small">
-          <span>{closedUndo.title} closed.</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => { const id = closedUndo.id; setClosedUndo(null); update.mutate({ id, body: { status: "open" } }); }}>Undo</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setClosedUndo(null)}>Dismiss</Button>
+          <span>{dragUndo.to === "closed" ? `${dragUndo.title} closed.` : `${dragUndo.title} moved to ${displayStatus(dragUndo.to)}.`}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => { const { id, from } = dragUndo; setDragUndo(null); update.mutate({ id, body: { status: from } }); }}>Undo</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDragUndo(null)}>Dismiss</Button>
         </div>
       ) : null}
 
