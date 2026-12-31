@@ -22,7 +22,9 @@ harness or reasoning layer, and three words that are no layer:
 
 Two arms must differ in a layer, so an arm at another endpoint says so in its engine layer, in words that name no endpoint,
 such as `place: other-server`. An arm with another `model:` says in its weights layer what that is. The scripts refuse a spec
-whose arms differ in `serve` and not in the engine layer, or in `model` and not in the weights layer. Mimir
+whose arms differ in `serve` and not in the engine layer, or in `model` and not in the weights layer. When the engine layer
+already differs in something else, such as the context, the scripts do not miss the line `place:`, so ask for it yourself. For the
+same weights at two contexts, give each arm its own `entry:` and no `model:`: two `model:` names would be a difference in the weights. Mimir
 keeps the spec as it is, with these three words: tell the operator so before they choose names of endpoints that others may read. Say
 when an arm differs in more than one layer: the result will not say which change mattered. Fast mode (one cell for each arm, verdicts marked `screening:`) is for a first look;
 full mode needs 6 baseline cells and 3 for each other arm. Ask for the weights file and put its sha256 in `weights_sha256`
