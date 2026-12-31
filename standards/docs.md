@@ -198,7 +198,7 @@ Run one check with `--check <name>`, or name repos to check only those.
   selected repos only, and `check-repos.sh`'s `bot` check fails if the pr-bot can reach a hidden
   repo.
 - **The founder creates repos** with
-  [`scripts/new-repo.sh --org <org> [--private] [--ci <piece>,...] <repo> "<description>"…`](../scripts/new-repo.sh),
+  [`scripts/new-repo.sh --org <org> [--private] [--parent <owner>/<repo>] [--ci <piece>,...] <repo> "<description>"…`](../scripts/new-repo.sh),
   using one token: fine-grained, short-lived, owned by the org, repository access "All
   repositories", with Administration, Contents and Workflows read and write. A real run confirmed
   this token on 2026-10-18; a token limited to selected repositories is untested. It runs every check
@@ -207,7 +207,11 @@ Run one check with `--check <name>`, or name repos to check only those.
   the licence files and the base CI, then the setup below, so agents only ever see a protected
   repo. If a step fails after a repo is created, the script names the repo and says it is not
   protected. Then the founder adds each public repo to the pr-bot's installation, as the script's
-  output says. `--private` makes a hidden repo, which is never added. Another org copies
+  output says. `--parent` names the layer above the new repo, else the config's `parent` does: the first commit then
+  holds `.ygg/guardrails/hierarchy.yaml` and the hook `check-layers`, and the script prints the line that the layer
+  above must add; `lint` fails until it is there. With no parent it writes neither and says that no rule from above
+  binds the repo. A private repo does not take the config's `parent`, since that layer's list may be public.
+  `--private` makes a hidden repo, which is never added. Another org copies
   [`scripts/orgs/ouroboric-dev.json`](../scripts/orgs/ouroboric-dev.json) to
   `scripts/orgs/<org>.json` and changes the values ([the keys](../scripts/orgs/README.md)).
   An operator's own account works the same way with `"owner": "user"`. Its config lives in

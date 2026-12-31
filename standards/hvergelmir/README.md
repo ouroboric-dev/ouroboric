@@ -35,7 +35,8 @@ No mode passes that stop alone.
 4. The list guards itself. `guardrails.yaml` is always guarded, without being written in it. Removing or emptying
    it stops too.
 5. The merged `baseline.yaml` of the chain adds its paths to every repo below. A repo's own `guardrails.yaml` adds
-   its entries to the merged baseline. It can't remove one.
+   its entries to the merged baseline. It can't remove one. The chain comes from each repo's
+   `.ygg/guardrails/hierarchy.yaml`, and the hook `check-layers` checks in `lint` that no level loosens the baseline.
 6. A repo with no file, and no baseline above it, guards nothing.
 7. A submodule path, such as `products/yggdrasil`, matches a move of that submodule's pointer. Odin knows which
    paths are submodules.

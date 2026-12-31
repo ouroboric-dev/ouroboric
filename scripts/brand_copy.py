@@ -2,7 +2,7 @@
 # Copy the brand's part of DESIGN.md into a product's DESIGN.md, or check that a product's copies are current.
 #   brand-copy [--check] (--source DIR | --root OWNER/NAME [--github URL]) [--tokens FILE]... DESIGN.md
 # The brand is docs/7-branding/DESIGN.md of ouroboric: DIR is a checkout of it; --root fetches its main as a shallow,
-# sparse clone, the way check-standards reads the levels above (--github defaults to https://github.com/). A product
+# sparse clone (--github defaults to https://github.com/). A product
 # follows the brand's main: a brand change fails every product's check until the product runs the copy again.
 # The copy is two blocks, so impeccable's map of the file holds the brand (its tokens come from the header only):
 #   1. in the product's front matter, after `description:`, the brand's colors, typography, rounded and spacing,

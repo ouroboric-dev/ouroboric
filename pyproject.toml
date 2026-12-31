@@ -3,16 +3,15 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ouroboric-check-standards"
-version = "0.2.0"
-description = "Checks the tree's standards (rule headings, exceptions and the chain of levels) and a product's copy of the brand."
+name = "ouroboric-brand-copy"
+version = "0.3.0"
+description = "Checks a product's copy of the Ouroboric brand, and writes it."
 requires-python = ">=3.11"
-dependencies = ["PyYAML==6.0.4"]
+dependencies = []
 
 [project.scripts]
-check-standards = "check_standards:main"
 brand-copy = "brand_copy:main"
 
 [tool.setuptools]
-py-modules = ["check_standards", "brand_copy"]
+py-modules = ["brand_copy"]
 package-dir = {"" = "scripts"}

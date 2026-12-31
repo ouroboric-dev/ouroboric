@@ -8,8 +8,8 @@
 #                                an image given as an expression (${{ ... }}, ${VAR}) that is not checked
 #   COVER <id>                   an unexpired OU-WI-05 exception of <exceptions file> covers the repo
 # Docker Hub: docker.io, index.docker.io, registry-1.docker.io (any case), or a name with no registry host.
-# The exceptions file is Ouroboric's only (a lower level cannot excuse a higher rule, OU-UR-01); it is read the way
-# check_standards.py reads it: a scope list holding the repo or "*", and `expires` (YYYY-MM-DD) the last day covered.
+# The exceptions file is Ouroboric's only (a lower level cannot excuse a higher rule, OU-UR-01); it is read as an
+# exception (OU-UR-01) is written: a scope list holding the repo or "*", and `expires` (YYYY-MM-DD) the last day covered.
 # The optional mirror list (scripts/ci-images.json) turns on the mirror rule (OU-WI-05): a job image must be a copy on
 # ghcr.io/ouroboric-dev/mirror/ at the listed digest. A list that is not there leaves the rule off; one that cannot be read is exit 2.
 # Exit 0, or 2 when a file does not parse (the line says which). Run it with PyYAML 6.0.4 and `python -I`.
