@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, drawerStatusOptions, effectiveStatus, groupByColumn, relativeTime, statusLabel, statusTone, syncFilterValue, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, relativeTime, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -100,6 +100,31 @@ test('relativeTime renders recent dates in words', () => {
   assert.equal(relativeTime(new Date(Date.now() - 86_400_000).toISOString()), 'yesterday');
   assert.equal(relativeTime(new Date(Date.now() - 5 * 86_400_000).toISOString()), '5 days ago');
   assert.equal(relativeTime('not-a-date'), 'not-a-date');
+});
+
+test('mergeEmptyRails merges two or more empty side rails into one Other', () => {
+  const groups = new Map([
+    ['backlog', []], ['pinned', []], ['ready', [{ id: 'r' }]], ['blocked', []],
+    ['in_progress', [{ id: 'w' }]], ['review', []], ['unknown', []], ['done', [{ id: 'd' }]],
+  ]);
+  assert.deepEqual([...mergeEmptyRails(groups).keys()],
+    ['other', 'ready', 'blocked', 'in_progress', 'review', 'done']);
+});
+
+test('mergeEmptyRails keeps a single empty side rail and non-empty side rails', () => {
+  const groups = new Map([
+    ['backlog', [{ id: 'b' }]], ['pinned', []], ['ready', [{ id: 'r' }]], ['blocked', []],
+    ['in_progress', []], ['review', []], ['unknown', [{ id: 'u' }]], ['done', []],
+  ]);
+  assert.deepEqual([...mergeEmptyRails(groups).keys()],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'unknown', 'done']);
+});
+
+test('typeLabel capitalises known types and passes others through', () => {
+  assert.equal(typeLabel('epic'), 'Epic');
+  assert.equal(typeLabel('task'), 'Task');
+  assert.equal(typeLabel('weird-kind'), 'weird-kind');
+  assert.equal(typeLabel(undefined), undefined);
 });
 
 test('viewControls shows only the current view controls in the top bar', () => {

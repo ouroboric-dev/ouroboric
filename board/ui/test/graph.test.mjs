@@ -181,10 +181,10 @@ test('graphDisplayTitle strips parentheticals', () => {
   assert.equal(graphDisplayTitle(undefined), '');
 });
 
-test('graphNodeSize reserves height per title line and for the outside chip', () => {
-  assert.deepEqual(graphNodeSize({ title: 'Short' }, false), { width: 170, height: 100 });
-  assert.equal(graphNodeSize({ title: 'x'.repeat(33) }, false).height, 82 + 18 * 3);
-  assert.equal(graphNodeSize({ title: 'Short' }, true).height, 100 + 24);
+test('graphNodeSize reserves height per title line, the meta line and the outside chip', () => {
+  assert.deepEqual(graphNodeSize({ title: 'Short' }, false), { width: 170, height: 118 });
+  assert.equal(graphNodeSize({ title: 'x'.repeat(33) }, false).height, 100 + 18 * 3);
+  assert.equal(graphNodeSize({ title: 'Short' }, true).height, 118 + 24);
 });
 
 test('graphChildren returns parent-child children in input order', () => {

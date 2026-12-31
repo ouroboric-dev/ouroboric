@@ -42,6 +42,17 @@ export function statusLabel(status) {
   return STATUS_LABELS[status] ?? String(status);
 }
 
+const TYPE_LABELS = {
+  task: 'Task', bug: 'Bug', feature: 'Feature', epic: 'Epic',
+  chore: 'Chore', decision: 'Decision', spike: 'Spike', gate: 'Gate',
+};
+
+// Human words for issue types; unknown values show as-is.
+export function typeLabel(type) {
+  if (!present(type)) return undefined;
+  return TYPE_LABELS[type] ?? String(type);
+}
+
 // The status a card shows: a derived Blocked issue (raw `open` with an
 // open blocker) is `blocked` for both its dot tone and its text, so a
 // card in the Blocked column never renders a `muted` dot beside `open`.
@@ -102,6 +113,23 @@ export function groupByColumn(issues, byId) {
   return groups;
 }
 
+// The side rails (backlog, pinned, unknown-status groups) are usually
+// empty; two or more of them empty collapse into one slim "Other" rail
+// so the board fits more real columns at desktop widths. A single
+// empty rail stays as itself, and a non-empty rail is never merged.
+export function mergeEmptyRails(groups) {
+  const sideKeys = ['backlog', 'pinned', 'unknown', ...[...groups.keys()].filter((key) => key.startsWith('status:'))];
+  const empty = sideKeys.filter((key) => groups.has(key) && groups.get(key).length === 0);
+  if (empty.length < 2) return groups;
+  const merged = new Map();
+  for (const [key, issues] of groups) {
+    if (key === empty[0]) merged.set('other', []);
+    if (empty.includes(key)) continue;
+    merged.set(key, issues);
+  }
+  return merged;
+}
+
 export function emptyState(text) {
   const el = document.createElement('div');
   el.className = 'empty';
@@ -112,6 +140,7 @@ export function emptyState(text) {
 }
 
 function columnName(key) {
+  if (key === 'other') return 'Other';
   const known = COLUMNS.find((column) => column.id === key);
   if (known) return known.name;
   return key.startsWith('status:') ? key.slice('status:'.length) : key;
@@ -155,7 +184,7 @@ function cardElement(issue, byId) {
   const status = document.createElement('span');
   status.textContent = statusLabel(shownStatus);
   meta.append(status);
-  if (present(model.type)) meta.append(textSpan(String(model.type)));
+  if (present(model.type)) meta.append(textSpan(typeLabel(model.type)));
   if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
   if (present(model.assignee)) meta.append(textSpan(String(model.assignee)));
   if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
@@ -266,7 +295,7 @@ export function renderBoard(container, issues, byId, filters) {
     container.append(empty);
     return;
   }
-  for (const [key, columnIssues] of groups) {
+  for (const [key, columnIssues] of mergeEmptyRails(groups)) {
     container.append(columnElement(key, columnIssues, byId));
   }
   for (const el of container.querySelectorAll('.column-cards')) {
@@ -315,7 +344,7 @@ function needsYouCardElement(issue, byId) {
   status.textContent = statusLabel(effectiveStatus(issue, byId));
   meta.append(status);
   const type = issue?.issue_type ?? issue?.type;
-  if (present(type)) meta.append(textSpan(String(type)));
+  if (present(type)) meta.append(textSpan(typeLabel(type)));
   if (present(issue?.assignee ?? issue?.owner)) meta.append(textSpan(String(issue.assignee ?? issue.owner)));
   if (Array.isArray(issue?.labels) && issue.labels.length) meta.append(textSpan(issue.labels.join(', ')));
   card.append(meta);
@@ -349,9 +378,9 @@ function renderNeedsYouEmpty(container) {
   const el = document.createElement('div');
   el.className = 'empty';
   const heading = document.createElement('h2');
-  heading.textContent = 'Nothing needs you';
+  heading.textContent = 'Nothing is waiting on you';
   const note = document.createElement('p');
-  note.textContent = 'Work arrives here when a gate awaits a human, or an issue is flagged needs-human or human.';
+  note.textContent = 'This is where a human decision is needed: a gate that pauses a build, or an issue flagged for a person. Right now, nothing is.';
   el.append(heading, note);
   container.append(el);
 }
@@ -365,7 +394,7 @@ export function renderNeedsYou(container, issues, byId) {
   container.replaceChildren();
   const note = document.createElement('p');
   note.className = 'small';
-  note.textContent = 'The board shows gates and flags; decisions happen in the factory run, not here.';
+  note.textContent = 'The board shows gates and flags; the decision itself happens in the factory run — an automated build session that pauses for a person — not here.';
   container.append(note);
   if (gates.length) container.append(needsYouSection('Gates', gates, byId));
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
@@ -644,12 +673,6 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     use.setAttribute('href', `#icon-${GRAPH_TYPE_ICONS[type] ?? 'circle'}`);
     icon.append(use);
     top.append(dot, idEl, icon);
-    if (present(type)) {
-      const typeEl = document.createElement('span');
-      typeEl.className = 'graph-node-type';
-      typeEl.textContent = String(type);
-      top.append(typeEl);
-    }
     card.append(top);
     if (node.outside) {
       const chip = document.createElement('div');
@@ -661,6 +684,13 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     nodeTitle.className = 'graph-node-title';
     nodeTitle.textContent = graphDisplayTitle(issue.title);
     card.append(nodeTitle);
+    const metaParts = [statusLabel(effectiveStatus(issue, byId)), typeLabel(type)].filter(present);
+    if (metaParts.length) {
+      const meta = document.createElement('p');
+      meta.className = 'graph-node-meta';
+      meta.textContent = metaParts.join(' · ');
+      card.append(meta);
+    }
     foreign.append(card);
     group.append(foreign);
     const activate = () => {
@@ -710,7 +740,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     const bboxW = maxX - minX;
     const bboxH = maxY - minY;
     if (!(bboxW > 0 && bboxH > 0)) return;
-    view.k = Math.min(1, Math.max(0.2, Math.min(w / bboxW, h / bboxH) * 0.8));
+    // Never shrink below 0.5: on a phone the canvas pans instead of
+  // becoming an unreadable strip of sub-44px nodes.
+  view.k = Math.min(1, Math.max(0.5, Math.min(w / bboxW, h / bboxH) * 0.8));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
@@ -884,6 +916,12 @@ function populateFilters() {
 }
 
 function render() {
+  // Preserve keyboard focus across the full rebuild: remember the
+  // focused control/card, then focus its replacement.
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const focusKey = active instanceof Element
+    ? (active.id ? `#${CSS.escape(active.id)}` : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"]` : null)
+    : null;
   populateFilters();
   const container = document.getElementById('board');
   if (container) {
@@ -904,16 +942,23 @@ function render() {
     count.textContent = String(n);
     count.hidden = n === 0;
   }
+  if (focusKey) {
+    const replacement = document.querySelector(focusKey);
+    if (replacement && replacement !== active) replacement.focus({ preventScroll: true });
+  }
 }
 
 async function load() {
+  const refreshButton = document.getElementById('refresh');
+  const updated = document.getElementById('last-updated');
+  if (refreshButton) refreshButton.disabled = true;
+  if (updated) updated.textContent = 'Updating…';
   try {
     const result = await state.api.list();
     const issues = Array.isArray(result) ? result : result?.issues ?? [];
     state.issues = issues;
     state.byId = new Map(issues.map((issue) => [issue.id, issue]));
     state.loaded = true;
-    const updated = document.getElementById('last-updated');
     if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     render();
     return true;
@@ -926,6 +971,11 @@ async function load() {
     render();
     if (container) showFetchError(container, error);
     return false;
+  } finally {
+    if (refreshButton) refreshButton.disabled = false;
+    if (updated && state.loaded && updated.textContent === 'Updating…') {
+      updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
   }
 }
 
@@ -1124,9 +1174,40 @@ function removeNotice(className) {
   document.querySelector(`.${className}`)?.remove();
 }
 
-function showActionError(text) {
-  const el = noticeElement('action-error');
-  if (el) el.textContent = text;
+// Errors land inside the drawer or sheet that produced them (so they
+// are visible while it is open), or in the page column when there is
+// no such surface. Dismissable; focused when rendered in a surface.
+// A `note` tone (no-op saves, same-column drops) is green and fades.
+function showActionError(text, target, tone = 'error') {
+  if (typeof document === 'undefined') return;
+  const className = tone === 'note' ? 'action-note' : 'action-error';
+  const parent = target ?? document.querySelector('.page') ?? document.body;
+  if (!parent) return;
+  let el = target
+    ? target.querySelector(`:scope > .${className}`)
+    : document.querySelector(`.${className}`);
+  if (!el) {
+    el = document.createElement('p');
+    el.className = className;
+    if (tone === 'error') el.setAttribute('role', 'alert');
+    parent.prepend(el);
+  }
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = text;
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'btn';
+  dismiss.textContent = 'Dismiss';
+  dismiss.setAttribute('aria-label', tone === 'note' ? 'Dismiss message' : 'Dismiss error');
+  dismiss.addEventListener('click', () => el.remove());
+  el.append(message, dismiss);
+  if (tone === 'note') {
+    setTimeout(() => el.remove(), 4000);
+  } else if (target) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  }
 }
 
 function showSignInPrompt() {
@@ -1188,6 +1269,7 @@ export async function performAction(action, options = {}) {
   const storage = pendingStorage(api, options);
   const isRetry = options.isRetry ?? false;
   const refresh = options.refresh ?? refreshAfterWrite;
+  const errorTarget = options.errorTarget ?? null;
   try {
     switch (action.kind) {
       case 'create':
@@ -1209,26 +1291,29 @@ export async function performAction(action, options = {}) {
       if (isRetry) {
         clearPendingAction(storage);
         removeNotice('pending-banner');
-        showActionError('Sign-in did not grant write access.');
+        showActionError('Sign-in did not grant write access.', errorTarget);
       } else {
         storePendingAction(storage, action);
         showSignInPrompt();
+        if (errorTarget) {
+          showActionError('Sign in with GitHub to make changes. Your change is saved and will retry after sign-in.', errorTarget);
+        }
       }
       return;
     }
     if (error instanceof ApiError && error.status === 422) {
-      showActionError(error.message);
+      showActionError(error.message, errorTarget);
       return;
     }
     if (error instanceof ApiError && error.status === 502) {
-      showActionError('The tracker could not be reached.');
+      showActionError('The tracker could not be reached.', errorTarget);
       return;
     }
     if (error instanceof ApiError) {
-      showActionError(error.message);
+      showActionError(error.message, errorTarget);
       return;
     }
-    showActionError('The tracker could not be reached.');
+    showActionError('The tracker could not be reached.', errorTarget);
     return;
   }
   if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
@@ -1354,9 +1439,18 @@ function renderDrawer(issue) {
   head.append(heading, close);
   drawer.append(head);
 
+  const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
+    || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
+  if (isGate) {
+    const banner = document.createElement('p');
+    banner.className = 'drawer-gate-note';
+    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it.';
+    drawer.append(banner);
+  }
+
   const type = issue?.issue_type ?? issue?.type;
   if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
-  if (present(type)) drawer.append(drawerRow('Type', type));
+  if (present(type)) drawer.append(drawerRow('Type', typeLabel(type)));
   if (present(issue?.status)) drawer.append(drawerRow('Status', statusLabel(issue.status)));
   if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
   if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
@@ -1412,10 +1506,13 @@ function renderDrawer(issue) {
       { status: statusSelect.value, labels, assignee: assigneeInput.value },
       { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
     );
-    if (!Object.keys(body).length) return;
+    if (!Object.keys(body).length) {
+      showActionError('No changes to save.', drawer, 'note');
+      return;
+    }
     save.disabled = true;
     try {
-      await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard });
+      await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer });
     } finally {
       save.disabled = false;
     }
@@ -1428,10 +1525,15 @@ function renderDrawer(issue) {
     reopen.className = 'btn';
     reopen.textContent = 'Reopen issue';
     reopen.addEventListener('click', async () => {
-      await performAction(
-        { kind: 'update', id: issue.id, body: { status: 'open' } },
-        { refresh: refreshDrawerAndBoard },
-      );
+      reopen.disabled = true;
+      try {
+        await performAction(
+          { kind: 'update', id: issue.id, body: { status: 'open' } },
+          { refresh: refreshDrawerAndBoard, errorTarget: drawer },
+        );
+      } finally {
+        reopen.disabled = false;
+      }
     });
     drawer.append(reopen);
   } else {
@@ -1464,9 +1566,11 @@ function renderDrawer(issue) {
       const reason = reasonInput.value.trim();
       closeButton.disabled = true;
       try {
+        // Keep the drawer open on the closed issue so Reopen is right
+        // there, instead of hiding the recovery behind a reopen.
         await performAction(
           { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
-          { refresh: async () => { closeOverlays(); await load(); } },
+          { refresh: refreshDrawerAndBoard, errorTarget: drawer },
         );
       } finally {
         closeButton.disabled = false;
@@ -1492,7 +1596,17 @@ function renderNewForm() {
   const body = document.createElement('form');
   body.className = 'form';
   const title = textInput('new-title', '', 'Title');
-  body.append(field('Title', title));
+  const titleError = document.createElement('p');
+  titleError.id = 'new-title-error';
+  titleError.className = 'field-error';
+  titleError.hidden = true;
+  titleError.textContent = 'A title is required.';
+  body.append(field('Title', title), titleError);
+  title.setAttribute('aria-describedby', titleError.id);
+  title.addEventListener('input', () => {
+    titleError.hidden = true;
+    title.removeAttribute('aria-invalid');
+  });
   const description = document.createElement('textarea');
   description.id = 'new-description';
   body.append(field('Description', description));
@@ -1533,17 +1647,19 @@ function renderNewForm() {
     };
     const payload = createBody(values);
     if (!payload.title) {
-      showActionError('A title is required.');
+      titleError.hidden = false;
       title.setAttribute('aria-invalid', 'true');
       title.focus();
       return;
     }
     title.removeAttribute('aria-invalid');
+    titleError.hidden = true;
     submit.disabled = true;
     // The refresh runs only on success, so clearing here keeps the
     // entered values on 422/401 (performAction returns before refresh).
     try {
       await performAction({ kind: 'create', body: payload }, {
+        errorTarget: form,
         refresh: async () => {
           title.value = '';
           description.value = '';
@@ -1572,10 +1688,18 @@ export function viewControls(view) {
   return { board: true, graph: false };
 }
 
+const VIEW_SUBTITLES = {
+  board: 'The company tracker. Guests read freely; sign in with GitHub to change anything.',
+  graph: 'How issues depend on each other. Read-only: scope to an epic to read the layers.',
+  'needs-you': 'Gates and flags waiting on a human decision. The board shows them; decisions happen in the factory run.',
+};
+
 function showView(view) {
   state.view = view;
   const heading = document.querySelector('.page-head h1');
   if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : 'Board';
+  const sub = document.getElementById('page-head-sub');
+  if (sub) sub.textContent = VIEW_SUBTITLES[view] ?? VIEW_SUBTITLES.board;
   for (const name of ['board', 'graph', 'needs-you']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
@@ -1687,12 +1811,21 @@ function wire() {
       if (section && event.relatedTarget instanceof Node && section.contains(event.relatedTarget)) return;
       section?.classList.remove('drop-target');
     });
+    const doneConfirm = document.getElementById('done-confirm');
+    const hideDoneConfirm = () => { if (doneConfirm) doneConfirm.hidden = true; };
+    document.getElementById('done-confirm-no')?.addEventListener('click', hideDoneConfirm);
+    document.getElementById('done-confirm-yes')?.addEventListener('click', async () => {
+      const pendingId = doneConfirm?.dataset.issueId;
+      hideDoneConfirm();
+      if (pendingId) await performAction({ kind: 'close', id: pendingId, body: {}, target: 'done' });
+    });
     boardEl.addEventListener('drop', async (event) => {
       const section = dropSection(event);
       if (!section) return;
       event.preventDefault();
       section.classList.remove('drop-target');
       if (!isDroppableColumn(section.dataset.column)) {
+        hideDoneConfirm();
         showActionError(section.dataset.column === 'blocked'
           ? 'Blocked is derived from open blockers and cannot be dropped on.'
           : 'That column cannot be dropped on.');
@@ -1702,7 +1835,25 @@ function wire() {
       const issue = state.issues.find((entry) => String(entry.id) === id);
       if (!issue) return;
       const action = dropAction(section.dataset.column, issue);
-      if (!action) return;
+      if (!action) {
+        // Same column (or a status the drop cannot write): say so
+        // instead of returning silently.
+        const name = COLUMNS.find((column) => column.id === section.dataset.column)?.name ?? section.dataset.column;
+        showActionError(`Already in ${name}.`, null, 'note');
+        return;
+      }
+      if (action.kind === 'close') {
+        // Done closes, the drawer Close's rule: ask first, naming it.
+        if (doneConfirm) {
+          doneConfirm.dataset.issueId = String(issue.id);
+          document.getElementById('done-confirm-text').textContent =
+            `Close ${issue.id} and move it to Done?`;
+          doneConfirm.hidden = false;
+          document.getElementById('done-confirm-yes')?.focus();
+        }
+        return;
+      }
+      hideDoneConfirm();
       await performAction({ ...action, id: issue.id, target: section.dataset.column });
     });
   }
@@ -1727,6 +1878,16 @@ function wire() {
       document.getElementById('search')?.focus();
     } else if (event.key === 'n') {
       openNew();
+    } else if (event.key === '1') {
+      showView('board');
+    } else if (event.key === '2') {
+      showView('graph');
+    } else if (event.key === '3') {
+      showView('needs-you');
+    } else if (event.key === 'r') {
+      void load();
+    } else if (event.key === 't') {
+      toggleTheme();
     }
   });
   const needsYouContainer = document.getElementById('needs-you');
@@ -1741,9 +1902,13 @@ function init() {
   render();
   void load();
   setInterval(() => {
-    // Do not yank the board out from under an open drawer or New form.
+    // Do not yank the board out from under an open drawer or New form,
+    // or while the user is focused inside the board, graph or filters.
     if (document.getElementById('drawer')?.hidden === false
       || document.getElementById('new-form')?.hidden === false) return;
+    const active = document.activeElement;
+    if (active instanceof Element
+      && active.closest('#board, .graph-canvas, .bar, .sidebar')) return;
     void load();
   }, REFRESH_INTERVAL_MS);
 }

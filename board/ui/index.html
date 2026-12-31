@@ -87,9 +87,14 @@
   <main class="page">
     <div class="page-head">
       <h1>Board</h1>
-      <p class="page-head-sub">The company tracker. Follow open work, or sign in with GitHub to change it. <span id="result-count" aria-live="polite"></span></p>
+      <p class="page-head-sub"><span id="page-head-sub">The company tracker. Guests read freely; sign in with GitHub to change anything.</span> <span id="result-count" aria-live="polite"></span></p>
     </div>
     <section class="view" id="view-board" aria-label="Board">
+      <div class="done-confirm" id="done-confirm" hidden>
+        <span id="done-confirm-text"></span>
+        <button type="button" class="btn" id="done-confirm-yes">Confirm close</button>
+        <button type="button" class="btn" id="done-confirm-no">Cancel</button>
+      </div>
       <div class="board" id="board"></div>
     </section>
     <section class="view" id="view-graph" aria-label="Graph" hidden>
@@ -99,7 +104,13 @@
       <div class="panel" id="needs-you"></div>
     </section>
     <footer class="page-foot">
-      <p>Keyboard: <kbd>/</kbd> search · <kbd>n</kbd> new issue · <kbd>Esc</kbd> close. Drag cards, or open a card to edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
+      <p>Keyboard: <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> Board / Graph / Needs You · <kbd>/</kbd> search · <kbd>n</kbd> new issue · <kbd>r</kbd> refresh · <kbd>t</kbd> theme · <kbd>Esc</kbd> close. Drag cards, or open a card to edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
+      <details class="about">
+        <summary>About this board</summary>
+        <p>The company tracker. Guests can read everything; signing in with GitHub enables changes (drag, edit, new, close). Writes are stored and retried after sign-in.</p>
+        <p><strong>Statuses:</strong> Backlog (deferred), Pinned, Ready (open, not blocked), Blocked (derived from open blockers — never a drop target), In progress, In review, Done (closed). <strong>Priorities:</strong> P0 urgent through P4 lowest.</p>
+        <p><strong>Needs You</strong> lists gates — build pauses that need a person — and issues flagged <code>needs-human</code> or <code>human</code>. Decisions happen in the factory run, an automated build session that pauses for a person; the board shows gates, it cannot decide them.</p>
+      </details>
     </footer>
   </main>
 </div>

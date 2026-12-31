@@ -177,7 +177,7 @@ test('epicProgress counts direct children only', () => {
 });
 
 const filterFixture = () => [
-  issue({ id: 'a', title: 'Fix login bug', status: 'open', issue_type: 'bug', priority: 1, assignee: 'founder', labels: ['ui', 'hot'] }),
+  issue({ id: 'a', title: 'Fix login bug', status: 'open', issue_type: 'bug', priority: 1, assignee: 'founder', labels: ['ui', 'hot'], description: 'Session expires early', notes: 'Repro: refresh token' }),
   issue({ id: 'b', title: 'Fix logout', status: 'ready', issue_type: 'bug', priority: 2, assignee: 'founder', labels: ['ui'] }),
   issue({ id: 'c', title: 'Add export', status: 'in_progress', issue_type: 'task', priority: 1, assignee: 'other', labels: ['ui', 'hot'], parent: 'epic' }),
   issue({ id: 'd', title: 'Epic child work', status: 'open', issue_type: 'task', priority: 3, assignee: 'founder', labels: [], parent: 'epic' }),
@@ -192,12 +192,20 @@ test('filterIssues with no filters matches everything', () => {
 
 test('filterIssues q matches title, id, assignee and labels, case-insensitively', () => {
   assert.deepEqual(filterIssues(filterFixture(), { q: 'FIX' }).map((i) => i.id), ['a', 'b']);
-  assert.deepEqual(filterIssues(filterFixture(), { q: 'EPIC' }).map((i) => i.id), ['d', 'epic']);
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'EPIC' }).map((i) => i.id), ['c', 'd', 'epic']);
   assert.deepEqual(filterIssues(filterFixture(), { q: 'founder' }).map((i) => i.id), ['a', 'b', 'd']);
   assert.deepEqual(filterIssues(filterFixture(), { q: 'hot' }).map((i) => i.id), ['a', 'c']);
   // 'task' appears only in issue_type values, which search does not cover.
   assert.deepEqual(filterIssues(filterFixture(), { q: 'task' }).map((i) => i.id), []);
 });
+
+test('filterIssues q matches description, notes and parent', () => {
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'session expires' }).map((i) => i.id), ['a']);
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'refresh token' }).map((i) => i.id), ['a']);
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'epic' }).map((i) => i.id).sort(), ['c', 'd', 'epic']);
+});
+
+
 
 test('filterIssues status, type, priority, assignee and labels compose', () => {
   assert.deepEqual(filterIssues(filterFixture(), { status: 'open' }).map((i) => i.id), ['a', 'd', 'epic']);
