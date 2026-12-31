@@ -27,6 +27,13 @@ function renderDrawer(issueData: Issue, open = true) {
 }
 
 describe("Drawer", () => {
+  it("anchors to the right edge instead of centering", async () => {
+    renderDrawer(issue);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.className).toContain("right-0");
+    expect(dialog.className).toContain("left-auto");
+    expect(dialog.className).not.toContain("left-1/2");
+  });
   it("shows Move no-op message", async () => {
     renderDrawer(issue);
     fireEvent.click(await screen.findByRole("button", { name: "Move" }));
