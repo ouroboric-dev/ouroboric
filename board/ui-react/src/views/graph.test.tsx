@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Graph } from "./Graph";
@@ -8,8 +9,12 @@ import { computeGraphFit, graphLayout } from "../model/graph";
 
 let issues: Issue[] = [];
 let pending = false;
+let pendingOverride: boolean | null = null;
 vi.mock("../api/hooks", () => ({
-  useIssues: () => ({ data: pending ? undefined : issues, isPending: pending, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() }),
+  useIssues: () => {
+    const isPending = pendingOverride ?? pending;
+    return { data: isPending ? undefined : issues, isPending, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+  },
   useUpdateIssue: () => ({ mutate: vi.fn(), isPending: false }),
   useCloseIssue: () => ({ mutate: vi.fn(), isPending: false }),
   useCreateIssue: () => ({ mutate: vi.fn(), isPending: false }),
@@ -34,8 +39,19 @@ const fixture: Issue[] = [
 beforeEach(() => {
   sessionStorage.clear();
   pending = false;
+  pendingOverride = null;
   useUiStore.setState({ graphPrefsByKey: {} });
 });
+
+let flipPending: (() => void) | null = null;
+/** Same Graph instance while the fetch flips pending → loaded, the
+ * way a real query cache update re-renders it. */
+function PendingHarness() {
+  const [isPending, setIsPending] = useState(true);
+  pendingOverride = isPending;
+  flipPending = () => setIsPending(false);
+  return <Graph />;
+}
 
 describe("Graph scope", () => {
   it("lists All issues plus epics excluding archived-labelled ones", async () => {
@@ -133,11 +149,12 @@ describe("Graph cold-load fit", () => {
     globalThis.ResizeObserver = NarrowResizeObserver as unknown as typeof ResizeObserver;
     try {
       issues = fixture;
-      pending = true;
-      const { rerender, router } = renderGraph();
+      const rootRoute = createRootRoute({ component: PendingHarness });
+      const route = createRoute({ getParentRoute: () => rootRoute, path: "/graph" });
+      const router = createRouter({ routeTree: rootRoute.addChildren([route]) });
+      render(<RouterProvider router={router} />);
       expect(await screen.findByText("Loading issues…")).toBeInTheDocument();
-      pending = false;
-      rerender(<RouterProvider router={router} />);
+      act(() => flipPending!());
       const layout = graphLayout(issues, { epicId: "epic" });
       const expected = computeGraphFit(layout.nodes, 390, 420)!;
       expect(expected.k).not.toBe(1);
