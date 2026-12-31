@@ -1,7 +1,8 @@
 // Board Worker: verifies Cloudflare Access assertions on write routes and
 // proxies /api/* to the board Container. Read routes are public and cached
 // for a short TTL; write routes require a valid assertion and pass the
-// verified email to the Container as the bd actor (X-Beads-Actor).
+// verified identity's public name (from BOARD_ACTORS) to the Container as
+// the bd actor (X-Beads-Actor). The email itself is never forwarded.
 // No dependencies: signature verification uses the WebCrypto API.
 
 export interface AccessClaims {
@@ -19,6 +20,10 @@ export interface WorkerEnv {
   AUDIENCE?: string;
   CONTAINER_URL?: string;
   BOARD_CACHE_TTL?: string;
+  // JSON object mapping a verified identity's email to the public name
+  // recorded as the bd actor, e.g. {"founder@example.test": "founder"}.
+  // Identities without an entry are refused on write routes.
+  BOARD_ACTORS?: string;
 }
 
 function base64UrlDecodeToBytes(value: string): Uint8Array {
@@ -109,6 +114,37 @@ export async function verifyAccessAssertion(
   return claims;
 }
 
+// Map a verified identity to its public actor name. Returns undefined when
+// the setting is missing or malformed, or when the identity has no entry;
+// the caller refuses the write without calling the Container.
+function publicActor(claims: AccessClaims, env: WorkerEnv): string | undefined {
+  if (typeof claims.email !== 'string' || !claims.email) {
+    return undefined;
+  }
+  if (!env.BOARD_ACTORS) {
+    return undefined;
+  }
+  let mapping: unknown;
+  try {
+    mapping = JSON.parse(env.BOARD_ACTORS);
+  } catch {
+    return undefined;
+  }
+  if (typeof mapping !== 'object' || mapping === null || Array.isArray(mapping)) {
+    return undefined;
+  }
+  const entries = mapping as Record<string, unknown>;
+  for (const [key, value] of Object.entries(entries)) {
+    if (key.trim().toLowerCase() === claims.email.trim().toLowerCase()) {
+      if (typeof value !== 'string' || !value.trim()) {
+        return undefined;
+      }
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
 function isWriteRoute(method: string, pathname: string): boolean {
   return (
     (method === 'POST' && pathname === '/api/issues') ||
@@ -161,10 +197,10 @@ export default {
           env.TEAM_DOMAIN ?? '',
           env.AUDIENCE ?? '',
         );
-        if (typeof claims.email !== 'string' || !claims.email) {
+        actor = publicActor(claims, env);
+        if (!actor) {
           return jsonError(401, 'unauthorized');
         }
-        actor = claims.email;
       } catch {
         return jsonError(401, 'unauthorized');
       }
