@@ -1,6 +1,6 @@
 ---
 name: write-task
-description: Use when creating, splitting, rewriting or reviewing a tracker item, including a bug, a task, a story or an epic. Writes the item in the internal tracker model (title, body, type, labels, parent, depends_on, state/stage) and creates it through scripts/beads.sh only.
+description: Use when writing, drafting, splitting, rewriting or reviewing a tracker item, such as a ticket, an issue, a bug, a task, a story or an epic. Also when only a draft is wanted and nothing is filed.
 ---
 
 # Write a tracker item
@@ -82,7 +82,8 @@ The full template still applies.
 
 ## 4. Title rule
 
-- Start the title with a verb.
+- Start the title with a verb that says what the work does, such as Add, Fix, Show, Stop or Remove.
+- Do not copy the heading of a report or a request.
 - Name the thing after the verb.
 - Keep the title at most 45 characters.
 - Count the characters before creating the item.
@@ -112,6 +113,7 @@ The full template still applies.
 
 ## 8. Create and check
 
+- When only a draft is wanted, write the title and the body where the request says, and stop there.
 - Create interactively through `scripts/beads.sh` only.
 - Never call the underlying tracker command directly.
 - Pass the body on standard input: `scripts/beads.sh create "TITLE" --body-file - < body.md`.
