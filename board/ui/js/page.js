@@ -3,7 +3,7 @@
 // drawer and New form are later tasks; this module owns the board and
 // the refresh behaviour they will build on.
 import { COLUMNS, columnOf, epicProgress, filterIssues, isBlocked } from './model.mjs';
-import { BoardApi } from './api.mjs';
+import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
 export const SEARCH_DEBOUNCE_MS = 200;
@@ -100,6 +100,11 @@ function cardElement(issue, byId) {
   const card = document.createElement('article');
   card.className = 'card';
   card.dataset.id = String(model.id);
+  card.draggable = true;
+  card.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData('text/plain', String(model.id));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  });
 
   const title = document.createElement('p');
   title.className = 'card-title';
@@ -137,6 +142,7 @@ function columnElement(key, issues, byId) {
   const section = document.createElement('section');
   section.className = 'column';
   section.dataset.column = key;
+  section.dataset.droppable = isDroppableColumn(key) ? 'true' : 'false';
   const head = document.createElement('div');
   head.className = 'column-head';
   const heading = document.createElement('h2');
@@ -271,6 +277,190 @@ export async function refreshAfterWrite() {
   setTimeout(() => { void load(); }, cacheTtlMs());
 }
 
+export function isDroppableColumn(columnId) {
+  return COLUMNS.find((column) => column.id === columnId)?.droppable === true;
+}
+
+// The column a status alone places an issue in, without the dependency
+// derivation `columnOf` needs `byId` for. Used only to recognise a
+// drop onto the column the issue already sits in.
+function currentColumnId(issue) {
+  switch (issue?.status) {
+    case 'deferred': return 'backlog';
+    case 'pinned': return 'pinned';
+    case 'open': case 'ready': return 'ready';
+    case 'in_progress': case 'hooked': return 'in_progress';
+    case 'review': return 'review';
+    case 'closed': return 'done';
+    case 'blocked': return 'blocked';
+    default: return issue?.status === undefined ? undefined : `status:${issue.status}`;
+  }
+}
+
+// What dropping an issue on a column writes. `done` closes, the other
+// droppable columns update to their `dropStatus` (`ready` writes
+// `"open"`); Blocked, unknown-status and non-droppable columns, and a
+// drop onto the current column, write nothing.
+export function dropAction(columnId, issue) {
+  if (!issue) return null;
+  if (columnId === currentColumnId(issue)) return null;
+  const column = COLUMNS.find((entry) => entry.id === columnId);
+  if (!column?.droppable) return null;
+  if (columnId === 'done') return { kind: 'close', body: {} };
+  if (column.dropStatus) return { kind: 'update', body: { status: column.dropStatus } };
+  return null;
+}
+
+function defaultPendingStorage() {
+  if (typeof globalThis.sessionStorage !== 'undefined' && globalThis.sessionStorage) {
+    return globalThis.sessionStorage;
+  }
+  const data = new Map();
+  return {
+    getItem: (key) => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: (key) => data.delete(key),
+  };
+}
+
+function pendingStorage(api, options) {
+  return options.storage ?? api.storage ?? defaultPendingStorage();
+}
+
+// The sign-in prompt and the error / pending banners are page-level
+// notices. They are DOM-only; without a document (Node tests) the
+// write path still stores the pending action and re-fetches.
+function noticeElement(className) {
+  if (typeof document === 'undefined' || !document.body) return null;
+  let el = document.querySelector(`.${className}`);
+  if (!el) {
+    el = document.createElement('p');
+    el.className = className;
+    el.setAttribute('role', 'alert');
+    document.body.prepend(el);
+  }
+  return el;
+}
+
+function removeNotice(className) {
+  if (typeof document === 'undefined') return;
+  document.querySelector(`.${className}`)?.remove();
+}
+
+function showActionError(text) {
+  const el = noticeElement('action-error');
+  if (el) el.textContent = text;
+}
+
+function showSignInPrompt() {
+  const el = noticeElement('signin-prompt');
+  if (!el) return;
+  el.replaceChildren();
+  const url = typeof document !== 'undefined'
+    ? document.documentElement?.getAttribute('data-signin-url') ?? ''
+    : '';
+  const message = document.createElement('span');
+  message.textContent = 'Sign in with GitHub to make changes. ';
+  el.append(message);
+  if (url) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.textContent = 'Sign in';
+    el.append(link);
+  } else {
+    const hint = document.createElement('span');
+    hint.textContent = 'Sign in through Cloudflare Access and return.';
+    el.append(hint);
+  }
+}
+
+function showPendingBanner(storage) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const pending = takePendingAction(storage ?? pendingStorage(state.api, {}));
+  if (!pending) {
+    removeNotice('pending-banner');
+    return;
+  }
+  const el = noticeElement('pending-banner');
+  if (!el) return;
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = 'You have a change waiting. ';
+  el.append(message);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn';
+  retry.textContent = 'Retry';
+  retry.addEventListener('click', async () => {
+    await performAction(pending, { isRetry: true, storage });
+    showPendingBanner(storage);
+  });
+  el.append(retry);
+}
+
+// The shared write path for drag-and-drop, the drawer and the New form.
+// On success it re-fetches (the UI renders from re-fetched data, never
+// from the payload sent). On `401` it stores the action and shows the
+// sign-in prompt; a Retry that meets a second `401` clears the store
+// and reports that sign-in did not grant write access. On `422` the
+// server message is shown and nothing changes; on `502` the tracker is
+// reported unreachable.
+export async function performAction(action, options = {}) {
+  if (!action || typeof action.kind !== 'string') return;
+  const api = options.api ?? state.api;
+  const storage = pendingStorage(api, options);
+  const isRetry = options.isRetry ?? false;
+  const refresh = options.refresh ?? refreshAfterWrite;
+  try {
+    switch (action.kind) {
+      case 'create':
+        await api.create(action.body);
+        break;
+      case 'update':
+        if (action.id === undefined || action.id === null) return;
+        await api.update(action.id, action.body);
+        break;
+      case 'close':
+        if (action.id === undefined || action.id === null) return;
+        await api.close(action.id, action.body?.reason);
+        break;
+      default:
+        return;
+    }
+  } catch (error) {
+    if (isSignInNeeded(error)) {
+      if (isRetry) {
+        clearPendingAction(storage);
+        removeNotice('pending-banner');
+        showActionError('Sign-in did not grant write access.');
+      } else {
+        storePendingAction(storage, action);
+        showSignInPrompt();
+      }
+      return;
+    }
+    if (error instanceof ApiError && error.status === 422) {
+      showActionError(error.message);
+      return;
+    }
+    if (error instanceof ApiError && error.status === 502) {
+      showActionError('The tracker could not be reached.');
+      return;
+    }
+    if (error instanceof ApiError) {
+      showActionError(error.message);
+      return;
+    }
+    throw error;
+  }
+  if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
+    clearPendingAction(storage);
+  }
+  removeNotice('signin-prompt');
+  removeNotice('pending-banner');
+  await refresh();
+}
+
 function showView(view) {
   state.view = view;
   for (const name of ['board', 'graph', 'needs-you']) {
@@ -324,6 +514,34 @@ function wire() {
       render();
     });
   }
+  const boardEl = document.getElementById('board');
+  if (boardEl) {
+    const dropSection = (event) => event.target?.closest?.('.column');
+    boardEl.addEventListener('dragover', (event) => {
+      const section = dropSection(event);
+      if (section && isDroppableColumn(section.dataset.column)) {
+        event.preventDefault();
+        section.classList.add('drop-target');
+      }
+    });
+    boardEl.addEventListener('dragleave', (event) => {
+      const section = dropSection(event);
+      section?.classList.remove('drop-target');
+    });
+    boardEl.addEventListener('drop', async (event) => {
+      const section = dropSection(event);
+      if (!section || !isDroppableColumn(section.dataset.column)) return;
+      event.preventDefault();
+      section.classList.remove('drop-target');
+      const id = event.dataTransfer?.getData('text/plain') ?? '';
+      const issue = state.issues.find((entry) => String(entry.id) === id);
+      if (!issue) return;
+      const action = dropAction(section.dataset.column, issue);
+      if (!action) return;
+      await performAction({ ...action, id: issue.id, target: section.dataset.column });
+    });
+  }
+  showPendingBanner();
   document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
   document.getElementById('new-issue')?.addEventListener('click', openNew);
   document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
