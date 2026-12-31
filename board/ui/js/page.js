@@ -2,7 +2,7 @@
 // render the board and the Needs You inbox, and wire the top-bar
 // filters. Graph, drawer and New form are later tasks; this module owns
 // the board and the refresh behaviour they will build on.
-import { COLUMNS, columnOf, epicProgress, filterIssues, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayers, graphScope, isBlocked, needsYou } from './model.mjs';
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -274,6 +274,147 @@ export function renderNeedsYou(container, issues, byId) {
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
 }
 
+const GRAPH_LAYER_X = 220;
+const GRAPH_ROW_Y = 76;
+const GRAPH_MARGIN = 90;
+
+// Deterministic layered layout: x by `graphLayers`, y by position
+// within the layer, in input order. No physics loop.
+export function graphLayout(issues, epicId) {
+  const { nodes, edges } = graphScope(issues ?? [], present(epicId) ? epicId : undefined);
+  const layers = graphLayers(nodes, edges);
+  const rowByLayer = new Map();
+  const positions = new Map();
+  for (const issue of nodes) {
+    const layer = layers.get(issue.id) ?? 0;
+    const row = rowByLayer.get(layer) ?? 0;
+    rowByLayer.set(layer, row + 1);
+    positions.set(issue.id, { issue, id: issue.id, layer, x: GRAPH_MARGIN + layer * GRAPH_LAYER_X, y: GRAPH_MARGIN + row * GRAPH_ROW_Y });
+  }
+  const laidEdges = [];
+  for (const edge of edges) {
+    const from = positions.get(edge.from);
+    const to = positions.get(edge.to);
+    if (!from || !to) continue;
+    laidEdges.push({ from: edge.from, to: edge.to, type: edge.type, x1: from.x, y1: from.y, x2: to.x, y2: to.y });
+  }
+  return { nodes: [...positions.values()], edges: laidEdges };
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgElement(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value !== undefined && value !== null) el.setAttribute(key, value);
+  }
+  return el;
+}
+
+function graphApplyTransform(viewport, view) {
+  viewport.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
+}
+
+function graphZoom(viewport, view, factor, cx, cy) {
+  const next = Math.min(3, Math.max(0.25, view.k * factor));
+  const ratio = next / view.k;
+  view.x = cx - (cx - view.x) * ratio;
+  view.y = cy - (cy - view.y) * ratio;
+  view.k = next;
+  graphApplyTransform(viewport, view);
+}
+
+// The graph is read-only and respects only the epic filter. Nodes are
+// `<g>` elements with a `statusTone` dot (never a hex value); edges
+// are lines labelled with the dependency type. Pan by dragging the
+// background or the arrow keys, zoom by wheel or `+`/`-`; selecting a
+// node opens the drawer.
+export function renderGraph(container, issues, byId, filters) {
+  const layout = graphLayout(issues, present(filters?.epic) ? filters.epic : undefined);
+  container.replaceChildren();
+  if (layout.nodes.length === 0) {
+    container.append(emptyState('No issues yet'));
+    return;
+  }
+  const svg = svgElement('svg', { class: 'graph-svg', role: 'img', 'aria-label': 'Dependency graph' });
+  svg.setAttribute('tabindex', '0');
+  const view = { x: 0, y: 0, k: 1 };
+  const viewport = svgElement('g', { class: 'graph-viewport' });
+  svg.append(viewport);
+
+  const background = svgElement('rect', { class: 'graph-background', x: -10000, y: -10000, width: 20000, height: 20000 });
+  viewport.append(background);
+
+  for (const edge of layout.edges) {
+    viewport.append(svgElement('line', { class: 'graph-edge', x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }));
+    if (present(edge.type)) {
+      const label = svgElement('text', { class: 'graph-edge-label', x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 - 6, 'text-anchor': 'middle' });
+      label.textContent = String(edge.type);
+      viewport.append(label);
+    }
+  }
+
+  for (const node of layout.nodes) {
+    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(node.issue.title ?? node.id)}` });
+    const title = svgElement('title');
+    title.textContent = `${node.id} — ${node.issue.title ?? ''}`;
+    group.append(title);
+    group.append(svgElement('rect', { class: 'graph-node-hit', x: node.x - 44, y: node.y - 22, width: 88, height: 44 }));
+    const dot = svgElement('circle', { class: `graph-dot graph-dot-${statusTone(effectiveStatus(node.issue, byId))}`, cx: node.x - 24, cy: node.y, r: 6 });
+    dot.setAttribute('aria-hidden', 'true');
+    group.append(dot);
+    const label = svgElement('text', { class: 'graph-node-label', x: node.x - 12, y: node.y + 4 });
+    label.textContent = present(node.issue.title) ? String(node.issue.title) : String(node.id);
+    group.append(label);
+    const open = () => { void openDrawer(node.id); };
+    group.addEventListener('click', open);
+    group.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    });
+    viewport.append(group);
+  }
+
+  const panBy = (dx, dy) => {
+    view.x += dx;
+    view.y += dy;
+    graphApplyTransform(viewport, view);
+  };
+  let drag = null;
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.target !== svg && event.target !== background) return;
+    drag = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y };
+    svg.setPointerCapture?.(event.pointerId);
+  });
+  svg.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    view.x = drag.x + (event.clientX - drag.startX);
+    view.y = drag.y + (event.clientY - drag.startY);
+    graphApplyTransform(viewport, view);
+  });
+  const endDrag = () => { drag = null; };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    graphZoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  svg.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 96 : 24;
+    switch (event.key) {
+      case 'ArrowLeft': event.preventDefault(); panBy(step, 0); break;
+      case 'ArrowRight': event.preventDefault(); panBy(-step, 0); break;
+      case 'ArrowUp': event.preventDefault(); panBy(0, step); break;
+      case 'ArrowDown': event.preventDefault(); panBy(0, -step); break;
+      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, 0, 0); break;
+      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, 0, 0); break;
+      case '0': event.preventDefault(); view.x = 0; view.y = 0; view.k = 1; graphApplyTransform(viewport, view); break;
+      default: break;
+    }
+  });
+  container.append(svg);
+}
+
 function showFetchError(container, error) {
   let banner = container.querySelector('.fetch-error');
   if (!banner) {
@@ -353,6 +494,8 @@ function render() {
     clearFetchError(container);
     renderBoard(container, state.issues, state.byId, state.filters);
   }
+  const graphContainer = document.getElementById('graph');
+  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, state.filters);
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
   const count = document.getElementById('needs-you-count');
@@ -939,6 +1082,10 @@ function wire() {
     });
     boardEl.addEventListener('dragleave', (event) => {
       const section = dropSection(event);
+      // Moving between a column's children fires dragleave on the
+      // column too; only clear the highlight when the pointer really
+      // leaves the column.
+      if (section && event.relatedTarget instanceof Node && section.contains(event.relatedTarget)) return;
       section?.classList.remove('drop-target');
     });
     boardEl.addEventListener('drop', async (event) => {
@@ -976,11 +1123,9 @@ function wire() {
       openNew();
     }
   });
-  for (const id of ['graph', 'needs-you']) {
-    const container = document.getElementById(id);
-    if (container && container.childElementCount === 0) {
-      container.append(emptyState('No issues yet'));
-    }
+  const needsYouContainer = document.getElementById('needs-you');
+  if (needsYouContainer && needsYouContainer.childElementCount === 0) {
+    needsYouContainer.append(emptyState('No issues yet'));
   }
 }
 
