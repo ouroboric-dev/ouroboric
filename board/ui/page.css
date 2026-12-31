@@ -1,0 +1,190 @@
+/* The board UI: the top bar, the three views, the drawer and the New form. Every colour, size and font is a token of
+   tokens.css; a colour is never written here. The fonts are the page's own files. */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/Inter[opsz,wght].woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(fonts/JetBrainsMono[wght].woff2) format('woff2'); }
+@font-face { font-family: 'Literata'; font-style: normal; font-weight: 200 900; font-display: swap; src: url(fonts/Literata[opsz,wght].woff2) format('woff2'); }
+
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body);
+  font-synthesis: none;
+}
+:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+.btn-primary:focus-visible { outline-color: var(--focus-color-on-accent); }
+
+h1, h2, h3 { font-family: var(--font-heading); font-weight: var(--weight-heading); line-height: var(--leading-heading); color: var(--color-text); }
+h1 { font-size: var(--text-h1); }
+h2 { font-size: var(--text-h2); }
+h3 { font-size: var(--text-h3); }
+.small { font-size: var(--text-small); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.mono { font-family: var(--font-mono); }
+.ui { font-family: var(--font-ui); }
+
+/* The logo of the mode: the light one on the light page, the dark one on the dark. */
+.logo { display: block; height: 36px; width: auto; }
+.logo[data-logo="dark"] { display: none; }
+:root[data-theme="dark"] .logo[data-logo="light"] { display: none; }
+:root[data-theme="dark"] .logo[data-logo="dark"] { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo[data-logo="light"] { display: none; }
+  :root:not([data-theme="light"]) .logo[data-logo="dark"] { display: block; }
+}
+
+/* Icons: Lucide outline strokes in the colour of the surrounding text, at 16, 20 or 24 px only. */
+.icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon-16 { width: 16px; height: 16px; }
+.icon-20 { width: 20px; height: 20px; }
+.icon-24 { width: 24px; height: 24px; }
+
+/* The top bar: logo and brand, search and filters, the view switcher, and the actions. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.brand { display: flex; align-items: center; gap: var(--space-2); min-height: var(--target); }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.search { display: flex; align-items: center; gap: var(--space-1); min-height: var(--target); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-button); background: var(--color-surface); }
+.search input { border: 0; background: transparent; color: var(--color-text); font: inherit; min-height: var(--target); min-width: 0; width: 12ch; }
+.search input:focus { outline: none; }
+.search:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+.select {
+  display: flex; align-items: center; gap: var(--space-1);
+  min-height: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-button);
+  background: var(--color-surface); color: var(--color-text); font: inherit;
+}
+.select select { border: 0; background: transparent; color: inherit; font: inherit; min-height: var(--target); appearance: none; padding-inline-end: var(--space-2); }
+.views { display: flex; align-items: center; gap: var(--space-1); }
+.view-btn {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-height: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent; border-radius: var(--radius-button);
+  background: transparent; color: var(--color-text); font: var(--weight-ui) var(--text-small) var(--font-ui); cursor: pointer;
+}
+.view-btn[aria-current="page"] { color: var(--color-accent-text); border-color: var(--color-accent-text); }
+.view-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+  min-height: var(--target); min-width: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-button);
+  background: var(--color-surface); color: var(--color-text); font: var(--weight-ui) var(--text-small) var(--font-ui); cursor: pointer;
+}
+.btn-primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+.btn-icon { padding: var(--space-1); }
+@media (pointer: coarse) {
+  .btn, .view-btn, .search, .select, .search input, .select select { min-height: var(--target-touch); }
+}
+
+/* The views. */
+.page { padding: var(--space-4) var(--space-3); max-width: var(--bp-3); margin: 0 auto; }
+.view[hidden] { display: none; }
+.empty { display: grid; gap: var(--space-1); padding: var(--space-4) 0; color: var(--color-muted); }
+.empty h2 { color: var(--color-text); }
+
+/* Board columns: horizontal scroll below the width where five columns fit. */
+.board { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-3); }
+.column {
+  flex: 1 1 0; min-width: 240px; display: grid; gap: var(--space-2); align-content: start;
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
+}
+.column-head { display: flex; align-items: baseline; gap: var(--space-1); }
+.column-head h2 { font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
+.column-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.card {
+  display: grid; gap: var(--space-1); padding: var(--space-2);
+  background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card); color: var(--color-text); text-decoration: none; min-height: var(--target);
+}
+.card-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); }
+.card-id, .card-parent { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.progress { height: var(--space-1); background: var(--color-surface); border-radius: var(--radius-button); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--color-accent-text); }
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.dot { width: 16px; height: 16px; border-radius: 50%; background: var(--color-muted); flex: none; }
+.dot-ok { background: var(--color-ok); }
+.dot-warn { background: var(--color-warn); }
+.dot-accent { background: var(--color-accent-text); }
+
+/* Graph and Needs You placeholders keep the same surface language. */
+.panel { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.panel h2 { font: var(--weight-heading) var(--text-h2)/var(--leading-heading) var(--font-heading); }
+
+/* A drop target is the one place orange marks an affordance, not a
+   status: the accent border only, on the column's own surface. */
+.column.drop-target { border-color: var(--color-accent); }
+
+/* Page-level notices from the write path: sign-in prompt, pending
+   change and action errors. All on surface; only the severity colour
+   differs — warn for a pending change, crit for an error. */
+.signin-prompt, .pending-banner, .action-error {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  min-height: var(--target); padding: var(--space-2) var(--space-3);
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); color: var(--color-text);
+  font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body);
+}
+.signin-prompt a { color: var(--color-accent-text); }
+.pending-banner { border-color: var(--color-warn); }
+.pending-banner .btn { min-height: var(--target); }
+.action-error { border-color: var(--color-crit); color: var(--color-crit); }
+@media (pointer: coarse) {
+  .signin-prompt, .pending-banner, .action-error { min-height: var(--target-touch); }
+  .pending-banner .btn { min-height: var(--target-touch); }
+}
+
+/* The dependency graph: layered left-to-right, panned and zoomed.
+   Dots reuse the statusTone mapping through the graph-dot classes;
+   no hex value appears here. */
+.graph-svg { display: block; width: 100%; min-height: 480px; overflow: hidden; touch-action: none; }
+.graph-background { fill: transparent; }
+.graph-viewport { cursor: grab; }
+.graph-viewport:active { cursor: grabbing; }
+.graph-edge { stroke: var(--color-border); stroke-width: 2; }
+.graph-edge-label { font: var(--weight-mono) var(--text-small) var(--font-mono); fill: var(--color-muted); paint-order: stroke; stroke: var(--color-surface); stroke-width: 4px; }
+.graph-node { cursor: pointer; outline: none; }
+.graph-node:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+.graph-node-hit { fill: transparent; }
+.graph-dot { fill: var(--color-muted); }
+.graph-dot-ok { fill: var(--color-ok); }
+.graph-dot-warn { fill: var(--color-warn); }
+.graph-dot-accent { fill: var(--color-accent-text); }
+.graph-node-label { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); fill: var(--color-text); }
+
+/* The drawer and the New form float above the page: overlay shadow plus a border. */
+.drawer {
+  position: fixed; inset: 0 auto 0 0; width: min(100%, 480px); overflow-y: auto;
+  background: var(--color-bg); border-right: 1px solid var(--color-border); box-shadow: var(--shadow-overlay);
+  padding: var(--space-4) var(--space-3); z-index: 10;
+}
+.drawer[hidden] { display: none; }
+.sheet {
+  position: fixed; inset: auto 0 0 0; overflow-y: auto;
+  background: var(--color-bg); border-top: 1px solid var(--color-border); box-shadow: var(--shadow-overlay);
+  padding: var(--space-4) var(--space-3); z-index: 10;
+}
+.sheet[hidden] { display: none; }
+/* Custom properties are not allowed in media query conditions, so the --bp-1 value (640px) is hardcoded here. */
+@media (max-width: 640px) {
+  .drawer { inset: 0; width: 100%; border-right: 0; }
+}
+.form { display: grid; gap: var(--space-3); }
+.field { display: grid; gap: var(--space-1); }
+.field label { font: var(--weight-ui) var(--text-small) var(--font-ui); }
+.field input, .field select, .field textarea {
+  min-height: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-button);
+  background: var(--color-surface); color: var(--color-text); font: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0ms; }
+}

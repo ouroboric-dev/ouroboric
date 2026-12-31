@@ -1,0 +1,1229 @@
+// The board page: fetch once, derive columns through the pure model,
+// render the board, graph, Needs You inbox, drawer and New form, and
+// wire the top-bar filters.
+import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayers, graphScope, isBlocked, needsYou } from './model.mjs';
+import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
+
+export const DEFAULT_CACHE_TTL_MS = 31_000;
+export const SEARCH_DEBOUNCE_MS = 200;
+export const REFRESH_INTERVAL_MS = 60_000;
+
+// The post-write second refresh waits past the Worker read cache. The
+// fixed 31 s default is the chosen value (spec §14 permits it);
+// BOARD_CACHE_TTL, when a host sets it, overrides it in seconds.
+export function cacheTtlMs() {
+  const raw = globalThis.BOARD_CACHE_TTL;
+  const seconds = typeof raw === 'number' ? raw : Number.parseInt(String(raw ?? ''), 10);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : DEFAULT_CACHE_TTL_MS;
+}
+
+export function statusTone(status) {
+  if (status === 'closed') return 'ok';
+  if (status === 'blocked') return 'warn';
+  if (status === 'in_progress' || status === 'hooked' || status === 'review') return 'accent';
+  return 'muted';
+}
+
+// The status a card shows: a derived Blocked issue (raw `open` with an
+// open blocker) is `blocked` for both its dot tone and its text, so a
+// card in the Blocked column never renders a `muted` dot beside `open`.
+export function effectiveStatus(issue, byId) {
+  if (isBlocked(issue, byId)) return 'blocked';
+  return issue?.status;
+}
+
+function present(value) {
+  return value !== undefined && value !== null && value !== '';
+}
+
+function byIdValues(byId) {
+  if (!byId) return [];
+  if (byId instanceof Map) return [...byId.values()];
+  if (Array.isArray(byId)) return byId;
+  return [];
+}
+
+export function cardModel(issue, byId) {
+  const model = {
+    id: issue?.id,
+    title: issue?.title,
+    type: issue?.issue_type ?? issue?.type,
+    priority: issue?.priority,
+    assignee: issue?.assignee ?? issue?.owner,
+    labels: Array.isArray(issue?.labels) ? [...issue.labels] : undefined,
+    dependencyCount: present(issue?.dependency_count) ? issue.dependency_count : undefined,
+    dependentCount: present(issue?.dependent_count) ? issue.dependent_count : undefined,
+  };
+  if (present(issue?.parent)) model.parent = issue.parent;
+  if ((issue?.issue_type ?? issue?.type) === 'epic') {
+    const progress = epicProgress(issue.id, byIdValues(byId));
+    if (progress.total > 0) model.epicProgress = progress;
+  }
+  return model;
+}
+
+export function groupByColumn(issues, byId) {
+  const unknownKeys = [];
+  const buckets = new Map();
+  for (const issue of issues ?? []) {
+    const key = columnOf(issue, byId);
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      if (key.startsWith('status:') && !unknownKeys.includes(key)) unknownKeys.push(key);
+    }
+    buckets.get(key).push(issue);
+  }
+  const groups = new Map();
+  for (const column of COLUMNS) {
+    if (column.id === 'unknown') {
+      for (const key of unknownKeys) groups.set(key, buckets.get(key) ?? []);
+      continue;
+    }
+    groups.set(column.id, buckets.get(column.id) ?? []);
+  }
+  return groups;
+}
+
+export function emptyState(text) {
+  const el = document.createElement('div');
+  el.className = 'empty';
+  const heading = document.createElement('h2');
+  heading.textContent = text;
+  el.append(heading);
+  return el;
+}
+
+function columnName(key) {
+  const known = COLUMNS.find((column) => column.id === key);
+  if (known) return known.name;
+  return key.startsWith('status:') ? key.slice('status:'.length) : key;
+}
+
+function cardElement(issue, byId) {
+  const model = cardModel(issue, byId);
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.dataset.id = String(model.id);
+  card.draggable = true;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)}`);
+  card.addEventListener('click', () => { void openDrawer(model.id); });
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      void openDrawer(model.id);
+    }
+  });
+  card.addEventListener('dragstart', (event) => {
+    event.dataTransfer?.setData('text/plain', String(model.id));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  });
+
+  const title = document.createElement('p');
+  title.className = 'card-title';
+  title.textContent = model.title ?? '';
+  card.append(title);
+  if (present(model.id)) card.append(cardIdLine(model.id));
+  if (present(model.parent)) card.append(cardParentLine(model.parent));
+
+  const meta = document.createElement('p');
+  meta.className = 'card-meta';
+  const shownStatus = effectiveStatus(issue, byId);
+  const dot = document.createElement('span');
+  dot.className = `dot dot-${statusTone(shownStatus)}`;
+  dot.setAttribute('aria-hidden', 'true');
+  meta.append(dot);
+  const status = document.createElement('span');
+  status.textContent = shownStatus ?? '';
+  meta.append(status);
+  if (present(model.type)) meta.append(textSpan(String(model.type)));
+  if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
+  if (present(model.assignee)) meta.append(textSpan(String(model.assignee)));
+  if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
+  if (model.dependencyCount !== undefined) meta.append(textSpan(`${model.dependencyCount} dep`));
+  if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} dependent`));
+  if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
+  card.append(meta);
+  if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
+  return card;
+}
+
+function textSpan(text) {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
+}
+
+function cardIdLine(id) {
+  const line = document.createElement('p');
+  line.className = 'card-id mono';
+  line.textContent = String(id);
+  return line;
+}
+
+function cardParentLine(parent) {
+  const line = document.createElement('p');
+  line.className = 'card-parent mono';
+  line.textContent = `Parent: ${String(parent)}`;
+  return line;
+}
+
+function epicProgressBar(progress) {
+  const bar = document.createElement('div');
+  bar.className = 'progress';
+  bar.setAttribute('aria-hidden', 'true');
+  const fill = document.createElement('div');
+  fill.className = 'progress-fill';
+  fill.style.width = `${Math.round((progress.closed / progress.total) * 100)}%`;
+  bar.append(fill);
+  return bar;
+}
+
+function columnElement(key, issues, byId) {
+  const section = document.createElement('section');
+  section.className = 'column';
+  section.dataset.column = key;
+  section.dataset.droppable = isDroppableColumn(key) ? 'true' : 'false';
+  const head = document.createElement('div');
+  head.className = 'column-head';
+  const heading = document.createElement('h2');
+  heading.textContent = columnName(key);
+  const count = document.createElement('span');
+  count.className = 'column-count';
+  count.textContent = String(issues.length);
+  head.append(heading, count);
+  section.append(head);
+  if (issues.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'column-empty';
+    empty.textContent = 'No issues';
+    section.append(empty);
+  } else {
+    for (const issue of issues) section.append(cardElement(issue, byId));
+  }
+  return section;
+}
+
+export function renderBoard(container, issues, byId, filters) {
+  const visible = filterIssues(issues ?? [], filters);
+  // Derivation uses the unfiltered byId, so filtered-out blockers and
+  // children still place their issues correctly.
+  const groups = groupByColumn(visible, byId);
+  container.replaceChildren();
+  for (const [key, columnIssues] of groups) {
+    container.append(columnElement(key, columnIssues, byId));
+  }
+}
+
+// The Needs You inbox is read-only: cards open the drawer, and there
+// are no respond, dismiss or approve controls (ou-b7s.14). It is built
+// from the unfiltered list, so board filters never hide it (spec §9).
+export function needsYouCount(issues, byId) {
+  const { gates, flagged } = needsYou(issues ?? [], byId);
+  return gates.length + flagged.length;
+}
+
+function needsYouCardElement(issue, byId) {
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.dataset.id = String(issue?.id);
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)}`);
+  card.addEventListener('click', () => { void openDrawer(issue?.id); });
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      void openDrawer(issue?.id);
+    }
+  });
+
+  const title = document.createElement('p');
+  title.className = 'card-title';
+  title.textContent = issue?.title ?? '';
+  card.append(title);
+  if (present(issue?.id)) card.append(cardIdLine(issue.id));
+  if (present(issue?.parent)) card.append(cardParentLine(issue.parent));
+
+  const meta = document.createElement('p');
+  meta.className = 'card-meta';
+  const dot = document.createElement('span');
+  dot.className = `dot dot-${statusTone(effectiveStatus(issue, byId))}`;
+  dot.setAttribute('aria-hidden', 'true');
+  meta.append(dot);
+  const status = document.createElement('span');
+  status.textContent = effectiveStatus(issue, byId) ?? '';
+  meta.append(status);
+  const type = issue?.issue_type ?? issue?.type;
+  if (present(type)) meta.append(textSpan(String(type)));
+  if (present(issue?.assignee ?? issue?.owner)) meta.append(textSpan(String(issue.assignee ?? issue.owner)));
+  if (Array.isArray(issue?.labels) && issue.labels.length) meta.append(textSpan(issue.labels.join(', ')));
+  card.append(meta);
+
+  if (present(issue?.description)) {
+    const description = document.createElement('p');
+    description.className = 'small';
+    description.textContent = String(issue.description);
+    card.append(description);
+  }
+  return card;
+}
+
+function needsYouSection(title, issues, byId) {
+  const section = document.createElement('section');
+  const head = document.createElement('div');
+  head.className = 'column-head';
+  const heading = document.createElement('h2');
+  heading.textContent = title;
+  const count = document.createElement('span');
+  count.className = 'column-count';
+  count.textContent = String(issues.length);
+  head.append(heading, count);
+  section.append(head);
+  for (const issue of issues) section.append(needsYouCardElement(issue, byId));
+  return section;
+}
+
+function renderNeedsYouEmpty(container) {
+  container.replaceChildren();
+  const el = document.createElement('div');
+  el.className = 'empty';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Nothing needs you';
+  const note = document.createElement('p');
+  note.textContent = 'Work arrives here when a gate awaits a human, or an issue is flagged needs-human or human.';
+  el.append(heading, note);
+  container.append(el);
+}
+
+export function renderNeedsYou(container, issues, byId) {
+  const { gates, flagged } = needsYou(issues ?? [], byId);
+  if (gates.length === 0 && flagged.length === 0) {
+    renderNeedsYouEmpty(container);
+    return;
+  }
+  container.replaceChildren();
+  if (gates.length) container.append(needsYouSection('Gates', gates, byId));
+  if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
+}
+
+const GRAPH_LAYER_X = 220;
+const GRAPH_ROW_Y = 76;
+const GRAPH_MARGIN = 90;
+
+// Deterministic layered layout: x by `graphLayers`, y by position
+// within the layer, in input order. No physics loop.
+export function graphLayout(issues, epicId) {
+  const { nodes, edges } = graphScope(issues ?? [], present(epicId) ? epicId : undefined);
+  const layers = graphLayers(nodes, edges);
+  const rowByLayer = new Map();
+  const positions = new Map();
+  for (const issue of nodes) {
+    const layer = layers.get(issue.id) ?? 0;
+    const row = rowByLayer.get(layer) ?? 0;
+    rowByLayer.set(layer, row + 1);
+    positions.set(issue.id, { issue, id: issue.id, layer, x: GRAPH_MARGIN + layer * GRAPH_LAYER_X, y: GRAPH_MARGIN + row * GRAPH_ROW_Y });
+  }
+  const laidEdges = [];
+  for (const edge of edges) {
+    const from = positions.get(edge.from);
+    const to = positions.get(edge.to);
+    if (!from || !to) continue;
+    laidEdges.push({ from: edge.from, to: edge.to, type: edge.type, x1: from.x, y1: from.y, x2: to.x, y2: to.y });
+  }
+  return { nodes: [...positions.values()], edges: laidEdges };
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgElement(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value !== undefined && value !== null) el.setAttribute(key, value);
+  }
+  return el;
+}
+
+function graphApplyTransform(viewport, view) {
+  viewport.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
+}
+
+function graphZoom(viewport, view, factor, cx, cy) {
+  const next = Math.min(3, Math.max(0.25, view.k * factor));
+  const ratio = next / view.k;
+  view.x = cx - (cx - view.x) * ratio;
+  view.y = cy - (cy - view.y) * ratio;
+  view.k = next;
+  graphApplyTransform(viewport, view);
+}
+
+// The graph is read-only and respects only the epic filter. Nodes are
+// `<g>` elements with a `statusTone` dot (never a hex value); edges
+// are lines labelled with the dependency type. Pan by dragging the
+// background or the arrow keys, zoom by wheel or `+`/`-`; selecting a
+// node opens the drawer.
+export function renderGraph(container, issues, byId, filters) {
+  const layout = graphLayout(issues, present(filters?.epic) ? filters.epic : undefined);
+  container.replaceChildren();
+  if (layout.nodes.length === 0) {
+    container.append(emptyState('No issues yet'));
+    return;
+  }
+  const svg = svgElement('svg', { class: 'graph-svg', role: 'group', 'aria-label': 'Dependency graph' });
+  svg.setAttribute('tabindex', '0');
+  const view = { x: 0, y: 0, k: 1 };
+  const viewport = svgElement('g', { class: 'graph-viewport' });
+  svg.append(viewport);
+
+  const background = svgElement('rect', { class: 'graph-background', x: -10000, y: -10000, width: 20000, height: 20000 });
+  viewport.append(background);
+
+  for (const edge of layout.edges) {
+    viewport.append(svgElement('line', { class: 'graph-edge', x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }));
+    if (present(edge.type)) {
+      const label = svgElement('text', { class: 'graph-edge-label', x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 - 20, 'text-anchor': 'middle' });
+      label.textContent = String(edge.type);
+      viewport.append(label);
+    }
+  }
+
+  for (const node of layout.nodes) {
+    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(node.issue.title ?? node.id)}` });
+    const title = svgElement('title');
+    title.textContent = `${node.id} — ${node.issue.title ?? ''}`;
+    group.append(title);
+    group.append(svgElement('rect', { class: 'graph-node-hit', x: node.x - 44, y: node.y - 22, width: 88, height: 44 }));
+    const dot = svgElement('circle', { class: `graph-dot graph-dot-${statusTone(effectiveStatus(node.issue, byId))}`, cx: node.x - 24, cy: node.y, r: 6 });
+    dot.setAttribute('aria-hidden', 'true');
+    group.append(dot);
+    const label = svgElement('text', { class: 'graph-node-label', x: node.x - 12, y: node.y + 4 });
+    label.textContent = present(node.issue.title) ? String(node.issue.title) : String(node.id);
+    group.append(label);
+    const open = () => { void openDrawer(node.id); };
+    group.addEventListener('click', open);
+    group.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    });
+    viewport.append(group);
+  }
+
+  const panBy = (dx, dy) => {
+    view.x += dx;
+    view.y += dy;
+    graphApplyTransform(viewport, view);
+  };
+  let drag = null;
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.target !== svg && event.target !== background) return;
+    drag = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y };
+    svg.setPointerCapture?.(event.pointerId);
+  });
+  svg.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    view.x = drag.x + (event.clientX - drag.startX);
+    view.y = drag.y + (event.clientY - drag.startY);
+    graphApplyTransform(viewport, view);
+  });
+  const endDrag = () => { drag = null; };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    graphZoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  svg.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 96 : 24;
+    switch (event.key) {
+      case 'ArrowLeft': event.preventDefault(); panBy(step, 0); break;
+      case 'ArrowRight': event.preventDefault(); panBy(-step, 0); break;
+      case 'ArrowUp': event.preventDefault(); panBy(0, step); break;
+      case 'ArrowDown': event.preventDefault(); panBy(0, -step); break;
+      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, 0, 0); break;
+      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, 0, 0); break;
+      case '0': event.preventDefault(); view.x = 0; view.y = 0; view.k = 1; graphApplyTransform(viewport, view); break;
+      default: break;
+    }
+  });
+  container.append(svg);
+}
+
+function showFetchError(container, error) {
+  let banner = container.querySelector('.fetch-error');
+  if (!banner) {
+    banner = document.createElement('p');
+    banner.className = 'fetch-error';
+    banner.setAttribute('role', 'alert');
+    container.prepend(banner);
+  }
+  banner.textContent = error?.status === 502
+    ? 'The tracker could not be reached.'
+    : 'Could not load issues.';
+}
+
+function clearFetchError(container) {
+  container.querySelector('.fetch-error')?.remove();
+}
+
+const state = {
+  api: new BoardApi(),
+  issues: [],
+  byId: new Map(),
+  filters: { q: '', status: '', type: '', epic: '' },
+  view: 'board',
+  drawerId: undefined,
+};
+
+function currentFilters() {
+  const read = (id) => document.getElementById(id)?.value ?? '';
+  return {
+    q: read('search'),
+    status: read('filter-status'),
+    type: read('filter-type'),
+    epic: read('filter-epic'),
+  };
+}
+
+// The value a rebuilt select should hold: the current filter when it
+// is still among the values, else ''. Keeping this single decision in
+// one place lets populateFilters write the same value back into
+// state.filters, so the select and the filter cannot diverge when a
+// status, type or epic disappears on a refresh.
+export function syncFilterValue(values, current) {
+  if (!present(current)) return '';
+  return (values ?? []).some((value) => present(value) && String(value) === String(current)) ? String(current) : '';
+}
+
+function populateSelect(select, entries, current) {
+  if (!select) return syncFilterValue(entries?.map((entry) => entry.value), current);
+  const first = select.querySelector('option[value=""]');
+  select.replaceChildren();
+  if (first) select.append(first);
+  for (const entry of entries ?? []) {
+    if (!present(entry?.value)) continue;
+    const option = document.createElement('option');
+    option.value = String(entry.value);
+    option.textContent = present(entry.text) ? String(entry.text) : String(entry.value);
+    select.append(option);
+  }
+  const effective = syncFilterValue(entries?.map((entry) => entry.value), current);
+  select.value = effective;
+  return effective;
+}
+
+function populateFilters() {
+  const statuses = [...new Set(state.issues.map((i) => i.status).filter(present))];
+  state.filters.status = populateSelect(
+    document.getElementById('filter-status'),
+    statuses.map((value) => ({ value })),
+    state.filters.status,
+  );
+  const types = [...new Set(state.issues.map((i) => i.issue_type ?? i.type).filter(present))];
+  state.filters.type = populateSelect(
+    document.getElementById('filter-type'),
+    types.map((value) => ({ value })),
+    state.filters.type,
+  );
+  const epics = state.issues.filter((i) => (i.issue_type ?? i.type) === 'epic');
+  state.filters.epic = populateSelect(
+    document.getElementById('filter-epic'),
+    epics.map((epic) => ({ value: epic.id, text: epic.title ?? epic.id })),
+    state.filters.epic,
+  );
+}
+
+function render() {
+  populateFilters();
+  const container = document.getElementById('board');
+  if (container) {
+    clearFetchError(container);
+    renderBoard(container, state.issues, state.byId, state.filters);
+  }
+  const graphContainer = document.getElementById('graph');
+  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, state.filters);
+  const needsYouContainer = document.getElementById('needs-you');
+  if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
+  const count = document.getElementById('needs-you-count');
+  if (count) count.textContent = String(needsYouCount(state.issues, state.byId));
+}
+
+async function load() {
+  try {
+    const result = await state.api.list();
+    const issues = Array.isArray(result) ? result : result?.issues ?? [];
+    state.issues = issues;
+    state.byId = new Map(issues.map((issue) => [issue.id, issue]));
+    render();
+    return true;
+  } catch (error) {
+    // Keep the previous list; only report the failure.
+    const container = document.getElementById('board');
+    if (container) showFetchError(container, error);
+    return false;
+  }
+}
+
+// Re-fetch immediately after a write, then again past the Worker read
+// cache so the board converges on post-write state.
+export async function refreshAfterWrite() {
+  await load();
+  setTimeout(() => { void load(); }, cacheTtlMs());
+}
+
+export function isDroppableColumn(columnId) {
+  return COLUMNS.find((column) => column.id === columnId)?.droppable === true;
+}
+
+// The column a status alone places an issue in, without the dependency
+// derivation `columnOf` needs `byId` for. Used only to recognise a
+// drop onto the column the issue already sits in.
+function currentColumnId(issue) {
+  switch (issue?.status) {
+    case 'deferred': return 'backlog';
+    case 'pinned': return 'pinned';
+    case 'open': case 'ready': return 'ready';
+    case 'in_progress': case 'hooked': return 'in_progress';
+    case 'review': return 'review';
+    case 'closed': return 'done';
+    case 'blocked': return 'blocked';
+    default: return issue?.status === undefined ? undefined : `status:${issue.status}`;
+  }
+}
+
+// What dropping an issue on a column writes. `done` closes, the other
+// droppable columns update to their `dropStatus` (`ready` writes
+// `"open"`); Blocked, unknown-status and non-droppable columns, and a
+// drop onto the current column, write nothing.
+export function dropAction(columnId, issue) {
+  if (!issue) return null;
+  if (columnId === currentColumnId(issue)) return null;
+  const column = COLUMNS.find((entry) => entry.id === columnId);
+  if (!column?.droppable) return null;
+  if (columnId === 'done') return { kind: 'close', body: {} };
+  if (column.dropStatus) return { kind: 'update', body: { status: column.dropStatus } };
+  return null;
+}
+
+export const DRAWER_STATUSES = Object.freeze([
+  'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review',
+]);
+
+// The drawer status select's options: a current status that is not in
+// DRAWER_STATUSES (e.g. `closed`, or an unknown status) is prepended
+// as a display-only option so the select is never blank; patchBody
+// still refuses to send `closed`.
+export function drawerStatusOptions(current) {
+  const options = DRAWER_STATUSES.map((value) => ({ value, displayOnly: false }));
+  if (present(current) && !DRAWER_STATUSES.includes(String(current))) {
+    return [{ value: String(current), displayOnly: true }, ...options];
+  }
+  return options;
+}
+
+// The drawer shows a close reason only when one was really recorded:
+// `bd` writes the placeholder `"Closed"` for a bare close.
+export function drawerFields(issue) {
+  const reason = issue?.close_reason;
+  if (!present(reason) || reason === 'Closed') return {};
+  return { closeReason: reason };
+}
+
+// Dependency records arrive in two shapes: the list's flat
+// `type`/`depends_on_id` and the show record's `dependency_type`/`id`
+// (possibly expanding the target with a title). Normalise both.
+export function dependencyRecords(issue) {
+  if (!Array.isArray(issue?.dependencies)) return [];
+  const records = [];
+  for (const dep of issue.dependencies) {
+    if (!dep || typeof dep !== 'object') continue;
+    const kind = dep.type ?? dep.dependency_type;
+    const targetId = dep.depends_on_id ?? dep.id;
+    if (targetId === undefined || targetId === null || targetId === '') continue;
+    records.push({ kind, targetId, targetTitle: present(dep.title) ? dep.title : undefined });
+  }
+  return records;
+}
+
+// Empty representations compare equal: the drawer renders an absent
+// `labels` as an empty input (parsed to `[]`), an absent assignee as
+// `''`, and an absent status as the select's `'open'` default. Without
+// normalising, a no-op Save would look like a change on all three.
+function normalizeLabels(labels) {
+  return Array.isArray(labels) ? labels : [];
+}
+
+function normalizeAssignee(assignee) {
+  return assignee === undefined || assignee === null ? '' : assignee;
+}
+
+function labelsEqual(a, b) {
+  const left = normalizeLabels(a);
+  const right = normalizeLabels(b);
+  return left.length === right.length && left.every((label, i) => label === right[i]);
+}
+
+// The PATCH body for a drawer edit. With a current issue, only fields
+// that actually changed are sent; without one, every present field is.
+// `status: 'closed'` is never sent: closing goes through Close.
+export function patchBody(changes, current) {
+  const body = {};
+  if (!changes || typeof changes !== 'object') return body;
+  if (present(changes.status) && changes.status !== 'closed') {
+    const currentStatus = current === undefined ? undefined : (current.status ?? 'open');
+    if (currentStatus === undefined || changes.status !== currentStatus) body.status = changes.status;
+  }
+  if (changes.labels !== undefined) {
+    if (current === undefined || !labelsEqual(changes.labels, current.labels)) body.labels = changes.labels;
+  }
+  if (changes.assignee !== undefined) {
+    const currentAssignee = current === undefined ? undefined : normalizeAssignee(current.assignee ?? current.owner);
+    if (currentAssignee === undefined || changes.assignee !== currentAssignee) body.assignee = changes.assignee;
+  }
+  return body;
+}
+
+// The POST /api/issues body from raw form values: exactly the contract's
+// create fields, title trimmed, empty optionals omitted. An empty or
+// blank title yields no body, so the caller can keep the form as-is.
+export function createBody(values) {
+  const title = typeof values?.title === 'string' ? values.title.trim() : '';
+  if (!title) return {};
+  const body = { title };
+  if (present(values.description)) body.description = values.description;
+  if (present(values.type)) body.type = values.type;
+  if (present(values.priority)) {
+    body.priority = /^-?\d+$/.test(String(values.priority).trim()) ? Number(String(values.priority).trim()) : values.priority;
+  }
+  if (present(values.labels)) {
+    const labels = String(values.labels).split(',').map((label) => label.trim()).filter(Boolean);
+    if (labels.length) body.labels = labels;
+  }
+  if (present(values.assignee)) body.assignee = values.assignee;
+  if (present(values.notes)) body.notes = values.notes;
+  return body;
+}
+
+function defaultPendingStorage() {
+  if (typeof globalThis.sessionStorage !== 'undefined' && globalThis.sessionStorage) {
+    return globalThis.sessionStorage;
+  }
+  const data = new Map();
+  return {
+    getItem: (key) => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: (key) => data.delete(key),
+  };
+}
+
+function pendingStorage(api, options) {
+  return options.storage ?? api.storage ?? defaultPendingStorage();
+}
+
+// The sign-in prompt and the error / pending banners are page-level
+// notices. They are DOM-only; without a document (Node tests) the
+// write path still stores the pending action and re-fetches.
+function noticeElement(className) {
+  if (typeof document === 'undefined' || !document.body) return null;
+  let el = document.querySelector(`.${className}`);
+  if (!el) {
+    el = document.createElement('p');
+    el.className = className;
+    el.setAttribute('role', 'alert');
+    document.body.prepend(el);
+  }
+  return el;
+}
+
+function removeNotice(className) {
+  if (typeof document === 'undefined') return;
+  document.querySelector(`.${className}`)?.remove();
+}
+
+function showActionError(text) {
+  const el = noticeElement('action-error');
+  if (el) el.textContent = text;
+}
+
+function showSignInPrompt() {
+  const el = noticeElement('signin-prompt');
+  if (!el) return;
+  el.replaceChildren();
+  const url = typeof document !== 'undefined'
+    ? document.documentElement?.getAttribute('data-signin-url') ?? ''
+    : '';
+  const message = document.createElement('span');
+  message.textContent = 'Sign in with GitHub to make changes. ';
+  el.append(message);
+  if (url) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.textContent = 'Sign in';
+    el.append(link);
+  } else {
+    const hint = document.createElement('span');
+    hint.textContent = 'Sign in through Cloudflare Access and return.';
+    el.append(hint);
+  }
+}
+
+function showPendingBanner(storage) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const pending = takePendingAction(storage ?? pendingStorage(state.api, {}));
+  if (!pending) {
+    removeNotice('pending-banner');
+    return;
+  }
+  const el = noticeElement('pending-banner');
+  if (!el) return;
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = 'You have a change waiting. ';
+  el.append(message);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn';
+  retry.textContent = 'Retry';
+  retry.addEventListener('click', async () => {
+    await performAction(pending, { isRetry: true, storage });
+    showPendingBanner(storage);
+  });
+  el.append(retry);
+}
+
+// The shared write path for drag-and-drop, the drawer and the New form.
+// On success it re-fetches (the UI renders from re-fetched data, never
+// from the payload sent). On `401` it stores the action and shows the
+// sign-in prompt; a Retry that meets a second `401` clears the store
+// and reports that sign-in did not grant write access. On `422` the
+// server message is shown and nothing changes; on `502` the tracker is
+// reported unreachable.
+export async function performAction(action, options = {}) {
+  if (!action || typeof action.kind !== 'string') return;
+  const api = options.api ?? state.api;
+  const storage = pendingStorage(api, options);
+  const isRetry = options.isRetry ?? false;
+  const refresh = options.refresh ?? refreshAfterWrite;
+  try {
+    switch (action.kind) {
+      case 'create':
+        await api.create(action.body);
+        break;
+      case 'update':
+        if (action.id === undefined || action.id === null) return;
+        await api.update(action.id, action.body);
+        break;
+      case 'close':
+        if (action.id === undefined || action.id === null) return;
+        await api.close(action.id, action.body?.reason);
+        break;
+      default:
+        return;
+    }
+  } catch (error) {
+    if (isSignInNeeded(error)) {
+      if (isRetry) {
+        clearPendingAction(storage);
+        removeNotice('pending-banner');
+        showActionError('Sign-in did not grant write access.');
+      } else {
+        storePendingAction(storage, action);
+        showSignInPrompt();
+      }
+      return;
+    }
+    if (error instanceof ApiError && error.status === 422) {
+      showActionError(error.message);
+      return;
+    }
+    if (error instanceof ApiError && error.status === 502) {
+      showActionError('The tracker could not be reached.');
+      return;
+    }
+    if (error instanceof ApiError) {
+      showActionError(error.message);
+      return;
+    }
+    showActionError('The tracker could not be reached.');
+    return;
+  }
+  if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
+    clearPendingAction(storage);
+  }
+  removeNotice('signin-prompt');
+  removeNotice('pending-banner');
+  await refresh();
+}
+
+function drawerRow(label, value) {
+  const row = document.createElement('p');
+  const term = document.createElement('span');
+  term.className = 'small';
+  term.textContent = `${label}: `;
+  const val = document.createElement('span');
+  val.textContent = String(value);
+  row.append(term, val);
+  return row;
+}
+
+function field(labelText, control) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = labelText;
+  if (control.id) label.htmlFor = control.id;
+  wrap.append(label, control);
+  return wrap;
+}
+
+function textInput(id, value, placeholder) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.id = id;
+  if (present(value)) input.value = String(value);
+  if (placeholder) input.placeholder = placeholder;
+  return input;
+}
+
+// After a drawer write, re-fetch both the drawer record and the board
+// list; the UI renders from the re-fetched data, never from the payload.
+async function refreshDrawerAndBoard() {
+  await load();
+  if (state.drawerId !== undefined) await fetchDrawer(state.drawerId);
+}
+
+async function fetchDrawer(id) {
+  try {
+    const issue = await state.api.show(id);
+    renderDrawer(issue);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      state.drawerId = undefined;
+      const drawer = document.getElementById('drawer');
+      if (drawer) drawer.hidden = true;
+      showActionError('Issue not found.');
+    } else if (error instanceof ApiError) {
+      showActionError(error.message);
+    } else {
+      showActionError('The tracker could not be reached.');
+    }
+    return false;
+  }
+}
+
+export async function openDrawer(id) {
+  if (id === undefined || id === null) return;
+  if (typeof document !== 'undefined' && document.activeElement instanceof Element) {
+    state.invoker = document.activeElement;
+  }
+  state.drawerId = id;
+  await fetchDrawer(id);
+}
+
+function renderDrawer(issue) {
+  const drawer = document.getElementById('drawer');
+  if (!drawer) return;
+  state.drawerId = issue?.id;
+  const wasHidden = drawer.hidden;
+  drawer.replaceChildren();
+  drawer.hidden = false;
+
+  const head = document.createElement('div');
+  head.className = 'drawer-head';
+  const heading = document.createElement('h2');
+  heading.textContent = issue?.title ?? '';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn';
+  close.textContent = 'Close drawer';
+  close.addEventListener('click', closeOverlays);
+  head.append(heading, close);
+  drawer.append(head);
+
+  const type = issue?.issue_type ?? issue?.type;
+  if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
+  if (present(type)) drawer.append(drawerRow('Type', type));
+  if (present(issue?.status)) drawer.append(drawerRow('Status', issue.status));
+  if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
+  if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
+  if (present(issue?.created_by)) drawer.append(drawerRow('Created by', issue.created_by));
+  if (present(issue?.description)) drawer.append(drawerRow('Description', issue.description));
+  if (present(issue?.notes)) drawer.append(drawerRow('Notes', issue.notes));
+  if (Array.isArray(issue?.labels) && issue.labels.length) drawer.append(drawerRow('Labels', issue.labels.join(', ')));
+  if (present(issue?.created_at)) drawer.append(drawerRow('Created', issue.created_at));
+  if (present(issue?.updated_at)) drawer.append(drawerRow('Updated', issue.updated_at));
+  if (present(issue?.started_at)) drawer.append(drawerRow('Started', issue.started_at));
+  if (present(issue?.closed_at)) drawer.append(drawerRow('Closed', issue.closed_at));
+  const { closeReason } = drawerFields(issue);
+  if (present(closeReason)) drawer.append(drawerRow('Close reason', closeReason));
+
+  const blockers = dependencyRecords(issue);
+  if (blockers.length) {
+    const headingEl = document.createElement('h3');
+    headingEl.textContent = 'Dependencies';
+    drawer.append(headingEl);
+    for (const dep of blockers) {
+      const label = present(dep.targetTitle) ? `${dep.targetId} (${dep.targetTitle})` : String(dep.targetId);
+      drawer.append(drawerRow(present(dep.kind) ? String(dep.kind) : 'depends on', label));
+    }
+  }
+
+  // Edit controls: only what PATCH accepts. `closed` is not an option.
+  const editForm = document.createElement('form');
+  editForm.className = 'form';
+  const statusSelect = document.createElement('select');
+  statusSelect.id = 'drawer-status';
+  for (const entry of drawerStatusOptions(issue?.status)) {
+    const option = document.createElement('option');
+    option.value = entry.value;
+    option.textContent = entry.value;
+    if (entry.displayOnly) option.disabled = true;
+    statusSelect.append(option);
+  }
+  statusSelect.value = present(issue?.status) ? String(issue.status) : 'open';
+  editForm.append(field('Status', statusSelect));
+  const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
+  editForm.append(field('Labels', labelsInput));
+  const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
+  editForm.append(field('Assignee', assigneeInput));
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'btn btn-primary';
+  save.textContent = 'Save changes';
+  editForm.append(save);
+  editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const labels = labelsInput.value.split(',').map((label) => label.trim()).filter(Boolean);
+    const body = patchBody(
+      { status: statusSelect.value, labels, assignee: assigneeInput.value },
+      { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
+    );
+    if (!Object.keys(body).length) return;
+    await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard });
+  });
+  drawer.append(editForm);
+
+  const closeSection = document.createElement('form');
+  closeSection.className = 'form';
+  const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
+  closeSection.append(field('Close reason', reasonInput));
+  const closeButton = document.createElement('button');
+  closeButton.type = 'submit';
+  closeButton.className = 'btn';
+  closeButton.textContent = 'Close issue';
+  closeSection.append(closeButton);
+  closeSection.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const reason = reasonInput.value.trim();
+    await performAction(
+      { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
+      { refresh: async () => { closeOverlays(); await load(); } },
+    );
+  });
+  drawer.append(closeSection);
+  if (wasHidden && typeof close.focus === 'function') close.focus();
+}
+
+function renderNewForm() {
+  const form = document.getElementById('new-form');
+  if (!form || form.childElementCount) return;
+  form.replaceChildren();
+  const heading = document.createElement('h2');
+  heading.textContent = 'New issue';
+  form.append(heading);
+  const body = document.createElement('form');
+  body.className = 'form';
+  const title = textInput('new-title', '', 'Title');
+  body.append(field('Title', title));
+  const description = document.createElement('textarea');
+  description.id = 'new-description';
+  body.append(field('Description', description));
+  const type = textInput('new-type', '', 'Type');
+  body.append(field('Type', type));
+  const priority = textInput('new-priority', '', 'Priority');
+  body.append(field('Priority', priority));
+  const labels = textInput('new-labels', '', 'Comma-separated labels');
+  body.append(field('Labels', labels));
+  const assignee = textInput('new-assignee', '', 'Assignee');
+  body.append(field('Assignee', assignee));
+  const notes = document.createElement('textarea');
+  notes.id = 'new-notes';
+  body.append(field('Notes', notes));
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'btn btn-primary';
+  submit.textContent = 'Create issue';
+  body.append(submit);
+  body.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = {
+      title: title.value,
+      description: description.value,
+      type: type.value,
+      priority: priority.value,
+      labels: labels.value,
+      assignee: assignee.value,
+      notes: notes.value,
+    };
+    const payload = createBody(values);
+    if (!payload.title) {
+      showActionError('A title is required.');
+      return;
+    }
+    // The refresh runs only on success, so clearing here keeps the
+    // entered values on 422/401 (performAction returns before refresh).
+    await performAction({ kind: 'create', body: payload }, {
+      refresh: async () => {
+        title.value = '';
+        description.value = '';
+        type.value = '';
+        priority.value = '';
+        labels.value = '';
+        assignee.value = '';
+        notes.value = '';
+        closeOverlays();
+        await load();
+      },
+    });
+  });
+  form.append(body);
+}
+
+function showView(view) {
+  state.view = view;
+  for (const name of ['board', 'graph', 'needs-you']) {
+    const section = document.getElementById(`view-${name}`);
+    if (section) section.hidden = name !== view;
+  }
+  for (const button of document.querySelectorAll('.view-btn')) {
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function openNew() {
+  if (typeof document !== 'undefined' && document.activeElement instanceof Element) {
+    state.invoker = document.activeElement;
+  }
+  // The sheet and the drawer never stack: opening New closes the drawer.
+  state.drawerId = undefined;
+  const drawer = document.getElementById('drawer');
+  if (drawer) drawer.hidden = true;
+  renderNewForm();
+  const form = document.getElementById('new-form');
+  if (form) {
+    form.hidden = false;
+    document.getElementById('new-title')?.focus();
+  }
+}
+
+function closeOverlays() {
+  state.drawerId = undefined;
+  for (const id of ['drawer', 'new-form']) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
+  if (state.invoker && typeof document !== 'undefined' && document.contains(state.invoker)) {
+    state.invoker.focus();
+  }
+  state.invoker = undefined;
+}
+
+function toggleTheme() {
+  if (typeof BoardMode === 'undefined') return;
+  const saved = BoardMode.saved();
+  if (saved === 'light') BoardMode.choose('dark');
+  else if (saved === 'dark') BoardMode.choose('system');
+  else {
+    const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    BoardMode.choose(systemDark ? 'light' : 'dark');
+  }
+}
+
+function wire() {
+  let searchTimer;
+  const search = document.getElementById('search');
+  if (search) {
+    search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.filters = currentFilters();
+        render();
+      }, SEARCH_DEBOUNCE_MS);
+    });
+  }
+  for (const id of ['filter-status', 'filter-type', 'filter-epic']) {
+    document.getElementById(id)?.addEventListener('change', () => {
+      state.filters = currentFilters();
+      render();
+    });
+  }
+  const boardEl = document.getElementById('board');
+  if (boardEl) {
+    const dropSection = (event) => event.target?.closest?.('.column');
+    boardEl.addEventListener('dragover', (event) => {
+      const section = dropSection(event);
+      if (section && isDroppableColumn(section.dataset.column)) {
+        event.preventDefault();
+        section.classList.add('drop-target');
+      }
+    });
+    boardEl.addEventListener('dragleave', (event) => {
+      const section = dropSection(event);
+      // Moving between a column's children fires dragleave on the
+      // column too; only clear the highlight when the pointer really
+      // leaves the column.
+      if (section && event.relatedTarget instanceof Node && section.contains(event.relatedTarget)) return;
+      section?.classList.remove('drop-target');
+    });
+    boardEl.addEventListener('drop', async (event) => {
+      const section = dropSection(event);
+      if (!section || !isDroppableColumn(section.dataset.column)) return;
+      event.preventDefault();
+      section.classList.remove('drop-target');
+      const id = event.dataTransfer?.getData('text/plain') ?? '';
+      const issue = state.issues.find((entry) => String(entry.id) === id);
+      if (!issue) return;
+      const action = dropAction(section.dataset.column, issue);
+      if (!action) return;
+      await performAction({ ...action, id: issue.id, target: section.dataset.column });
+    });
+  }
+  showPendingBanner();
+  document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
+  document.getElementById('new-issue')?.addEventListener('click', openNew);
+  document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
+  for (const button of document.querySelectorAll('.view-btn')) {
+    button.addEventListener('click', () => showView(button.dataset.view));
+  }
+  document.addEventListener('keydown', (event) => {
+    const target = event.target;
+    const typing = target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
+    if (event.key === 'Escape') {
+      closeOverlays();
+      return;
+    }
+    if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      document.getElementById('search')?.focus();
+    } else if (event.key === 'n') {
+      openNew();
+    }
+  });
+  const needsYouContainer = document.getElementById('needs-you');
+  if (needsYouContainer && needsYouContainer.childElementCount === 0) {
+    needsYouContainer.append(emptyState('No issues yet'));
+  }
+}
+
+function init() {
+  wire();
+  void load();
+  setInterval(() => { void load(); }, REFRESH_INTERVAL_MS);
+}
+
+if (typeof document !== 'undefined') {
+  init();
+}

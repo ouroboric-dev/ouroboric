@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue } from '../js/page.js';
+
+function issue(overrides = {}) {
+  return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
+}
+
+function byIdOf(issues) {
+  return new Map(issues.map((i) => [i.id, i]));
+}
+
+test('cardModel on a bare issue has no counts and no epic progress', () => {
+  const model = cardModel(issue(), new Map());
+  assert.equal(model.id, 'ou-1');
+  assert.equal(model.title, 'First issue');
+  assert.equal(model.type, undefined);
+  assert.equal(model.priority, undefined);
+  assert.equal(model.assignee, undefined);
+  assert.equal(model.labels, undefined);
+  assert.equal(model.dependencyCount, undefined);
+  assert.equal(model.dependentCount, undefined);
+  assert.equal('epicProgress' in model, false);
+});
+
+test('cardModel passes counts and fields through when present', () => {
+  const model = cardModel(
+    issue({
+      issue_type: 'bug',
+      priority: 1,
+      assignee: 'someone',
+      labels: ['ui'],
+      dependency_count: 2,
+      dependent_count: 0,
+    }),
+    new Map(),
+  );
+  assert.equal(model.type, 'bug');
+  assert.equal(model.priority, 1);
+  assert.equal(model.assignee, 'someone');
+  assert.deepEqual(model.labels, ['ui']);
+  assert.equal(model.dependencyCount, 2);
+  assert.equal(model.dependentCount, 0);
+});
+
+test('cardModel computes epic progress from children in byId', () => {
+  const epic = issue({ id: 'epic', issue_type: 'epic', status: 'open' });
+  const children = [
+    issue({ id: 'c1', parent: 'epic', status: 'closed' }),
+    issue({ id: 'c2', parent: 'epic', status: 'closed' }),
+    issue({ id: 'c3', parent: 'epic', status: 'open' }),
+    issue({ id: 'other', parent: 'elsewhere', status: 'closed' }),
+  ];
+  const byId = byIdOf([epic, ...children]);
+  assert.deepEqual(cardModel(epic, byId).epicProgress, { closed: 2, total: 3 });
+});
+
+test('cardModel has no epic progress for an epic without children or a non-epic', () => {
+  assert.equal('epicProgress' in cardModel(issue({ id: 'epic', issue_type: 'epic' }), new Map()), false);
+  const child = issue({ id: 'c1', parent: 'epic', status: 'closed' });
+  const byId = byIdOf([issue({ id: 'epic', issue_type: 'epic' }), child]);
+  assert.equal('epicProgress' in cardModel(issue({ id: 'task', issue_type: 'task', parent: 'epic' }), byId), false);
+});
+
+test('cardModel passes the parent id through when present', () => {
+  assert.equal(cardModel(issue({ parent: 'epic-1' }), new Map()).parent, 'epic-1');
+  assert.equal('parent' in cardModel(issue(), new Map()), false);
+});
+
+test('the periodic refresh interval is 60 seconds', () => {
+  assert.equal(REFRESH_INTERVAL_MS, 60_000);
+});
+
+test('syncFilterValue keeps a current value still present and clears a stale one', () => {
+  assert.equal(syncFilterValue(['open', 'closed'], 'closed'), 'closed');
+  assert.equal(syncFilterValue(['open'], 'closed'), '');
+  assert.equal(syncFilterValue(['open'], ''), '');
+  assert.equal(syncFilterValue([], 'open'), '');
+});
+
+test('drawerStatusOptions prepends an unknown or closed status as a display-only option', () => {
+  assert.deepEqual(drawerStatusOptions('closed').map((entry) => [entry.value, entry.displayOnly]), [
+    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['blocked', false], ['deferred', false], ['pinned', false], ['review', false],
+  ]);
+  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.equal(drawerStatusOptions('triaged')[0].displayOnly, true);
+  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+});
+
+test('groupByColumn orders columns and inserts unknown statuses between review and blocked', () => {
+  const blocker = issue({ id: 'blocker', status: 'open' });
+  const issues = [
+    issue({ id: 'backlog', status: 'deferred' }),
+    issue({ id: 'pinned', status: 'pinned' }),
+    issue({ id: 'ready', status: 'open' }),
+    issue({ id: 'in-progress', status: 'in_progress' }),
+    issue({ id: 'review', status: 'review' }),
+    issue({ id: 'triaged', status: 'triaged' }),
+    issue({ id: 'blocked', status: 'open', dependencies: [{ issue_id: 'blocked', depends_on_id: 'blocker', type: 'blocks' }] }),
+    issue({ id: 'done', status: 'closed' }),
+    blocker,
+  ];
+  const groups = groupByColumn(issues, byIdOf(issues));
+  assert.deepEqual(
+    [...groups.keys()],
+    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'status:triaged', 'blocked', 'done'],
+  );
+  assert.deepEqual(groups.get('ready').map((i) => i.id), ['ready', 'blocker']);
+  assert.deepEqual(groups.get('blocked').map((i) => i.id), ['blocked']);
+  assert.deepEqual(groups.get('status:triaged').map((i) => i.id), ['triaged']);
+});
+
+test('groupByColumn includes every column even when empty', () => {
+  const groups = groupByColumn([], new Map());
+  assert.deepEqual(
+    [...groups.keys()],
+    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'blocked', 'done'],
+  );
+  for (const column of groups.values()) assert.deepEqual(column, []);
+});
+
+test('a derived-blocked card resolves to the blocked tone, not its raw status tone', () => {
+  const blocker = issue({ id: 'blocker', status: 'open' });
+  const blocked = issue({
+    id: 'waiting',
+    status: 'open',
+    dependencies: [{ issue_id: 'waiting', depends_on_id: 'blocker', type: 'blocks' }],
+  });
+  const byId = byIdOf([blocker, blocked]);
+  assert.equal(statusTone(blocked.status), 'muted');
+  assert.equal(effectiveStatus(blocked, byId), 'blocked');
+  assert.equal(statusTone(effectiveStatus(blocked, byId)), 'warn');
+  // A raw blocked status and an unblocked issue keep their own status.
+  assert.equal(effectiveStatus(issue({ status: 'blocked' }), byId), 'blocked');
+  assert.equal(effectiveStatus(blocker, byId), 'open');
+  assert.equal(effectiveStatus(issue({ status: 'closed' }), byId), 'closed');
+});
+
+test('statusTone uses the pinned mapping and never crit', () => {
+  assert.equal(statusTone('closed'), 'ok');
+  assert.equal(statusTone('blocked'), 'warn');
+  for (const status of ['in_progress', 'hooked', 'review']) {
+    assert.equal(statusTone(status), 'accent', status);
+  }
+  for (const status of ['open', 'ready', 'deferred', 'pinned', 'triaged', 'unknown']) {
+    assert.equal(statusTone(status), 'muted', status);
+  }
+  assert.notEqual(statusTone('blocked'), 'crit');
+});

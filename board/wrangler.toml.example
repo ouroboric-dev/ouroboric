@@ -23,6 +23,10 @@ BOARD_CACHE_TTL = "30"
 # with real identities.
 BOARD_ACTORS = '{"founder@example.test": "founder"}'
 
+[assets]
+directory = "./ui"
+run_worker_first = ["/api/*"]
+
 # The Container binding is deployment-specific: point wrangler at
 # ./container/Containerfile (see board/container/Containerfile) and
 # declare the instance, its /data volume and the read-only /tmp/.dolt
