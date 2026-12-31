@@ -3,21 +3,20 @@
 # model server, with made-up replies. No GPU, no model server of the host, no model, no credentials, no money.
 #   ygg-smoke-pi.sh [--build] [--folder DIR] [--yggdrasil DIR] [--any-ygg]
 # The script starts a stand-in server of its own (testdata/pi/standin.py, Python standard library, in a container of
-# its own) on an internal network of its own, and writes a model list, in the form of the operator's, that names it:
-# the server's name and network, the gate's port, a host port on 127.0.0.1 for the router, and one model, `standin`. A
-# role `{ agent: pi, model: local/standin }` therefore reaches it as the sandbox reaches the real model server, through
-# Odin's own path: the list, `models.Ready` (the router's /models and /models/load), the model network joined by the
-# sandbox, the gate's port by name. It never calls the host's model server, loads no model and uses no name or network
-# of it: its names carry this script's process number, and the container and the network are removed whatever the
-# result. The run is one scratch session of the one-node graph testdata/pi/graph, whose output is a ygg.retro/v1; the
+# its own) on an internal network of its own, at a free port of 127.0.0.1, and writes a config with one endpoint,
+# `stand-in`, at that port: unpaid, private, with one model, `standin`. A run file sends every step there. A role
+# `{ agent: pi, model: standin }` therefore reaches it as it reaches a model server of the operator's machine, through
+# the gateway of the run. It never calls the host's model server, loads no model and uses no name or network of it: its
+# names carry this script's process number, and the container and the network are removed whatever the result. The run is one scratch session of the one-node graph testdata/pi/graph, whose output is a ygg.retro/v1; the
 # stand-in answers its first request with one call of the tool `ygg_submit` and would answer a request after the tool's
 # result with plain text.
 # It prints PASS or FAIL for:
 #   - the run ended done (exit 0, the ledger's run_finished is done);
-#   - the ledger has the session of the node `note`, on the adapter pi and the model local/standin, finished, with no
+#   - the ledger has the session of the node `note`, on the adapter pi and the model standin, finished, with no
 #     retry, no refused output and no failure;
 #   - an accepted ygg_submit is in the ledger's run: the document Odin kept for the node is the document the stand-in
 #     sent, and the session's usage was counted;
+#   - ygg asked the endpoint once with its small request, before the session: that is no session;
 #   - `terminate` ended the session: the stand-in saw exactly one request of the session, with the prompt as its last
 #     message and the tool `ygg_submit` listed, and no request after the tool's result; the gate refused nothing;
 #   - the transcript is clean: it is the stream of pi's events, it ends with agent_settled, and holds no error, aborted
@@ -33,7 +32,7 @@
 # pi adapter, no `Pi` pin in the work image or no bridge. --build first builds the sandbox images (the factory layer and
 # the Go realm's stack; many minutes). The ygg is the one from PATH, or YGG_CMD, built from that odin (ygg-build.sh;
 # --any-ygg skips the check). Everything goes to a new folder DIR/smoke-pi-<time>.*, which is kept: the project, the
-# config, the model list, the stand-in's counts (counts.json), the output of the run (run.txt) and report.txt. The
+# config, the run file, the stand-in's counts (counts.json), the output of the run (run.txt) and report.txt. The
 # run's day budget is kept there too, apart from the operator's.
 # Exit 0 every check passed, 1 a check failed, 2 refused before the run (the engine does not answer, a tool, a file or
 # the adapter is missing, the ygg is stale), with nothing started.
@@ -96,7 +95,7 @@ work="$(mktemp -d "$dir/smoke-pi-$(date +%Y%m%d-%H%M%S).XXXX")"
 chmod 755 "$work"
 echo "smoke-pi: made $work"
 project="$work/project"
-mkdir -p "$project" "$work/state" "$work/standin" "$work/models/weights" "$work/models/state"
+mkdir -p "$project" "$work/state" "$work/standin"
 export XDG_STATE_HOME="$work/state"
 git -C "$project" init -q -b main
 printf 'root: true\nowner: example-studio\nvisibility: private\n' >"$project/umbrella.yaml"
@@ -112,25 +111,14 @@ chmod 755 "$work/standin"
 chmod 644 "$work/standin/standin.py" "$work/standin/submit.json"
 
 suffix="$$-$(date +%s)"
-server="smoke-pi-models-$suffix" network="smoke-pi-net-$suffix" gate=8089 model=standin
-host_port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-cat >"$work/models.yaml" <<EOF
-# The model list of the pi smoke: the stand-in server, in the form of the operator's list. Nothing here is the host's.
-server:
-  name: $server
-  network: $network
-  port: $gate
-  host_port: $host_port
-  weights: $work/models/weights
-  state: $work/models/state
-models:
-  $model:
-    file: stand-in.gguf
-    context: 8192
-    output: 2048
-    price: { input: 0.10, output: 0.40 }
-EOF
-role="{ agent: pi, model: local/$model }"
+server="smoke-pi-models-$suffix" network="smoke-pi-net-$suffix" model=standin
+# Two free ports of 127.0.0.1: for the endpoint, and for the counts, which only this script reads.
+read -r gate_port counts_port < <(python3 -I -c 'import socket
+s = [socket.socket() for _ in range(2)]
+for x in s: x.bind(("127.0.0.1", 0))
+print(*(x.getsockname()[1] for x in s))')
+printf 'default: [stand-in]\n' >"$work/serve.yaml"
+role="{ agent: pi, model: $model }"
 cat >"$work/factory.yaml" <<EOF
 mode: unattended
 privacy: strict
@@ -140,6 +128,12 @@ roles:
   implementer: $role
   reviewer: $role
   retrospective: $role
+endpoints:
+  stand-in:
+    url: http://127.0.0.1:$gate_port/v1
+    paid: false
+    private: true
+    models: { $model: { context: 8192, output: 2048 } }
 budget:
   per_run: { tokens: 1000000, turns: 1000 }
   per_day: { tokens: 2000000, turns: 2000 }
@@ -147,8 +141,6 @@ sandbox:
   engine: $engine
 realms:
   dir: $realms_dir
-models:
-  file: $work/models.yaml
 EOF
 
 results=() bad=0 first=""
@@ -187,10 +179,10 @@ fi
 # a memory and a pids limit. A rootless engine without the memory and pids cgroup controllers (cgroups not delegated to the user) refuses
 # the limits; the stand-in then starts without them and the report says so. Nothing else is loosened.
 start_standin() {
-  podman run -d --name "$server" --network "$network" -p "127.0.0.1:$host_port:8080" \
+  podman run -d --name "$server" --network "$network" -p "127.0.0.1:$counts_port:8080" -p "127.0.0.1:$gate_port:8089" \
     --cap-drop=ALL --security-opt no-new-privileges --read-only "$@" \
     -v "$work/standin:/standin:ro" "$image" \
-    python3 -I -B /standin/standin.py --model "$model" --router-port 8080 --gate-port "$gate" --submit-file /standin/submit.json \
+    python3 -I -B /standin/standin.py --model "$model" --counts-port 8080 --gate-port 8089 --submit-file /standin/submit.json \
     >/dev/null
 }
 limits_left_out=0
@@ -199,14 +191,14 @@ if ! start_standin --memory 128m --pids-limit 64 2>/dev/null; then
   limits_left_out=1
   start_standin || refuse "smoke-pi: could not start the stand-in $server on $network"
 fi
-router="http://127.0.0.1:$host_port"
+counts="http://127.0.0.1:$counts_port/counts"
 up=0
 for _ in $(seq 1 60); do
-  if curl -fsS --max-time 2 "$router/models" 2>/dev/null | jq -e --arg m "$model" 'any(.data[]; .id == $m and .status.value == "loaded")' >/dev/null 2>&1; then up=1; break; fi
+  if curl -fsS --max-time 2 "$counts" 2>/dev/null | jq -e --arg m "$model" '.model == $m' >/dev/null 2>&1; then up=1; break; fi
   sleep 0.5
 done
-[ "$up" -eq 1 ] || refuse "smoke-pi: the stand-in $server does not answer at $router/models (see: podman logs $server)"
-echo "smoke-pi: the stand-in $server is on the network $network, the router at $router, the gate at $server:$gate"
+[ "$up" -eq 1 ] || refuse "smoke-pi: the stand-in $server does not answer at $counts (see: podman logs $server)"
+echo "smoke-pi: the stand-in $server is on the network $network; the endpoint is http://127.0.0.1:$gate_port/v1"
 [ "$limits_left_out" -eq 0 ] || note "the engine has no memory or pids controller: the stand-in ran without its memory and pids limits (the rest of its hardening held)"
 
 if [ "$build" -eq 1 ]; then
@@ -214,11 +206,11 @@ if [ "$build" -eq 1 ]; then
 fi
 
 set +e
-eval "$ygg run --project '$project' --config '$work/factory.yaml' --graph '$work/graph' --brief '$data/brief.md' --disposable-clone" </dev/null 2>&1 | tee "$work/run.txt"
+eval "$ygg run --project '$project' --config '$work/factory.yaml' --serve '$work/serve.yaml' --graph '$work/graph' --brief '$data/brief.md' --disposable-clone" </dev/null 2>&1 | tee "$work/run.txt"
 run_rc="${PIPESTATUS[0]}"
 set -e
 R="$(find "$project/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1 || true)"
-curl -fsS --max-time 5 "$router/counts" >"$work/counts.json" 2>/dev/null || : >"$work/counts.json"
+curl -fsS --max-time 5 "$counts" >"$work/counts.json" 2>/dev/null || : >"$work/counts.json"
 ledger="$R/ledger.jsonl"
 [ -n "$R" ] && [ -f "$ledger" ] || ledger=/dev/null
 
@@ -228,8 +220,8 @@ verdict "$rc" "ygg run ended done (exit $run_rc, run ${R##*/}; its output is $wo
 
 node=note
 # shellcheck disable=SC2016 # the $ are jq's
-check "the ledger holds the session of the node $node on the adapter pi and the model local/$model, finished, with no retry, refused output or failure" \
-  jq -e -s --arg n "$node" --arg m "local/$model" '
+check "the ledger holds the session of the node $node on the adapter pi and the model $model, finished, with no retry, refused output or failure" \
+  jq -e -s --arg n "$node" --arg m "$model" '
     any(.[]; .event == "node_started" and ."ygg.node.id" == $n and ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m)
     and any(.[]; .event == "node_finished" and ."ygg.node.id" == $n and ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m)
     and all(.[]; (.event | IN("retry", "output_refused", "node_failed", "run_failed", "run_paused")) | not)' "$ledger"
@@ -240,6 +232,7 @@ submitted() {
     [ "$(jq -S -c . "$R/outputs/$node.json")" = "$(jq -S -c . "$data/submit.json")" ]
 }
 check "an accepted ygg_submit is in the run: the document Odin kept for $node is the stand-in's, and the session's usage was counted" submitted
+check "ygg asked the endpoint once with its small request, before the session" jq -e '.small == 1' "$work/counts.json"
 # shellcheck disable=SC2016
 check "terminate ended the session: the stand-in saw 1 request of it (the prompt last, ygg_submit listed), none after the tool's result, and the gate refused nothing" \
   jq -e '.refused == 0 and .total == 1 and (.sessions | length) == 1
