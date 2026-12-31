@@ -34,7 +34,10 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
   openRef.current = open;
 
   useEffect(() => {
-    if (open) setQuery("");
+    if (open) {
+      setQuery("");
+      inputRef.current?.focus();
+    }
   }, [open]);
 
   useEffect(() => {
@@ -79,6 +82,7 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
           <div className="flex items-center border-b border-border px-3">
             <Command.Input
               ref={inputRef}
+              autoFocus
               value={query}
               onValueChange={setQuery}
               placeholder="Search issues, views, actions…"

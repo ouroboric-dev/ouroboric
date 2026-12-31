@@ -3,7 +3,7 @@ import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, type 
 import { useDroppable } from "@dnd-kit/core";
 import { useCloseIssue, useIssues, useUpdateIssue } from "../api/hooks";
 import { ApiError, isSignInNeeded } from "../api/client";
-import { COLUMNS, columnOf, displayStatus, dropAction, filterIssues, isDroppableColumn, mergeEmptyRails } from "../model/model";
+import { COLUMNS, columnOf, displayStatus, dropAction, effectiveStatus, filterIssues, isDroppableColumn, mergeEmptyRails } from "../model/model";
 import type { Issue } from "../model/types";
 import { useUiStore, hasActiveFilters } from "../store/ui";
 import { Drawer } from "../components/Drawer";
@@ -14,6 +14,12 @@ import { Label } from "../components/ui/label";
 
 function sortCards(a: Issue, b: Issue): number {
   return (Number(a.priority ?? 2) - Number(b.priority ?? 2)) || String(a.id).localeCompare(String(b.id));
+}
+
+/** Number of distinct filter facets currently set (labels count as one). */
+export function activeFilterCount(filters: { q: string; status: string; type: string; priority: string; assignee: string; epic: string; labels: readonly string[] }): number {
+  return [filters.q, filters.status, filters.type, filters.priority, filters.assignee, filters.epic].filter(Boolean).length
+    + (filters.labels.length ? 1 : 0);
 }
 
 function columnName(key: string): string {
@@ -27,8 +33,11 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
   const droppable = isDroppableColumn(columnKey);
   const { setNodeRef, isOver: innerOver } = useDroppable({ id: columnKey, disabled: !droppable });
   const over = isOver || innerOver;
+  // The merged empty Backlog+Pinned "Other" rail is a placeholder, not a
+  // working column: slim it so it does not claim a full column's width.
+  const slim = columnKey === "other" && issues.length === 0;
   return (
-    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex min-w-72 flex-1 flex-col rounded-lg border border-border bg-surface">
+    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className={slim ? "flex w-48 max-w-48 shrink-0 flex-col rounded-lg border border-control-border bg-surface" : "flex min-w-72 flex-1 flex-col rounded-lg border border-control-border bg-surface"}>
       <div className="flex items-center justify-between px-3 py-2">
         <h2 className="font-medium">{columnName(columnKey)}</h2>
         <span className="text-small text-muted">{issues.length}</span>
@@ -65,6 +74,12 @@ export function Board() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [overId, setOverId] = useState<string | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  function onRailScroll() {
+    const rail = railRef.current;
+    if (rail) setCanScrollRight(rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 1);
+  }
   // Drag-to-Done Undo banner. Clearing rule: only on Undo, on Dismiss, or
   // when the list shows the closed issue as non-closed after having shown
   // it closed (i.e. it was reopened). Never on a refetch itself: a write
@@ -76,7 +91,7 @@ export function Board() {
 
   const issues = query.data ?? [];
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
-  const visible = useMemo(() => filterIssues(issues, filters), [issues, filters]);
+  const visible = useMemo(() => filterIssues(issues, filters, byId), [issues, filters, byId]);
   const groups = useMemo(() => {
     const buckets = new Map<string, Issue[]>();
     const unknownKeys: string[] = [];
@@ -156,35 +171,37 @@ export function Board() {
         </div>
       ) : null}
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="flex flex-col gap-1"><Label htmlFor="board-q">Search</Label><Input id="board-q" value={filters.q} onChange={(e) => setFilter("q", e.target.value)} placeholder="Search" /></div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-status">Status</Label>
-          <select id="board-status" value={filters.status} onChange={(e) => setFilter("status", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+      <div data-filter-row="1" className="mt-4 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-q">Search</Label><Input id="board-q" value={filters.q} onChange={(e) => setFilter("q", e.target.value)} placeholder="Search" /></div>
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-status">Status</Label>
+          <select id="board-status" value={filters.status} onChange={(e) => setFilter("status", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
             <option value="">All statuses</option>
-            {[...new Set(issues.map((i) => displayStatus(i.status)))].filter(Boolean).map((label) => <option key={label} value={label}>{label}</option>)}
+            {[...new Set(issues.map((i) => displayStatus(effectiveStatus(i, byId))))].filter(Boolean).map((label) => <option key={label} value={label}>{label}</option>)}
           </select>
         </div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-type">Type</Label>
-          <select id="board-type" value={filters.type} onChange={(e) => setFilter("type", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-type">Type</Label>
+          <select id="board-type" value={filters.type} onChange={(e) => setFilter("type", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
             <option value="">All types</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-priority">Priority</Label>
-          <select id="board-priority" value={filters.priority} onChange={(e) => setFilter("priority", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-priority">Priority</Label>
+          <select id="board-priority" value={filters.priority} onChange={(e) => setFilter("priority", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
             <option value="">All priorities</option>{[0, 1, 2, 3, 4].map((p) => <option key={p} value={String(p)}>P{p}</option>)}
           </select>
         </div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-assignee">Assignee</Label>
-          <select id="board-assignee" value={filters.assignee} onChange={(e) => setFilter("assignee", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+      </div>
+      <div data-filter-row="2" className="mt-3 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-assignee">Assignee</Label>
+          <select id="board-assignee" value={filters.assignee} onChange={(e) => setFilter("assignee", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
             <option value="">All assignees</option>{assignees.map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-labels">Labels</Label>
-          <Input id="board-labels" value={filters.labels.join(", ")} onChange={(e) => setFilter("labels", e.target.value.split(",").map((l) => l.trim()).filter(Boolean))} placeholder="Comma-separated labels" list="board-label-suggestions" />
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-labels">Labels</Label>
+          <Input id="board-labels" className="min-w-0 max-w-full" value={filters.labels.join(", ")} onChange={(e) => setFilter("labels", e.target.value.split(",").map((l) => l.trim()).filter(Boolean))} placeholder="Comma-separated labels" list="board-label-suggestions" />
           <datalist id="board-label-suggestions">{allLabels.map((l) => <option key={l} value={l} />)}</datalist>
         </div>
-        <div className="flex flex-col gap-1"><Label htmlFor="board-epic">Epic</Label>
-          <select id="board-epic" value={filters.epic} onChange={(e) => setFilter("epic", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+        <div className="flex min-w-0 flex-col gap-1"><Label htmlFor="board-epic">Epic</Label>
+          <select id="board-epic" value={filters.epic} onChange={(e) => setFilter("epic", e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
             <option value="">All epics</option>{epics.map((e) => <option key={e.id} value={e.id}>{e.id} · {e.title ?? e.id}</option>)}
           </select>
         </div>
@@ -193,7 +210,7 @@ export function Board() {
           {active ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
         </div>
       </div>
-      {active ? <p aria-live="polite" className="mt-2 text-small text-muted"> · {visible.length} of {issues.length} issues</p> : null}
+      {active ? <p aria-live="polite" className="mt-2 text-small text-muted">{activeFilterCount(filters)} filter{activeFilterCount(filters) === 1 ? "" : "s"} active · {visible.length} of {issues.length} issues</p> : null}
 
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
 
@@ -206,10 +223,17 @@ export function Board() {
 
       {!query.isPending && !(query.isError && query.data === undefined) && !(visible.length === 0 && issues.length > 0 && active) ? (
         <DndContext sensors={sensors} onDragOver={onDragOver} onDragEnd={onDragEnd}>
-          <div className="mt-4 flex gap-3 overflow-x-auto pb-4">
-            {[...merged.entries()].filter(([key]) => key !== "done" || showDone).map(([key, columnIssues]) => (
-              <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
-            ))}
+          <div className="relative">
+            <div ref={railRef} data-testid="board-rail" onScroll={onRailScroll} className="mt-4 flex gap-3 overflow-x-auto pb-4">
+              {[...merged.entries()].filter(([key]) => key !== "done" || showDone).map(([key, columnIssues]) => (
+                <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
+              ))}
+            </div>
+            {canScrollRight ? (
+              <div data-testid="board-scroll-hint" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-bg to-transparent pr-3 pl-8">
+                <span className="text-muted">Scroll →</span>
+              </div>
+            ) : null}
           </div>
         </DndContext>
       ) : null}
