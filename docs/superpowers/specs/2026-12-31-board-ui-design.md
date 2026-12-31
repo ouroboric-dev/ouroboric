@@ -377,25 +377,55 @@ the `422` message from the API when the create is refused.
 Mode: **Operate** — the visitor completes a task, so scanability and
 consistency lead over expression.
 
-- The UI uses the brand tokens, copied with `scripts/tokens-copy.sh`
-  into `board/ui/tokens.css`, never re-declared by hand. Light is the
-  default; dark applies under `prefers-color-scheme: dark` and under
+- The UI uses the company brand (`docs/7-branding/`) and reinvents
+  none of it. Colours, type, spacing, radii, motion, shadows, focus
+  and target sizes come only from the brand tokens, copied with
+  `scripts/tokens-copy.sh` into `board/ui/tokens.css`, never
+  re-declared by hand. `board/DESIGN.md` carries the brand blocks
+  written by `scripts/brand_copy.py`. Light is the default; dark
+  applies under `prefers-color-scheme: dark` and under
   `data-theme="dark"`, with a manual toggle stored in `localStorage`.
   The toggle follows the `mode.js` pattern of Odin's graphserve pages.
-- Headings use the heading face; body text uses the body face; ids,
-  statuses and counts use the mono face. The wordmark face is used for
-  the logo only. The accent colour marks the primary action (New) and
-  the active column; it is not used as decoration on cards.
-- Status colours follow the category, not the hex values of any other
-  tool: done (closed), wip (in progress, hooked, review), blocked,
-  frozen (deferred, pinned) and active (open, ready and unknown
-  statuses). Colours
-  are chosen from the token palette so every text-on-surface pair
-  passes the contrast minima recorded in
-  `docs/7-branding/identity/board.md`.
+- Fonts are the brand's self-hosted variable woff2 files (Inter,
+  JetBrains Mono, Literata), copied into `board/ui/fonts/` and
+  declared with `@font-face`; never a font CDN and never a
+  fallback-only stack. No Cinzel file is shipped: the wordmark face
+  is used only through the logo SVG. Headings use the heading face;
+  body text uses the body face; ids, statuses and counts use the
+  mono face. The accent colour marks the primary action (New) and
+  the active view and column; it is not used as decoration on cards.
+- Icons are Lucide 1.89.0 outline SVGs copied verbatim from
+  `docs/7-branding/identity/icons/`, rendered at 16, 20 or 24 px
+  in the colour of the surrounding text and hidden from assistive
+  technology. No emoji, no character standing in for an icon, no
+  hand-drawn icon, no other icon set. The logo is the horizontal
+  light/dark files and the favicon files from
+  `docs/7-branding/identity/logo/`, used as they are.
+- The brand's named rules bind the build: Midnight-on-Orange (text
+  and icons on an accent fill use `on-accent`, never white; orange
+  text uses `accent-text`); the One Gate Rule (orange marks the
+  brand, the primary action and the active view/column only —
+  errors use `crit`, warnings `warn`, passed `ok`); the Masthead
+  Rule (no Cinzel in headings, controls or running text); the
+  No-Fake-Style Rule (`font-synthesis: none`); the Scale Rule
+  (only token spacing, radii, motion and breakpoints — no 4 px
+  step, no pills); the Floor Rule (pointer targets at least 32 px,
+  touch targets at least 44 px, a 2 px focus ring, reduced motion);
+  the Tone-First Rule (cards rise to `surface` with `shadow-card`;
+  only floating elements take `shadow-overlay` plus a border); the
+  Latin-First Rule (no runes in the UI).
+- Status colours follow the category, not the hex values of any
+  other tool: done (closed) → `ok`; blocked → `warn` (blocked is
+  not failed, so never `crit`); wip (in progress, hooked, review)
+  → `accent-text`; frozen (deferred, pinned) and active (open,
+  ready and unknown statuses) → `muted`. A dot is decorative: the
+  status text is always rendered beside it. Colours are chosen
+  from the token palette so every text-on-surface pair passes the
+  contrast minima recorded in `docs/7-branding/identity/board.md`.
 - The layout is responsive: columns scroll horizontally below the
   width where five columns fit, and the drawer becomes a full-screen
-  sheet on narrow screens. Touch targets are at least 44 pixels.
+  sheet on narrow screens. Pointer targets are at least 32 pixels
+  and touch targets at least 44 pixels.
 
 ## 12. Delivery and tests
 
