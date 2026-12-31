@@ -93,6 +93,11 @@ describe("Markdown safe subset", () => {
     expect(headings[3].className).toContain("text-body");
     expect(headings[3].className).toContain("font-medium");
   });
+  it("gives headings top rhythm and caps the prose measure", () => {
+    const { container } = render(<Markdown text={"Intro\n\n# Heading\n\nBody"} />);
+    expect(container.firstElementChild?.className).toContain("max-w-[70ch]");
+    expect(screen.getByRole("heading", { name: "Heading" }).className).toContain("mt-6");
+  });
   it("wraps long inline code", () => {
     const { container } = render(<Markdown text={"`a-very-long-token`" } />);
     expect(container.querySelector("code")?.className).toContain("break-words");
