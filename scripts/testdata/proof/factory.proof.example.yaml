@@ -1,26 +1,34 @@
 # The factory.yaml of a proof run (v0-H19 to v0-H23), with the places between two at signs that
 # scripts/ygg-proof-run.sh fills from its flags. It never writes your factory.yaml. No credential is ever in this
-# file: ygg takes each from the environment (the script's --env file, when there is one, or your shell). A "usd" line is written only when a role pays per token (an opencode role):
-# the caps then count what the API billed, not the cost figure of a subscription's sessions. The reviewer's
-# "designer" role designs one screen of the UI (default: the planner's model, reasoning low; a local model sets none). The reviewer's
-# "reasoning" is the effort it asks for (a claude-code agent ignores it); "images: true" is written only when the operator says the
-# opencode reviewer's model reads images. The "retrospective" role writes the run's
+# file: ygg takes each from the environment (the script's --env file, when there is one, or your shell). The caps count
+# what the API billed ("usd"), not the cost figure of a subscription's sessions. The "designer" role designs one screen of
+# the UI (default: the planner's model, reasoning low). The reviewer's "reasoning" is the effort it asks for; what the
+# endpoint gets of it, `ygg run --dry-run` says. The "retrospective" role writes the run's
 # retrospective; a factory whose graph has no such node ignores a role no node uses. A line
 # "gates: { escalation: stop }" is added after the grader section only with --escalation-stop: the run then stops at
 # a task's loop that gave up, and gives no task up there.
 mode: @MODE@
 privacy: strict
+# With --serve, the endpoints of the operator's own factory.yaml stand at the end of the file in the place of these.
 # No credential has a command here: the script's output filter hides only the values of the credentials file and of your
 # shell (see docs/2-engineering/host-setup.md).
+endpoints:
+  claude: {}
+  openrouter:
+    models:
+      # Example values: take the sizes, the efforts and the price (dollars per million tokens) from the model's page. The
+      # usd caps count with this price, and ygg doctor says when the public list has another one.
+      qwen3.8-27b:
+        { as: qwen/qwen3.8-27b, context: 131072, output: 32768, images: true, efforts: [low, medium, high], price: { input: 0.06, output: 1.96, cache_read: 0.059 } }
 roles:
   planner: { agent: @PLANNER_AGENT@, model: @PLANNER_MODEL@ }
-  designer: { agent: @DESIGNER_AGENT@, model: @DESIGNER_MODEL@@DESIGNER_REASONING@ }
+  designer: { agent: @DESIGNER_AGENT@, model: @DESIGNER_MODEL@, reasoning: low }
   implementer: { agent: @IMPLEMENTER_AGENT@, model: @IMPLEMENTER_MODEL@ }
-  reviewer: { agent: @REVIEWER_AGENT@, model: @REVIEWER_MODEL@@REVIEWER_REASONING@@REVIEWER_IMAGES@ }
+  reviewer: { agent: @REVIEWER_AGENT@, model: @REVIEWER_MODEL@, reasoning: @REVIEWER_REASONING@ }
   retrospective: { agent: @RETRO_AGENT@, model: @RETRO_MODEL@ }
 budget:
-  per_run: { tokens: @RUN_TOKENS@, turns: @RUN_TURNS@@RUN_USD@ }
-  per_day: { tokens: @DAY_TOKENS@, turns: @DAY_TURNS@@DAY_USD@ }
+  per_run: { tokens: @RUN_TOKENS@, turns: @RUN_TURNS@, usd: @RUN_USD@ }
+  per_day: { tokens: @DAY_TOKENS@, turns: @DAY_TURNS@, usd: @DAY_USD@ }
 sandbox:
   engine: @ENGINE@
 realms:

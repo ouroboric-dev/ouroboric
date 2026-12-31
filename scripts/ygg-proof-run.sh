@@ -7,32 +7,30 @@
 #   ygg-proof-run.sh --name NAME [--mode key-points|unattended|step-by-step] [--planner AGENT:MODEL] [--designer AGENT:MODEL]
 #                    [--implementer AGENT:MODEL] [--reviewer AGENT:MODEL]
 #                    [--retro-agent AGENT] [--retro-model MODEL]
-#                    [--models FILE] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop]
+#                    [--serve WHERE] [--reviewer-reasoning low|medium|high|off] [--escalation-stop]
 #                    [--run-turns N] [--run-tokens N] [--run-usd N]
 #                    [--day-turns N] [--day-tokens N] [--day-usd N] [--baseline RUN_ID] [--dry-run] [--build]
 #                    [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]
 #   ygg-proof-run.sh --continue RUN_ID (--approve GATE [--note TEXT | --decisions FILE] |
 #                    --reject GATE (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])
 #                    [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]
-# AGENT is claude-code, opencode or pi; an opencode or pi MODEL is openrouter/<model> or local/<name> (a model of the operator's
-# model list, served by scripts/ygg-models.sh); a MODEL has only A-Za-z0-9._/:- because it goes into a YAML line. Defaults: key-points; planner and implementer claude-code:sonnet; reviewer
-# opencode:openrouter/qwen/qwen3.8-27b with --reviewer-reasoning medium (the reviewer role's reasoning effort: a
-# Qwen reviewer at the default high stalled a whole session in the rehearsal; a claude-code agent ignores the
-# setting, and the line is written for every agent); the retrospective role claude-code:opus (--retro-agent and
+# AGENT is claude-code, opencode or pi, and MODEL is the name that the endpoints of the config give the model: it says
+# nothing of the place, which --serve says. It has only A-Za-z0-9._- because it goes into a YAML line. Defaults:
+# key-points; planner and implementer claude-code:sonnet; reviewer opencode:qwen3.8-27b with --reviewer-reasoning medium
+# (the reviewer role's reasoning effort: a Qwen reviewer at the default high stalled a whole session in the rehearsal; the
+# line is written for every agent, and ygg says what the endpoint gets of it); the retrospective role claude-code:opus (--retro-agent and
 # --retro-model; the role that writes the run's retrospective); a run 1,500 turns, 12,000,000 tokens, $5; a day 2,000
 # turns, 24,000,000 tokens, $10; --wall 8h; DIR $HOME/ygg-it; FILE factory.env in $YGG_HOME (~/.ygg);
 # --tasks ../mimir; --suites $HOME/ygg-it/hidden-suites; --yggdrasil the umbrella beside this repo.
-# A local role (opencode:local/<name>, for the planner, the implementer, the reviewer or the retrospective) needs
-# --models FILE, the model list: the config then has `models: { file: FILE }`. FILE must exist; a relative path is made
-# absolute from the caller's folder (the config takes a clean absolute path). A local role without --models is refused
-# before anything is made, and so is --models with no local role; so are roles on two different local models (the
-# server holds one). A local role sets no `reasoning` (ygg refuses it), so a
-# local reviewer gets no reasoning line whatever --reviewer-reasoning says, and the plan says so. Only an
-# opencode or pi role on openrouter/... is paid per token: only then does the config have usd lines. It takes
-# OPENROUTER_API_KEY (claude-code takes CLAUDE_CODE_OAUTH_TOKEN; a local role needs no credential).
-# --reviewer-images says the reviewer's model reads images: the role then has `images: true` in factory.yaml (for the
-# screen reviewers of a UI product). Only an opencode reviewer on openrouter/... takes it: claude-code reads images
-# by itself, and a local model's images are not built yet. The dry run prints it. Without the flag the line is left out.
+# --serve WHERE says which of your own endpoints serve the run: names of the endpoints in your DIR/factory.yaml, with commas
+# between, or a run file that names them (an argument with a / or that ends in .yaml or .yml; a relative path is made
+# absolute). It goes to `ygg run --serve`. The `endpoints` block of DIR/factory.yaml then takes the place of the example's,
+# which has claude, and openrouter with the default reviewer's model. Nothing else of your config is taken, and no comment
+# line. A DIR/factory.yaml that is in a git repository, or that a link in one leads to, is refused before anything is made,
+# as ygg refuses it (yggdrasil's lib/ygg-endpoints.sh). THE BLOCK IS KEPT, with your addresses and commands, in
+# DIR/proof-NAME-TIME/factory.yaml, since --continue and the report read it there: the file has mode 600, and is removed
+# when the run can't start with it, and at the end of a dry run. The example's `privacy: strict` wants `private: true` of a server of your own. The usd
+# caps are written whoever serves: an endpoint that bills nothing counts nothing towards them.
 # --escalation-stop writes the line `gates: { escalation: stop }` into factory.yaml: the run then stops at a task's
 # loop that gave up (exit 3) and waits for an approval or a rejection. It is for an unattended run that a person
 # watches: without the line an unattended run gives the task up and goes on (exit 5 at the end), and a run of another
@@ -48,19 +46,22 @@
 #   3. checks the suites folder with `test -d SUITES/TASK/SUITE` and nothing more: it is never listed, read or
 #      searched, and neither it nor the tasks folder is inside the other or inside the project;
 #   4. says when there is no credentials file. FILE is optional: without it ygg takes each credential from this shell's
-#      environment (the config the script writes names no command for one);
+#      environment (the config the script writes names no command for one, but a block of yours, with --serve, can);
 #   5. makes DIR/proof-NAME-TIME/project (a git repository, umbrella.yaml with root: true) and
-#      DIR/proof-NAME-TIME/factory.yaml, filled from scripts/testdata/proof/factory.proof.example.yaml (a "usd"
-#      line only when a role is an opencode role on openrouter, which pays per token).
+#      DIR/proof-NAME-TIME/factory.yaml, filled from scripts/testdata/proof/factory.proof.example.yaml
+#      (private, with --serve).
 #      Then, with --build, it runs `ygg sandbox build --all --config C`, before doctor, which refuses a config whose
 #      gateway image is missing. The build has no credentials file; its output goes the way of the run's (step 7), and a
 #      build that fails stops the script (exit 2);
 #   6. runs `ygg doctor` on that config, with FILE loaded in that subshell as for the run, and prints the plan: what would
 #      run. A config that doctor refuses, a credential that it says is not set, or a FILE that does not load stops the
-#      script (exit 2) before anything is spent. A dry run does not load FILE, so with a FILE it does not judge what is
-#      not set. A dry run builds nothing: with --build it prints the build that the run would start with, and an image
+#      script (exit 2) before anything is spent. With --serve, a credential that is not set is left to `ygg run`: it alone
+#      knows which endpoints the steps use, and it refuses before its first session. A dry run does not load FILE, so with
+#      a FILE it does not judge what is not set. A dry run builds nothing: with --build it prints the build that the run would start with, and an image
 #      that is missing until then is not a fault;
-# --dry-run stops there with exit 0. Without it (v0-T291) the script then
+# --dry-run asks `ygg run --dry-run` who does each step and where, and stops there with exit 0 (2 when ygg refuses the
+# place). It starts no session, but `ygg doctor` of step 6 asks each endpoint of the config that the roles can use for its
+# list of models: with --serve, your own server too. Without --dry-run (v0-T291) the script then
 #   7. runs `ygg run --project P --config C --graph software --brief <task>/instruction.md --mode M` under `timeout --signal=INT --kill-after=2m WALL`, with the credentials
 #      file, when it is there, loaded in that subshell only (never exported by this shell, never in an argument), its
 #      output (credential values removed) shown as it comes and kept in DIR/proof-NAME-TIME/run.txt. A Ctrl-C, a
@@ -76,8 +77,9 @@
 #      its path), ygg-cost.sh on the ledger and ygg-evidence.sh. Everything goes through a filter that replaces the
 #      credentials' exact values, and is added to DIR/proof-NAME-TIME/report.txt (--clip copies this report to the
 #      clipboard). The filter knows the values of FILE and of this shell. It does not know a credential that comes from a
-#      command in the config (one added to factory.yaml by hand before a --continue): ygg holds that one, and only
-#      `ygg run report --redact` hides it;
+#      command in the config (one of your endpoints, with --serve): ygg holds that one, and only `ygg run report --redact`
+#      hides it, in its own part of the report. report.txt and the clipboard have no host and no
+#      address of an endpoint: its name stands there (ygg_endpoints_hide). run.txt and the terminal can have them;
 #      After a run that ended 0 or 5 the script prints the path of record.json and a line for the operator to fill,
 #      `ygg run score RUN --score N --well "..." --wrong "..."`. A stop, a pause or a failure prints neither: that run can
 #      still go on;
@@ -124,30 +126,34 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
 . "$YGG_SCRIPTS/lib/ygg-leaf.sh"
 usage() {
-  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--models FILE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--reviewer-images] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
+  echo "usage: ygg-proof-run.sh --name NAME --design DIR [--mode MODE] [--planner|--designer|--implementer|--reviewer AGENT:MODEL] [--serve WHERE] [--retro-agent AGENT] [--retro-model MODEL] [--reviewer-reasoning low|medium|high|off] [--escalation-stop] [--run-turns|--run-tokens|--run-usd|--day-turns|--day-tokens|--day-usd N] [--baseline RUN_ID] [--dry-run] [--build] [--folder DIR] [--env FILE] [--tasks DIR] [--suites DIR] [--yggdrasil DIR] [--wall TIME] [--clip] [--any-ygg]" >&2
+  echo "       WHERE: names of the endpoints in your DIR/factory.yaml, with commas between, or a run file" >&2
   echo "       ygg-proof-run.sh --continue RUN_ID (--approve GATE [--seen CODE] [--note TEXT | --decisions FILE] | --reject GATE [--seen CODE] (--reason TEXT | --decisions FILE) | --resume | --retry TASK [--reason TEXT])" >&2
   echo "                        [--baseline RUN_ID] [--dry-run] [--folder DIR] [--env FILE] [--wall TIME] [--clip] [--any-ygg]" >&2
   exit 2
 }
 fail() { echo "proof-run: $*" >&2; exit 2; }
+[ -f "$YGG_SCRIPTS/lib/ygg-endpoints.sh" ] || fail "$YGG_SCRIPTS/lib/ygg-endpoints.sh is not there: update the checkout of yggdrasil"
+# shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
+. "$YGG_SCRIPTS/lib/ygg-endpoints.sh"
 # Only the script's own files are private (the credentials' values never reach them, but they hold the run's output).
 # Everything else (the project, its git repository and what ygg makes, which the sandboxes read) keeps the caller's
 # umask, as in the smoke scripts: no umask is set for the whole script.
 private() { (umask 077 && : >>"$1") && chmod 600 "$1"; } # FILE: made private; what it holds stays
 # shellcheck disable=SC2329 # called by the traps and the parts that watched runs
 put() { (umask 077 && printf '%s\n' "$2" >"$1"); }         # FILE TEXT: a small control file, private
-models="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" reviewer_images=0 escalation_stop=0
+serve="" name="" mode=key-points dry=0 build=0 clip=0 baseline="" wall=8h any_ygg=0 design="" escalation_stop=0
 # --continue; setup_flags are the setup flags given (a continued run keeps its config)
 cont="" gate_in="" reject_in="" seen="" seen_set=0 retry_in="" retry_set=0 reason="" reason_set=0 note="" note_set=0 resume=0 setup_flags=""
 decisions="" decisions_set=0
-designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:openrouter/qwen/qwen3.8-27b
+designer="" planner=claude-code:sonnet implementer=claude-code:sonnet reviewer=opencode:qwen3.8-27b
 reviewer_reasoning=medium retro_agent=claude-code retro_model=opus
 run_turns=1500 run_tokens=12000000 run_usd=5 day_turns=2000 day_tokens=24000000 day_usd=10
 dir="" envfile="" tasks="$HERE/../../mimir"
 suites="" ygg_dir="$(ygg_default_umbrella "$YGG_SCRIPTS")"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name | --mode | --planner | --designer | --implementer | --reviewer | --models | --reviewer-reasoning | --reviewer-images | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
+    --name | --mode | --planner | --designer | --implementer | --reviewer | --serve | --reviewer-reasoning | --escalation-stop | --retro-* | --run-* | --day-* | --build | --design | --tasks | --suites | --yggdrasil) setup_flags+=" $1" ;;
   esac
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -172,8 +178,7 @@ while [ $# -gt 0 ]; do
     --designer) [ $# -ge 2 ] || usage; designer="$2"; shift 2 ;;
     --implementer) [ $# -ge 2 ] || usage; implementer="$2"; shift 2 ;;
     --reviewer) [ $# -ge 2 ] || usage; reviewer="$2"; shift 2 ;;
-    --models) [ $# -ge 2 ] || usage; models="$2"; shift 2 ;;
-    --reviewer-images) reviewer_images=1; shift ;;
+    --serve) [ $# -ge 2 ] || usage; serve="$2"; [ -n "$serve" ] || usage; shift 2 ;;
     --escalation-stop) escalation_stop=1; shift ;;
     --reviewer-reasoning) [ $# -ge 2 ] || usage; reviewer_reasoning="$2"; shift 2 ;;
     --run-turns) [ $# -ge 2 ] || usage; run_turns="$2"; shift 2 ;;
@@ -256,25 +261,15 @@ safe_path() { # FLAG VALUE
 }
 safe_path --folder "$dir"; safe_path --tasks "$tasks"; safe_path --suites "$suites"; safe_path --yggdrasil "$ygg_dir"
 # A role goes into a YAML line as it is, so its model has only the characters a model id needs.
-role_ok() { # FLAG VALUE: sets agent_of and model_of
+role_ok() { # FLAG VALUE
   local flag="$1" v="$2" agent model
   [[ $v == *:* ]] || fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, such as claude-code:sonnet"
   agent="${v%%:*}" model="${v#*:}"
-  [[ $model =~ ^[A-Za-z0-9._/:-]+$ && $model != *: ]] || fail "$flag has a MODEL with characters outside A-Za-z0-9._/:- or ends in a colon"
-  case "$agent" in
-    claude-code) ;;
-    opencode | pi)
-      local article=an
-      [ "$agent" = pi ] && article=a
-      if [[ $model == local/* ]]; then
-        [[ ${model#local/} =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || fail "$flag: a local MODEL is local/<name>, with a name of a-z0-9._- that starts with a-z0-9 (at most 64), such as opencode:local/qwen3.8-27b"
-      else
-        [[ $model == openrouter/?* ]] || fail "$flag: $article $agent MODEL is openrouter/<model> or local/<name>, such as $agent:openrouter/qwen/qwen3.8-27b"
-      fi ;;
-    *) fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, not '$agent'" ;;
-  esac
+  [[ $agent =~ ^(claude-code|opencode|pi)$ ]] || fail "$flag is AGENT:MODEL, with AGENT claude-code, opencode or pi, not '$agent'"
+  [[ $model =~ ^[A-Za-z0-9._-]+$ ]] || fail "$flag has a MODEL with characters outside A-Za-z0-9._-: it is the model's name in the endpoints of the config, such as opencode:qwen3.8-27b; --serve says where it is served"
 }
-roles_ok() { # sets paid and need_local
+serve_ok() { [[ $1 =~ ^[A-Za-z0-9._/,@+-]+$ ]]; } # WHERE: it goes into proof.meta and a printed command
+roles_ok() { # sets designer and retro
   [ -n "$designer" ] || designer="$planner" # the designer (per-screen UI design) is the planner's model unless --designer says another
   role_ok --planner "$planner"; role_ok --designer "$designer"; role_ok --implementer "$implementer"; role_ok --reviewer "$reviewer"
   # A proof folder from before the retrospective role has none: retro stays empty and the role is left out.
@@ -284,32 +279,18 @@ roles_ok() { # sets paid and need_local
     retro="$retro_agent:$retro_model"
     role_ok --retro-agent/--retro-model "$retro"
   fi
-  paid=0 need_local=0
-  local_models=""
-  for r in "$planner" "$designer" "$implementer" "$reviewer" ${retro:+"$retro"}; do
-    case "${r%%:*}" in
-      opencode | pi) if [[ ${r#*:} == local/* ]]; then need_local=1; local_models+="${r#*:}"$'\n'; else paid=1; fi ;;
-    esac
-  done
-  # The server holds one model at a time (spec 5.2.1): roles on two local models are refused before anything is made.
-  [ "$(printf '%s' "$local_models" | sort -u | grep -c .)" -le 1 ] || fail "roles on two different local models ($(printf '%s' "$local_models" | sort -u | paste -sd' ')): the local model server holds one; name the same local/<name> for every local role"
-  # A local reviewer sets no reasoning (ygg refuses it): --reviewer-reasoning does not apply to it.
-  reviewer_is_local=0
-  [[ ${reviewer#*:} != local/* ]] || reviewer_is_local=1
-  if [ "$reviewer_images" -eq 1 ]; then
-    [ "${reviewer%%:*}" = opencode ] || fail "--reviewer-images goes with an opencode reviewer; a claude-code reviewer reads images by itself"
-    [ "$reviewer_is_local" -eq 0 ] || fail "--reviewer-images does not go with a local reviewer: images for local models are not built yet"
-  fi
 }
-[ -n "$cont" ] || roles_ok
 if [ -z "$cont" ]; then
-  # The model list: needed by a local role, and only then. The config takes a clean absolute path.
-  if [ "$need_local" -eq 1 ] && [ -z "$models" ]; then fail "a role is on a local model (opencode:local/<name>): --models FILE, the model list, is needed"; fi
-  if [ "$need_local" -eq 0 ] && [ -n "$models" ]; then fail "--models goes with a role on a local model (opencode:local/<name>); no role is on one"; fi
-  if [ -n "$models" ]; then
-    [ -f "$models" ] || fail "--models $models: no such file"
-    models="$(readlink -f -- "$models")"
-    safe_path --models "$models"
+  roles_ok
+  # As ygg reads it, an argument with a / or that ends in .yaml or .yml is a file. A continuation runs from another folder.
+  if [ -n "$serve" ]; then
+    serve_ok "$serve" || fail "--serve '$serve' has a character outside A-Za-z0-9._/,@+- (no spaces)"
+    case "$serve" in
+      */* | *.yaml | *.yml)
+        [ -f "$serve" ] || fail "no run file at $serve (--serve)"
+        serve="$(readlink -f -- "$serve")"
+        serve_ok "$serve" || fail "--serve '$serve' has a character outside A-Za-z0-9._/,@+- (no spaces)" ;;
+    esac
   fi
 fi
 
@@ -323,6 +304,12 @@ fi
 engine="$(sed -n 's/^[[:space:]]*engine:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$dir/factory.yaml" | head -n 1)"
 case "$engine" in unix://*) ;; *) fail "sandbox.engine in $dir/factory.yaml is '${engine:-missing}'; it must be a unix:// URL" ;; esac
 safe_path sandbox.engine "${engine#unix://}"
+if [ -n "$serve" ]; then
+  own_rc=0
+  ygg_endpoints_copy "$dir/factory.yaml" || own_rc=$? # it only checks
+  [ "$own_rc" -ne 3 ] || fail "$dir/factory.yaml has no endpoints, and --serve $serve names one of yours: write them there (ygg endpoint models prints the models of one)"
+  [ "$own_rc" -eq 0 ] || fail "the endpoints of $dir/factory.yaml can't be taken (--serve $serve); nothing was made"
+fi
 for tool in git python3 timeout sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"; done
 ygg="${YGG_CMD:-ygg}"
 read -r -a ygg_arr <<<"$ygg"
@@ -388,9 +375,11 @@ else
   meta() { sed -n "s/^$1 //p" "$work/proof.meta" | head -n 1; } # a key's value; each is checked below as a flag is
   name="$(meta name)" mode="$(meta mode)" planner="$(meta planner)" designer="$(meta designer)" implementer="$(meta implementer)" reviewer="$(meta reviewer)"
   reviewer_reasoning="$(meta reviewer_reasoning)"
-  # A folder from before --reviewer-images has no such line: no images.
-  reviewer_images="$(meta reviewer_images)"
-  case "$reviewer_images" in 1) ;; *) reviewer_images=0 ;; esac
+  serve="$(meta serve)"
+  [ -z "$serve" ] || serve_ok "$serve" || fail "$work/proof.meta has no valid --serve"
+  for r in "$planner" "$implementer" "$reviewer"; do
+    [[ $r != */* ]] || fail "$work is from before the endpoints: its config names a model by its place ($r), which ygg takes no more; start a new proof run"
+  done
   retro="$(meta retrospective)" retro_agent="" retro_model=""
   if [ -n "$retro" ]; then retro_agent="${retro%%:*}" retro_model="${retro#*:}"; fi
   task="$(meta task)" suite="$(meta suite)" have="$(meta brief)"
@@ -436,38 +425,50 @@ if [ -z "$cont" ]; then
   git -C "$project" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the proof run project"
   example="$HERE/testdata/proof/factory.proof.example.yaml"
   [ -f "$example" ] || fail "$example is missing"
-  usd_run="" usd_day=""
-  if [ "$paid" -eq 1 ]; then usd_run=", usd: $run_usd" usd_day=", usd: $day_usd"; fi
   text="$(<"$example")"
   fill() { text="${text//@$1@/$2}"; }
   fill MODE "$mode"
   fill PLANNER_AGENT "${planner%%:*}"; fill PLANNER_MODEL "${planner#*:}"
   fill DESIGNER_AGENT "${designer%%:*}"; fill DESIGNER_MODEL "${designer#*:}"
-  if [[ ${designer#*:} == local/* ]]; then fill DESIGNER_REASONING ""; else fill DESIGNER_REASONING ", reasoning: low"; fi
   fill IMPLEMENTER_AGENT "${implementer%%:*}"; fill IMPLEMENTER_MODEL "${implementer#*:}"
   fill REVIEWER_AGENT "${reviewer%%:*}"; fill REVIEWER_MODEL "${reviewer#*:}"
-  if [ "$reviewer_is_local" -eq 1 ]; then fill REVIEWER_REASONING ""; else fill REVIEWER_REASONING ", reasoning: $reviewer_reasoning"; fi
-  if [ "$reviewer_images" -eq 1 ]; then fill REVIEWER_IMAGES ", images: true"; else fill REVIEWER_IMAGES ""; fi
+  fill REVIEWER_REASONING "$reviewer_reasoning"
   fill RETRO_AGENT "$retro_agent"; fill RETRO_MODEL "$retro_model"
-  fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$usd_run"
-  fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$usd_day"
+  fill RUN_TOKENS "$run_tokens"; fill RUN_TURNS "$run_turns"; fill RUN_USD "$run_usd"
+  fill DAY_TOKENS "$day_tokens"; fill DAY_TURNS "$day_turns"; fill DAY_USD "$day_usd"
   fill ENGINE "$engine"
   fill REALMS "$(dirname "$(ygg_leaf "$ygg_dir" midgard-react)")"; fill GRAPHS "$(ygg_leaf "$ygg_dir" voluspa)"
   fill TASKS "$tasks"; fill SUITES "$suites"
-  # The override of a loop that gave up, only when the operator asks for it; the models section stays the last.
+  # The override of a loop that gave up, only when the operator asks for it.
   if [ "$escalation_stop" -eq 1 ]; then text+=$'\n'"gates: { escalation: stop }"; fi
-  if [ "$need_local" -eq 1 ]; then text+=$'\nmodels:\n'"  file: $models"; fi
+  # With --serve the config gets the operator's own endpoints, so it goes when the script ends before a run needs it.
+  drop_config() {
+    rm -f -- "$work/endpoints.yaml" "$work/factory.yaml" "$work/factory.yaml.new"
+    echo "proof-run: removed $work/factory.yaml, since it is of no use and can hold your endpoints" >&2
+  }
+  [ -z "$serve" ] || trap drop_config EXIT
+  [ -z "$serve" ] || private "$work/factory.yaml"
   printf '%s\n' "$text" >"$work/factory.yaml"
   if grep -q '@[A-Z_]*@' "$work/factory.yaml"; then fail "$work/factory.yaml still has a place to fill: $(grep -o '@[A-Z_]*@' "$work/factory.yaml" | sort -u | tr '\n' ' ')"; fi
+  # Last, so that no line of the operator's is taken for a place to fill.
+  if [ -n "$serve" ]; then
+    ygg_endpoints_copy "$dir/factory.yaml" "$work/endpoints.yaml" || fail "the endpoints of $dir/factory.yaml can't be taken"
+    private "$work/factory.yaml.new"
+    awk '/^endpoints:/ { on = 1; next } /^[^ \t#}]/ { on = 0 } !on' "$work/factory.yaml" | cat - "$work/endpoints.yaml" >"$work/factory.yaml.new"
+    mv "$work/factory.yaml.new" "$work/factory.yaml"
+    rm -f -- "$work/endpoints.yaml"
+  fi
   echo "proof-run: made $work"
   echo "proof-run: the task is $task, suite $suite; the brief is the frozen one (SHA-256 $have)"
-  [ "$reviewer_is_local" -eq 0 ] || echo "proof-run: the reviewer is a local model, so its reasoning is left out of the config (--reviewer-reasoning does not apply)"
-  [ "$need_local" -eq 0 ] || echo "proof-run: the model list is $models (models.file)"
-  [ "$paid" -eq 1 ] || echo "proof-run: no role is paid per token, so the config has no usd line"
+  if [ -n "$serve" ]; then
+    stays="A copy stays in $work/factory.yaml (mode 600), for --continue and the report"
+    [ "$dry" -eq 0 ] || stays="The copy in $work/factory.yaml (mode 600) goes when this dry run ends"
+    echo "proof-run: the endpoints are those of $dir/factory.yaml: change them there. $stays"
+  fi
   # What --continue needs to know about this proof run, one "key value" a line; every value was checked above.
   private "$work/proof.meta"
-  printf 'name %s\nmode %s\nplanner %s\ndesigner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nreviewer_images %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
-    "$name" "$mode" "$planner" "$designer" "$implementer" "$reviewer" "$reviewer_reasoning" "$reviewer_images" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
+  printf 'name %s\nmode %s\nplanner %s\ndesigner %s\nimplementer %s\nreviewer %s\nreviewer_reasoning %s\nserve %s\nretrospective %s\ntask %s\nsuite %s\nbrief %s\nbaseline %s\n' \
+    "$name" "$mode" "$planner" "$designer" "$implementer" "$reviewer" "$reviewer_reasoning" "$serve" "$retro" "$task" "$suite" "$have" "$baseline" >"$work/proof.meta"
 else
   project="$work/project"
   echo "proof-run: continuing run $cont of the proof run $name in $work"
@@ -597,7 +598,7 @@ fi
 # 6. doctor, and the plan.
 echo "proof-run: ygg doctor on that config"
 # doctor gets the credentials file as the run does, in a subshell of its own, so that it judges what the run will have.
-# Its output names credentials and never holds one. A credential that a role or a tracker needs and that no source gives
+# Its output names credentials and never holds one. A credential that a role needs and that no source gives
 # is one line of odin's checkCredentials (internal/cli/doctor.go), a warning there; here it stops the script, before
 # anything is spent. Exit 3 is a file that did not load, an `exit` in it included. A dry run never loads the file: with
 # one, it cannot judge such a line, and says so.
@@ -623,8 +624,10 @@ doctor_rc=0
     fi
     echo "proof-run: the missing image above is not a fault yet: the run builds the images first (--build)"
   fi
-  unset_names="$(sed -n -E 's/^WARN  (credentials\..+): ([A-Za-z_][A-Za-z0-9_]*) is not set$/\1 (\2)/p' <<<"$said" | paste -sd, - | sed 's/,/, /g')"
-  if [ -n "$unset_names" ]; then
+  unset_names="$(sed -n -E 's/^WARN  (endpoints\.[^:]+\.credential): ([A-Za-z_][A-Za-z0-9_]*) is not set$/\1 (\2)/p' <<<"$said" | paste -sd, - | sed 's/,/, /g')"
+  if [ -n "$unset_names" ] && [ -n "$serve" ]; then
+    echo "proof-run: not set: $unset_names: ygg run refuses to start when a step of this run needs it"
+  elif [ -n "$unset_names" ]; then
     if [ "$dry" -eq 0 ] || [ ! -f "$envfile" ]; then fail "not set: $unset_names; nothing was spent. Set the variable in the credentials file or in this shell"; fi
     echo "proof-run: a dry run does not load the credentials file, so \"is not set\" above is not a fault yet: the run loads the file and checks again"
   fi
@@ -633,7 +636,7 @@ doctor_rc=0
 [ "$doctor_rc" -eq 0 ] || exit 2
 cont_what="" # for --continue: what the continuation does
 if [ -z "$cont" ]; then
-  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone)
+  run_argv=("${ygg_arr[@]}" run --project "$project" --config "$work/factory.yaml" --graph software --brief "$tasks/$task/instruction.md" --design "$design" --mode "$mode" --disposable-clone ${serve:+--serve "$serve"})
 elif [ -n "$gate_in" ]; then
   run_argv=("${ygg_arr[@]}" run approve "$cont" "$gate_in" ${seen:+--seen "$seen"} --project "$project")
   [ "$note_set" -eq 0 ] || run_argv+=(--note "$note")
@@ -658,9 +661,7 @@ timeout_argv=(timeout --signal=INT --kill-after=2m "$wall")
 reasoning_note="" # for an old folder, why the reasoning is unset
 [ "$reviewer_reasoning" != unset ] || reasoning_note=": a folder from before --reviewer-reasoning"
 reasoning_desc="reasoning $reviewer_reasoning${reasoning_note}"
-[ "$reviewer_is_local" -eq 0 ] || reasoning_desc="no reasoning: a local model sets none"
-[ "$reviewer_images" -eq 0 ] || reasoning_desc+=", reads images"
-echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}"
+echo "proof-run: the plan: mode $mode; planner $planner, ${designer:+designer $designer, }implementer $implementer, reviewer $reviewer ($reasoning_desc)${retro:+; retrospective $retro}${serve:+; --serve $serve}"
 echo "proof-run: the caps in $work/factory.yaml:"
 { grep -E '^  per_(run|day):' "$work/factory.yaml" || true; } | sed 's/^/  /'
 # The override is read from the config, which is what ygg reads: a continued run keeps the config it began with.
@@ -673,6 +674,11 @@ fi
 [ -z "$baseline" ] || echo "proof-run: after the run: compare with the baseline run $baseline, in ${base_dir%/.factory/runs/*}"
 [ "$clip" -eq 0 ] || echo "proof-run: after the run: the report is copied to the clipboard"
 if [ "$dry" -eq 1 ]; then
+  if [ -z "$cont" ]; then
+    echo "proof-run: who does each step, and where:"
+    "${run_argv[@]}" --dry-run </dev/null || fail "ygg run would refuse this"
+  fi
+  # drop_config still stands with --serve: no --continue and no report will read the copy of the operator's endpoints
   [ "$build" -eq 0 ] || echo "proof-run: would run: $build_cmd"
   echo "proof-run: would run: $(q "${timeout_argv[@]}")$run_cmd"
   echo "proof-run: dry run: nothing was started and the credentials were not loaded"
@@ -716,6 +722,7 @@ run_part() {
     put "$work/run.rc" "$?"
   )
 }
+trap - EXIT # from here on the run needs the config, and so does a --continue
 if [ -z "$cont" ]; then echo "proof-run: starting the run (wall clock $wall); this costs money"
 else echo "proof-run: continuing the run (wall clock $wall); this costs money"; fi
 set +e
@@ -733,6 +740,7 @@ else id="$(find "$project/.factory/runs" -mindepth 1 -maxdepth 1 -type d -printf
 report="$work/report.txt"
 if [ -z "$id" ] || ! [[ $id =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "proof-run: the run left no run folder in $project/.factory/runs; nothing to report" >&2
+  [ -z "$serve" ] || drop_config # there is no run that could go on with it
   echo "proof-run: the folder is $work"
   exit "$rc"
 fi
@@ -774,7 +782,8 @@ set +e # nothing after the run may change the run's exit code
 rep_start=0 # a continuation adds its report to report.txt; --clip copies the new one
 [ ! -f "$report" ] || rep_start="$(wc -c <"$report")"
 private "$report"
-evidence_part 2>&1 | redact | tee -a "$report" || true
+# The values first: a host that is hidden could be a part of one.
+evidence_part 2>&1 | redact | ygg_endpoints_hide "$work/factory.yaml" | tee -a "$report" || true
 if [ "$clip" -eq 1 ]; then
   if [ -f "$report" ] && tail -c +"$((rep_start + 1))" "$report" | ygg_clip; then echo "proof-run: the report copied to the clipboard"
   else echo "proof-run: --clip needs wl-copy or xclip; the report is in $report" >&2; fi
