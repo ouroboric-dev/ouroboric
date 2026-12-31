@@ -6,3 +6,5 @@
 | [2026-12-31 11:04Z](audit/2026-12-31T11-04-10Z__ui-index-html-audit.md) | audit | 16/20 | acbcda2 (1fabb3a) | | | unknown ⚠ | |
 | [2026-12-31 11:04Z](critique/2026-12-31T11-04-10Z__ui-index-html.md) | critique | 30/40 | acbcda2 (1fabb3a) | | | unknown ⚠ | |
 | [2026-12-31 13:01Z](critique/2026-12-31T13-01-48Z__ui-index-html.md) | critique | 30/40 | ab9d806 (e878c9b) | | | unknown ⚠ | |
+| [2026-12-31 15:06Z](audit/2026-12-31T15-06-31Z__ui-react-index-html-audit.md) | audit | 12/20 | 52961de (60af534) | | | unknown ⚠ | |
+| [2026-12-31 15:06Z](critique/2026-12-31T15-06-31Z__ui-react-index-html.md) | critique | 23/40 | 52961de (60af534) | | | unknown ⚠ | |
