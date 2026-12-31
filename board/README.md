@@ -41,15 +41,17 @@ Deployment is not part of this change. In outline:
    pinned image recipe).
 2. Build the board image with
    `podman build --build-arg BASE=localhost/ouroboric-beads-base:<recipe-id> -f board/container/Containerfile board/container`.
-3. Copy `wrangler.toml.example` to `board/wrangler.toml`, set the real
+3. Build the frontend: `cd board/ui-react && npm ci && npm run build`.
+   Copy `wrangler.toml.example` to `board/wrangler.toml`, set the real
    team domain, audience, container URL and `BOARD_ACTORS` (a JSON
    object mapping each writer's email to the public name recorded as
-   the `bd` actor; identities without an entry are refused on writes),
-   and declare the Container instance with a writable `/data` volume
-   and the DoltHub credential mounted read-only at `/tmp/.dolt`. Set
-   `BOARD_REMOTE` on the Container for its cold start. No credential
-   value, account name or home path belongs in any committed file.
-4. Deploy the Worker with wrangler from `board/`.
+   the `bd` actor; identities without an entry are refused on writes).
+   No credential value, account name or home path belongs in any
+   committed file.
+4. Run the Container on Fly.io (see `ou-9s6.10`): a writable `/data`
+   volume and `BOARD_REMOTE` for its cold start; the Worker reaches
+   it at `CONTAINER_URL`.
+5. Deploy the Worker with wrangler from `board/`.
 
 Reads are public and cached for `BOARD_CACHE_TTL` seconds (default 30).
 Writes require a valid Access assertion; the Worker maps the verified

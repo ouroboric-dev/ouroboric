@@ -23,12 +23,14 @@ BOARD_CACHE_TTL = "30"
 # with real identities.
 BOARD_ACTORS = '{"founder@example.test": "founder"}'
 
+# Build the frontend first: cd ui-react && npm ci && npm run build.
+# The Worker serves the build output; history routes fall back to
+# index.html, and /api/* goes to the Worker before assets.
 [assets]
-directory = "./ui"
+directory = "./ui-react/dist"
+not_found = "singlePageApplication"
 run_worker_first = ["/api/*"]
 
-# The Container binding is deployment-specific: point wrangler at
-# ./container/Containerfile (see board/container/Containerfile) and
-# declare the instance, its /data volume and the read-only /tmp/.dolt
-# credential mount here when deploying. No credential value, account
-# name or home path belongs in this file.
+# The bridge Container runs on Fly.io (ou-9s6.10), not as a Worker
+# Container: the Worker reaches it at CONTAINER_URL above. No
+# credential value, account name or home path belongs in this file.
