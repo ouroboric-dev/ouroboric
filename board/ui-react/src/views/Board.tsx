@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
 import { useDroppable } from "@dnd-kit/core";
 import { useCloseIssue, useIssues, useUpdateIssue } from "../api/hooks";
@@ -65,6 +65,13 @@ export function Board() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [overId, setOverId] = useState<string | null>(null);
+  // Drag-to-Done Undo banner. Clearing rule: only on Undo, on Dismiss, or
+  // when the list shows the closed issue as non-closed after having shown
+  // it closed (i.e. it was reopened). Never on a refetch itself: a write
+  // invalidates the list and delivers new dataUpdatedAt / issue objects
+  // while the issue is still closed, and the banner must survive that.
+  const [closedUndo, setClosedUndo] = useState<{ id: string; title: string } | null>(null);
+  const closedSeenRef = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor));
 
   const issues = query.data ?? [];
@@ -90,6 +97,19 @@ export function Board() {
   const drawerIssue = drawerId ? byId.get(drawerId) : undefined;
   const active = hasActiveFilters(filters);
 
+  // Re-keyed on the issue's status only (see closedUndo above): a refetch
+  // that still shows the issue closed keeps the banner; one that shows it
+  // non-closed after a closed sighting means it was reopened, so drop it.
+  // The seen-closed guard stops stale pre-refetch data (still open) from
+  // clearing the banner before the invalidation lands.
+  useEffect(() => {
+    if (!closedUndo) return;
+    const current = byId.get(closedUndo.id);
+    if (!current) return;
+    if (current.status === "closed") { closedSeenRef.current = true; return; }
+    if (closedSeenRef.current) setClosedUndo(null);
+  }, [closedUndo, byId]);
+
   function onDragOver(event: DragOverEvent) {
     setOverId(event.over ? String(event.over.id) : null);
   }
@@ -101,7 +121,12 @@ export function Board() {
     if (!issue) return;
     const action = dropAction(String(over.id), issue);
     if (!action) return;
-    if (action.kind === "close") close.mutate({ id: issue.id });
+    if (action.kind === "close") {
+      closedSeenRef.current = false;
+      close.mutate({ id: issue.id }, {
+        onSuccess: () => setClosedUndo({ id: issue.id, title: issue.title ?? issue.id }),
+      });
+    }
     else update.mutate({ id: issue.id, body: action.body });
   }
 
@@ -120,6 +145,14 @@ export function Board() {
         <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-crit bg-surface p-4">
           <p>{fetchErrorMessage(query.error, query.data !== undefined)}</p>
           <Button type="button" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+        </div>
+      ) : null}
+
+      {closedUndo ? (
+        <div role="status" className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-ok bg-surface p-3 text-small">
+          <span>{closedUndo.title} closed.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => { const id = closedUndo.id; setClosedUndo(null); update.mutate({ id, body: { status: "open" } }); }}>Undo</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setClosedUndo(null)}>Dismiss</Button>
         </div>
       ) : null}
 
