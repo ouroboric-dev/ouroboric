@@ -30,7 +30,7 @@ The tracker is the one place for the company's tasks, for every repo of the comp
 
 | Thing | Default | Environment variable | Config key |
 | --- | --- | --- | --- |
-| The shared copy, a GitHub repository | `ouroboric-dev/task-tracker` | `TRACKER_REPO` | `repository` |
+| The shared copy for `ssh` (DoltHub is canonical; GitHub is retained for this kind) | `ouroboric-dev/task-tracker` | `TRACKER_REPO` | `repository` |
 | The kind of the shared copy: `ssh`, `dolthub` or `s3` | `ssh` | `TRACKER_REMOTE_KIND` | `remote_kind` |
 | The shared copy, for `dolthub` or `s3` | (none) | `TRACKER_REMOTE` | `remote` |
 | The folder `dolt login` writes, for `dolthub` | `~/.dolt` | `TRACKER_CREDS` | `creds` |

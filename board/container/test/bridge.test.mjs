@@ -133,6 +133,13 @@ describe('bridge reads', { concurrency: 1 }, () => {
     assert.deepEqual(argvLog(), ['dolt pull', 'show --json bd-42']);
   });
 
+  test('a malformed percent-encoded issue id returns 422 without running bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues/%ZZ`);
+    assert.equal(response.status, 422);
+    assert.deepEqual(argvLog(), []);
+  });
+
   test('a failed pull on a read returns 502 and never runs the read command', async () => {
     writeFileSync(logFile, '');
     process.env.BD_STUB_PULL_FAIL = '1';
@@ -159,6 +166,17 @@ describe('bridge reads', { concurrency: 1 }, () => {
 });
 
 describe('bridge writes', { concurrency: 1 }, () => {
+  test('a write without an X-Beads-Actor header returns 401 and never spawns bd', async () => {
+    writeFileSync(logFile, '');
+    const response = await fetch(`${baseUrl}/issues`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'No actor' }),
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(argvLog(), []);
+  });
+
   test('a create runs pull, create, then push, and reports the bd actor', async () => {
     writeFileSync(logFile, '');
     writeFileSync(envLogFile, '');
@@ -189,7 +207,7 @@ describe('bridge writes', { concurrency: 1 }, () => {
     try {
       const response = await fetch(`${baseUrl}/issues`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
         body: JSON.stringify({ title: 'Doomed' }),
       });
       assert.equal(response.status, 502);
@@ -230,7 +248,7 @@ describe('bridge writes', { concurrency: 1 }, () => {
     writeFileSync(logFile, '');
     const response = await fetch(`${baseUrl}/issues/bd-42/close`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
       body: JSON.stringify({ reason: 'done' }),
     });
     assert.equal(response.status, 200);
@@ -248,7 +266,7 @@ describe('bridge writes', { concurrency: 1 }, () => {
     try {
       const response = await fetch(`${baseUrl}/issues/bd-42`, {
         method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-beads-actor': 'founder@example.test' },
         body: JSON.stringify({ status: 'bogus' }),
       });
       assert.equal(response.status, 422);

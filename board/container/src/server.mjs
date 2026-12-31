@@ -7,7 +7,9 @@
 // sync failures to 502.
 //
 // The Worker passes the verified identity's email as X-Beads-Actor, which
-// becomes BEADS_ACTOR for the bd invocations. BD_NON_INTERACTIVE=1 and
+// becomes BEADS_ACTOR for the bd invocations. A write without that header
+// is refused with 401 before any bd call; the bridge never invents an actor.
+// BD_NON_INTERACTIVE=1 and
 // BEADS_DIR are set on every invocation; a cold start runs
 // `bd init --remote <BOARD_REMOTE>` (never a plain init then pull) and
 // `bd metrics off` once, when BOARD_REMOTE is set.
@@ -22,19 +24,24 @@ const REFUSAL_PATTERN =
   /invalid|refus|required|not found|does not exist|unknown flag|unknown status|must be|must not|empty|missing/i;
 
 function runBd(args, env, actor) {
+  const actorValue = actor ?? env.BEADS_ACTOR;
+  const childEnv = {
+    ...process.env,
+    ...env,
+    HOME: env.HOME ?? '/tmp',
+    BEADS_DIR: env.BEADS_DIR ?? '/data/.beads',
+    BD_NON_INTERACTIVE: '1',
+  };
+  // Never invent an actor: BEADS_ACTOR is set only from the header or the env.
+  if (actorValue) {
+    childEnv.BEADS_ACTOR = actorValue;
+  }
   return new Promise((resolve) => {
     execFile(
       'bd',
       args,
       {
-        env: {
-          ...process.env,
-          ...env,
-          HOME: env.HOME ?? '/tmp',
-          BEADS_DIR: env.BEADS_DIR ?? '/data/.beads',
-          BD_NON_INTERACTIVE: '1',
-          BEADS_ACTOR: actor ?? env.BEADS_ACTOR ?? 'board',
-        },
+        env: childEnv,
         timeout: 120_000,
       },
       (error, stdout, stderr) => {
@@ -112,7 +119,12 @@ function isStringArray(value) {
 }
 
 function parseIssueId(raw) {
-  const id = decodeURIComponent(raw);
+  let id;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
   if (!id || id === '.' || id === '..' || id.includes('/') || id.includes('\\')) {
     return null;
   }
@@ -146,6 +158,9 @@ export function createBoardServer(options = {}) {
     };
 
     const runWrite = async (args, successStatus) => {
+      if (!actorValue || !String(actorValue).trim()) {
+        return { status: 401, error: 'X-Beads-Actor header is required for a write' };
+      }
       const pullFailure = await pull();
       if (pullFailure) {
         return pullFailure;

@@ -623,9 +623,14 @@ setup_remote() { # KIND: dolthub or s3. No key, no agent, no GitHub: the remote'
   esac
   [ -n "$REMOTE_URL" ] || left "set the remote (TRACKER_REMOTE, or remote in the config file), then run: $(self) setup"
 
-  if exists image "$IMAGE"; then say "image: $IMAGE is there"
+  # Build and tagging wait for the prerequisites above, as the SSH path waits for the agent: a first setup
+  # with no credential or no remote reports what is left to do without building first.
+  if [ "$creds_ok" -eq 0 ] || [ "$env_ok" -eq 0 ] || [ -z "$REMOTE_URL" ]; then
+    if exists image "$IMAGE"; then say "image: $IMAGE is there"
+    else left "build the image, when the steps above are done: $(self) setup"; fi
+  elif exists image "$IMAGE"; then say "image: $IMAGE is there"
   else build_image; say "image: built $IMAGE"; fi
-  if exists image "$IMAGE"; then
+  if [ "$creds_ok" -eq 1 ] && [ "$env_ok" -eq 1 ] && [ -n "$REMOTE_URL" ] && exists image "$IMAGE"; then
     if pm tag "$IMAGE" "$STABLE"; then say "image: tagged $STABLE"
     else left "give the image its stable tag $STABLE: $(self) setup"; fi
   fi
@@ -726,9 +731,13 @@ show_status() {
   local rc=0 last="never" img=0 out unsent
   need_outside_repository
   echo "remote:     $KIND ($(remote_auth))"
-  agent_state
-  echo "agent:      $WHY"
-  if [ "$KIND" = ssh ] && [ "$AG" != ready ]; then rc=3; fi # the other kinds need no agent
+  if [ "$KIND" = ssh ]; then
+    agent_state
+    echo "agent:      $WHY"
+    [ "$AG" != ready ] && rc=3
+  else
+    echo "agent:      n/a: $KIND needs no agent"
+  fi
   pm image exists "$IMAGE" >/dev/null 2>&1 || img=$?
   case "$img" in
     0) echo "image:      $IMAGE" ;;
