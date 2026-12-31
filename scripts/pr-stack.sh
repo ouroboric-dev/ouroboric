@@ -5,9 +5,11 @@
 #   pr-stack.sh check REPO              exit 0 on, 3 off or not supported, 2 cannot tell or wrong use; one line says why
 #   pr-stack.sh link REPO PR PR...      numbers, bottom to top: auto-merge that a bot armed goes off on each (a
 #                                       person's stays, and its line says so), then the stack is made, or extended
-#                                       when the first ones are one already. Safe to run again. Exit 0 done,
+#                                       when the first ones are one already. Safe to run again. It refuses a branch
+#                                       that lacks a commit of the one below. Exit 0 done,
 #                                       3 off, 2 refused with nothing changed, 1 a step failed (it says what holds now)
-#   pr-stack.sh status REPO [STACK]     each open stack, or STACK: state, approval and checks, bottom to top
+#   pr-stack.sh status REPO [STACK]     each open stack, or STACK: state, approval, checks and whether one needs a rebase,
+#                                       bottom to top
 # The setting is {"stacked": true} or false in .github/pull-requests.json on the repository's default branch, else in
 # pull-requests.json of the operator's folder (OUROBORIC_HOME, else ~/.ouroboric). The project's wins when it says
 # anything; with neither it is off. Only GitHub has stacks, and as-bot.sh reaches nothing else, so no provider is
@@ -34,7 +36,7 @@ read_gh() { "$HERE/as-bot.sh" --read "$repo" gh "$@" 2>"$ERR"; }
 write_gh() { "$HERE/as-bot.sh" "$repo" gh "$@" 2>"$ERR"; }
 # Titles, check names, ref names and error texts are others' words: no control or direction character gets through.
 CLEAN='def clean: gsub("[\\p{Cc}\\p{Cf}]"; " ");'
-clean() { jq -Rrs "$CLEAN clean" <<<"$1"; }
+clean() { printf '%s' "$1" | jq -Rrs "$CLEAN clean"; } # no <<<: its newline would become a space
 why() { jq -Rrs "$CLEAN clean" <"$ERR"; }
 # shaped FILTER ANSWER: the answer is one JSON value and FILTER holds for it
 shaped() { jq -es "length == 1 and (.[0] | $1)" >/dev/null 2>&1 <<<"$2"; }
@@ -85,6 +87,16 @@ check_on() {
   fi
 }
 
+# behind PR BELOW HEAD: prints how many commits of BELOW the branch HEAD lacks, as GitHub has both
+behind() {
+  local path json
+  path="$(jq -rn --arg r "$BASE" --arg b "$2" --arg h "$3" '"\($r)/compare/\($b | @uri)...\($h | @uri)?per_page=1"')"
+  json="$(read_gh api "${API[@]}" "$path")" || die "cannot compare #$1 with the branch below it: $(why)"
+  shaped 'type == "object" and (.behind_by | type) == "number"' "$json" \
+    || die "cannot compare #$1 with the branch below it: GitHub's answer is not a comparison"
+  jq -r .behind_by <<<"$json"
+}
+
 print_stack() { # NUMBER, then one "PR<TAB>head<TAB>base<TAB>title" line per argument, bottom to top
   local n="$1" i=0 pr head base title
   shift
@@ -97,7 +109,7 @@ print_stack() { # NUMBER, then one "PR<TAB>head<TAB>base<TAB>title" line per arg
 }
 
 link() {
-  local default pr json rows=() prev="" stack="" k=0 i=0 s armed=() off=() kept=() now held new=() fields=() out n note path
+  local default pr json rows=() prev="" stack="" k=0 i=0 s armed=() off=() kept=() now held new=() fields=() out n note path lacks
   [ $# -ge 2 ] || usage
   for pr in "$@"; do [[ "$pr" =~ ^[0-9]+$ ]] || usage; done
   check_on
@@ -123,6 +135,9 @@ link() {
     else
       [ "$(jq -r .base.ref <<<"$json")" = "$prev" ] \
         || die "#$pr stands on $(clean "$(jq -r .base.ref <<<"$json")"), not on $(clean "$prev"), the branch of the one below"
+      lacks="$(behind "$pr" "$prev" "$(jq -r .head.ref <<<"$json")")" || exit 2
+      [ "$lacks" = 0 ] || die "#$pr lacks $lacks commit$([ "$lacks" = 1 ] || echo s) of $(clean "$prev"), the branch of the one below:" \
+        "git fetch origin && git rebase origin/$(clean "$prev") $(clean "$(jq -r .head.ref <<<"$json")"), then push it as the skill stacked-prs says"
     fi
     s="$(jq -r '.stack.number // empty' <<<"$json")"
     if [ -n "$s" ]; then
@@ -197,11 +212,12 @@ VERDICT='
          elif ($missing | length) > 0 then "required checks not reported: " + ($missing | map(clean) | join(", "))
          elif ($c | length) == 0 then "no checks"
          else "checks passed" end)
+      + (if $lacks > 0 then ", needs a rebase onto " + (.baseRefName | clean) else "" end)
       + ": " + (.title | clean)
   end'
 
 status() {
-  local json list n pr view base rules required
+  local json list n pr view base rules required lacks
   [ $# -le 1 ] || usage
   if [ $# = 1 ]; then
     [[ "$1" =~ ^[0-9]+$ ]] || usage
@@ -225,10 +241,15 @@ status() {
       <<<"$rules" 2>/dev/null)" || die "cannot read the rules of $(clean "$base"): GitHub's answer is not a list of rules"
     echo "stack $n of $repo, bottom to top:"
     for pr in $(jq -r --argjson n "$n" '.[] | select(.number == $n) | .pull_requests[].number' <<<"$list"); do
-      view="$(read_gh pr view "$pr" --repo "$ORG/$repo" --json title,state,reviewDecision,statusCheckRollup)" \
+      view="$(read_gh pr view "$pr" --repo "$ORG/$repo" --json title,state,reviewDecision,statusCheckRollup,baseRefName,headRefName)" \
         || die "cannot read #$pr: $(why)"
-      shaped 'all(.state, .title; type == "string")' "$view" || die "cannot read #$pr: GitHub's answer is not a pull request"
-      jq -r --arg n "$pr" --argjson required "$required" "$CLEAN$VERDICT" <<<"$view"
+      shaped 'all(.state, .title, .baseRefName, .headRefName; type == "string")' "$view" || die "cannot read #$pr: GitHub's answer is not a pull request"
+      # Behind the stack's own base is fine: the merge of the stack takes care of it.
+      lacks=0
+      if [ "$(jq -r .state <<<"$view")" = OPEN ] && [ "$(jq -r .baseRefName <<<"$view")" != "$base" ]; then
+        lacks="$(behind "$pr" "$(jq -r .baseRefName <<<"$view")" "$(jq -r .headRefName <<<"$view")")" || exit 2
+      fi
+      jq -r --arg n "$pr" --argjson lacks "$lacks" --argjson required "$required" "$CLEAN$VERDICT" <<<"$view"
     done
   done
 }
