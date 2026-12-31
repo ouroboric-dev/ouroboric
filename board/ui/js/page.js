@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayers, graphScope, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayout, isBlocked, needsYou } from './model.mjs';
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -306,33 +306,6 @@ export function renderNeedsYou(container, issues, byId) {
   container.replaceChildren();
   if (gates.length) container.append(needsYouSection('Gates', gates, byId));
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
-}
-
-const GRAPH_LAYER_X = 220;
-const GRAPH_ROW_Y = 76;
-const GRAPH_MARGIN = 90;
-
-// Deterministic layered layout: x by `graphLayers`, y by position
-// within the layer, in input order. No physics loop.
-export function graphLayout(issues, epicId) {
-  const { nodes, edges } = graphScope(issues ?? [], present(epicId) ? epicId : undefined);
-  const layers = graphLayers(nodes, edges);
-  const rowByLayer = new Map();
-  const positions = new Map();
-  for (const issue of nodes) {
-    const layer = layers.get(issue.id) ?? 0;
-    const row = rowByLayer.get(layer) ?? 0;
-    rowByLayer.set(layer, row + 1);
-    positions.set(issue.id, { issue, id: issue.id, layer, x: GRAPH_MARGIN + layer * GRAPH_LAYER_X, y: GRAPH_MARGIN + row * GRAPH_ROW_Y });
-  }
-  const laidEdges = [];
-  for (const edge of edges) {
-    const from = positions.get(edge.from);
-    const to = positions.get(edge.to);
-    if (!from || !to) continue;
-    laidEdges.push({ from: edge.from, to: edge.to, type: edge.type, x1: from.x, y1: from.y, x2: to.x, y2: to.y });
-  }
-  return { nodes: [...positions.values()], edges: laidEdges };
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
