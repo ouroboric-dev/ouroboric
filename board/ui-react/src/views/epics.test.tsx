@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Epics, EpicsTree, groupEpicNodes, sortIndexEpics } from "./Epics";
 import type { EpicTreeNode } from "../model/model";
@@ -41,8 +41,8 @@ describe("Epics deep link", () => {
       { id: "ou-1", title: "Root epic", status: "open", issue_type: "epic" },
       { id: "ou-1.1", title: "Finished", status: "closed", issue_type: "task", parent: "ou-1" },
     ];
-    const rootRoute = createRootRoute({ component: () => null });
-    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    const rootRoute = createRootRoute({ component: Outlet });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => null });
     const treeRoute = createRoute({
       getParentRoute: () => rootRoute,
       path: "/epics/$id",
