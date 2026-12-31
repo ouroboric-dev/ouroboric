@@ -211,7 +211,7 @@ export function Issue({ id }: { id: string }) {
       ) : null}
 
       {present(closeReason) ? (
-        <Section title="Close reason"><p className="leading-body">{String(closeReason)}</p></Section>
+        <Section title="Close reason"><p className="leading-body [text-wrap:pretty]">{String(closeReason)}</p></Section>
       ) : null}
 
       <Drawer issue={drawerId ? (byId.get(drawerId) ?? issue) : undefined} open={Boolean(drawerId)} onOpenChange={(open) => { if (!open) setDrawerId(null); }} allIssues={issues} />

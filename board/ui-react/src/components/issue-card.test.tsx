@@ -9,7 +9,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
   return {
     ...actual,
     useDraggable: () => ({
-      attributes: { role: "button", tabIndex: 0 }, listeners: sensorOnKeyDown ? { onKeyDown: sensorOnKeyDown } : {},
+      attributes: { tabIndex: 0 }, listeners: sensorOnKeyDown ? { onKeyDown: sensorOnKeyDown } : {},
       setNodeRef: vi.fn(), transform: null, isDragging: false,
     }),
   };
@@ -19,6 +19,11 @@ beforeEach(() => { sensorOnKeyDown = undefined; });
 it("does not shrink below its content height in a max-height column", () => {
   const { container } = render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={vi.fn()} />);
   expect(container.querySelector("article")?.className).toContain("shrink-0");
+});
+
+it("announces itself as a button", () => {
+  const { container } = render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={vi.fn()} />);
+  expect(container.querySelector("article")?.getAttribute("role")).toBe("button");
 });
 
 it("uses the text-floor focus ring, not accent", () => {

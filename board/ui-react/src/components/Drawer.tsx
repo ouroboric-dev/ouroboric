@@ -206,7 +206,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
       >
         <div className="flex items-start justify-between gap-4">
           <DialogTitle ref={titleRef} tabIndex={-1} className="font-heading text-h2 leading-heading outline-none">{current.title ?? ""}</DialogTitle>
-          <Button type="button" variant="ghost" size="icon" aria-label="Close drawer" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Close drawer" onClick={() => onOpenChange(false)}>
             <X aria-hidden="true" />
           </Button>
         </div>

@@ -21,6 +21,7 @@ describe("Markdown safe subset", () => {
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).not.toBeDisabled();
     expect(boxes[0]).toHaveAttribute("readonly");
+    expect(boxes[0]).toHaveAttribute("tabindex", "-1");
     expect(boxes[0]).not.toBeChecked();
     expect(boxes[1]).toBeChecked();
   });

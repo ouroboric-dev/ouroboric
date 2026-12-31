@@ -94,7 +94,9 @@ describe("Drawer", () => {
 
   it("has a single Close control, the 44px custom one", async () => {
     renderDrawer(issue);
-    expect(await screen.findByLabelText("Close drawer")).toBeInTheDocument();
+    const closeDrawer = await screen.findByLabelText("Close drawer");
+    expect(closeDrawer).toBeInTheDocument();
+    expect(closeDrawer.className.split(/\s+/)).toContain("shrink-0");
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 

@@ -32,6 +32,7 @@ export function IssueCard({ issue, byId, allIssues, onOpen }: IssueCardProps) {
       )}
       style={{ transform: CSS.Translate.toString(transform) }}
       {...attributes}
+      role="button"
       {...listeners}
       onClick={() => onOpen(issue.id)}
       onKeyDown={(event) => {

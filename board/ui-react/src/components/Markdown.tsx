@@ -157,14 +157,14 @@ export function Markdown({ text }: { text: string }) {
         if (block.kind === "ul" || block.kind === "ol") {
           const List = block.kind === "ul" ? "ul" : "ol";
           return (
-            <List key={i} className={`mt-4 first:mt-0 ${block.kind === "ul" ? "list-disc space-y-1 pl-6" : "list-decimal space-y-1 pl-6"}`}>
+            <List key={i} className={`mt-4 first:mt-0 [text-wrap:pretty] ${block.kind === "ul" ? "list-disc space-y-1 pl-6" : "list-decimal space-y-1 pl-6"}`}>
               {block.items.map((item, j) => {
                 const task = /^\[( |x|X)\]\s+(.*)$/.exec(item);
                 return (
                   <li key={j}>
                     {task ? (
                       <>
-                        <input type="checkbox" readOnly checked={task[1].toLowerCase() === "x"} className="mr-2 align-middle" aria-label={task[2]} />
+                        <input type="checkbox" readOnly tabIndex={-1} checked={task[1].toLowerCase() === "x"} className="mr-2 align-middle" aria-label={task[2]} />
                         {renderInline(task[2], `t${i}-${j}`)}
                       </>
                     ) : renderInline(item, `l${i}-${j}`)}

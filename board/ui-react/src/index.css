@@ -118,11 +118,6 @@
   stroke-width: 4;
 }
 
-.graph-node:focus-visible {
-  stroke: var(--color-text);
-  stroke-width: 2;
-}
-
 .graph-node-card--selected {
   border-color: var(--color-accent);
   box-shadow: var(--shadow-card);
