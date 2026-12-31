@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { Board } from "./Board";
+import { Board, activeFilterCount } from "./Board";
+import { EMPTY_FILTERS, useUiStore } from "../store/ui";
 
 let dragEndHandler: ((event: { active: { id: string }; over: { id: string } | null }) => void) | undefined;
 vi.mock("@dnd-kit/core", async (importOriginal) => {
@@ -35,7 +36,7 @@ vi.mock("../api/hooks", () => ({
   useIssue: () => ({ data: undefined, isPending: false, isError: false }),
 }));
 
-beforeEach(() => { vi.clearAllMocks(); dragEndHandler = undefined; });
+beforeEach(() => { vi.clearAllMocks(); dragEndHandler = undefined; useUiStore.setState({ filters: { ...EMPTY_FILTERS, labels: [] } }); });
 
 function renderBoard() {
   const rootRoute = createRootRoute({ component: () => <Board /> });
@@ -110,6 +111,19 @@ describe("Board fetch-error state", () => {
 });
 
 describe("Board narrow-viewport overflow guards", () => {
+  it("groups both filter rows at the base breakpoint, not only at sm/lg", async () => {
+    renderBoard();
+    await screen.findByText("First issue");
+    const rowFor = (label: string) => screen.getByLabelText(label).closest("div")?.parentElement;
+    for (const label of ["Search", "Status", "Assignee", "Labels"]) {
+      const row = rowFor(label);
+      expect(row, label).not.toBeNull();
+      expect(row!.className).toContain("grid-cols-2");
+      expect(row!.className).toContain("lg:grid-cols-4");
+      expect(row!.className).not.toContain("sm:grid-cols-2");
+    }
+    expect(rowFor("Search")).not.toBe(rowFor("Assignee"));
+  });
   it("every filter select can shrink and never exceeds its grid track", async () => {
     const { container } = renderBoard();
     await screen.findByText("First issue");
@@ -119,5 +133,65 @@ describe("Board narrow-viewport overflow guards", () => {
       expect(select.className).toContain("min-w-0");
       expect(select.className).toContain("max-w-full");
     }
+  });
+});
+
+describe("Board layout polish (Batch 4)", () => {
+  it("slims the empty merged Other column and keeps non-empty columns full width", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    const other = await screen.findByLabelText("Other");
+    expect(other.className).toContain("max-w-48");
+    expect(other.className).not.toContain("min-w-72");
+    const ready = screen.getByLabelText("Ready");
+    expect(ready.className).toContain("min-w-72");
+    expect(ready.className).toContain("flex-1");
+  });
+
+  it("groups filters into two rows and shows a clean active-filter count", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    useUiStore.setState({ filters: { ...EMPTY_FILTERS, labels: [], q: "First" } });
+    renderBoard();
+    expect(await screen.findByText("1 filter active · 1 of 2 issues")).toBeInTheDocument();
+    expect(document.querySelector("#board-q")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("1");
+    expect(document.querySelector("#board-status")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("1");
+    expect(document.querySelector("#board-assignee")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("2");
+    expect(document.querySelector("#board-epic")?.closest("[data-filter-row]")?.getAttribute("data-filter-row")).toBe("2");
+    expect(activeFilterCount(useUiStore.getState().filters)).toBe(1);
+  });
+
+  it("shows a scroll affordance on the rail until scrolled to the end", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    const rail = await screen.findByTestId("board-rail");
+    Object.defineProperty(rail, "scrollWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(rail, "clientWidth", { configurable: true, value: 300 });
+    Object.defineProperty(rail, "scrollLeft", { configurable: true, value: 0, writable: true });
+    fireEvent.scroll(rail);
+    expect(screen.getByTestId("board-scroll-hint")).toBeInTheDocument();
+    rail.scrollLeft = 700;
+    fireEvent.scroll(rail);
+    expect(screen.queryByTestId("board-scroll-hint")).not.toBeInTheDocument();
+  });
+});
+
+describe("Board status filter from effectiveStatus", () => {
+  const blockedList: Issue[] = [
+    { id: "ou-1", title: "Blocker issue", status: "open", issue_type: "task", priority: 2 },
+    { id: "ou-3", title: "Blocked issue", status: "open", issue_type: "task", priority: 2, dependencies: [{ issue_id: "ou-3", depends_on_id: "ou-1", type: "blocks" }] },
+    { id: "ou-4", title: "Ready issue", status: "open", issue_type: "task", priority: 2 },
+  ];
+  it("offers Blocked and Ready excludes blocked issues", async () => {
+    queryState = { data: blockedList, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    const select = await screen.findByLabelText("Status") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toContain("Blocked");
+    fireEvent.change(select, { target: { value: "Ready" } });
+    expect(screen.getByText("Blocker issue")).toBeInTheDocument();
+    expect(screen.getByText("Ready issue")).toBeInTheDocument();
+    expect(screen.queryByText("Blocked issue")).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "Blocked" } });
+    expect(screen.getByText("Blocked issue")).toBeInTheDocument();
+    expect(screen.queryByText("Ready issue")).not.toBeInTheDocument();
   });
 });

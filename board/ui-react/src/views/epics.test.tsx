@@ -41,6 +41,25 @@ describe("Epics index", () => {
     renderEpics();
     expect(await screen.findByText("No epics yet")).toBeInTheDocument();
   });
+  it("renders no No epic section when there are no orphans", async () => {
+    issues = [
+      { id: "ou-1", title: "First epic", status: "open", issue_type: "epic" },
+      { id: "ou-1.1", title: "Child", status: "open", issue_type: "task", parent: "ou-1" },
+    ];
+    renderEpics();
+    expect(await screen.findByText("First epic")).toBeInTheDocument();
+    expect(screen.queryByText("No epic")).not.toBeInTheDocument();
+  });
+  it("renders the No epic section once when there are orphans", async () => {
+    issues = [
+      { id: "ou-1", title: "First epic", status: "open", issue_type: "epic" },
+      { id: "ou-9", title: "Loose", status: "open", issue_type: "task" },
+    ];
+    renderEpics();
+    expect(await screen.findByText("First epic")).toBeInTheDocument();
+    expect(screen.getAllByText("No epic")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Open Loose/ })).toBeInTheDocument();
+  });
   it("lists epics sorted by id with descendant progress", async () => {
     issues = [
       { id: "ou-2", title: "Second epic", status: "open", issue_type: "epic" },
@@ -70,13 +89,14 @@ describe("Epics tree", () => {
     ];
     renderEpics();
     expect(await screen.findByText("Epics")).toBeInTheDocument();
-    expect(screen.getByText("Root epic")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: /Root epic/ })).toBeInTheDocument();
     const finished = screen.getByRole("button", { name: /Open Finished/ });
     expect(finished).toHaveAttribute("data-id", "ou-1.1");
     expect(finished.querySelector(".task-row-title")?.className).toContain("text-muted");
     expect(finished.querySelector(".task-row-meta")?.className).not.toContain("text-muted");
-    expect(screen.getByText("No epic")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Open Loose/ })).toBeInTheDocument();
+    expect(screen.queryByText("No epic")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open Loose/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Epics$/ }));
     expect(useUiStore.getState().epicsId).toBeNull();
   });

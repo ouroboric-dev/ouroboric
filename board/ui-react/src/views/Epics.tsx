@@ -32,6 +32,12 @@ export function groupEpicNodes(
     .map((key) => [key, buckets.get(key)!] as [string, EpicTreeNode[]]);
 }
 
+/** Index order: open epics first, then closed, each group by id. */
+export function sortIndexEpics(epics: readonly IssueType[]): IssueType[] {
+  const rank = (epic: IssueType) => (epic.status === "closed" ? 1 : 0);
+  return [...epics].sort((a, b) => rank(a) - rank(b) || String(a.id).localeCompare(String(b.id)));
+}
+
 const VIRTUAL_THRESHOLD = 30;
 
 type FlatRow =
@@ -62,8 +68,9 @@ function ProgressBar({ closed, total }: { closed: number; total: number }) {
   );
 }
 
-function EpicRow({ epic, issues, onOpen }: { epic: IssueType; issues: IssueType[]; onOpen: (id: string) => void }) {
+function EpicRow({ epic, issues, byId, onOpen }: { epic: IssueType; issues: IssueType[]; byId: ById; onOpen: (id: string) => void }) {
   const progress = epicDescendantProgress(epic.id, issues);
+  const status = displayStatus(effectiveStatus(epic, byId));
   return (
     <button
       type="button"
@@ -73,6 +80,7 @@ function EpicRow({ epic, issues, onOpen }: { epic: IssueType; issues: IssueType[
       onClick={() => onOpen(epic.id)}
     >
       <span className="block font-medium text-text">{epic.title ?? ""}</span>
+      {status ? <span className="mt-1 block text-small text-text">{status}</span> : null}
       {present(epic.id) ? <span className="mt-1 block font-mono text-small text-text">{epic.id}</span> : null}
       <span className="mt-1 block text-small text-text">{progress.closed}/{progress.total} closed</span>
       <span className="mt-2 block"><ProgressBar closed={progress.closed} total={progress.total} /></span>
@@ -138,7 +146,7 @@ function RowList({ rows, byId, onOpen }: { rows: FlatRow[]; byId: ById; onOpen: 
   );
 }
 
-function VirtualEpicList({ epics, issues, onOpen }: { epics: IssueType[]; issues: IssueType[]; onOpen: (id: string) => void }) {
+function VirtualEpicList({ epics, issues, byId, onOpen }: { epics: IssueType[]; issues: IssueType[]; byId: ById; onOpen: (id: string) => void }) {
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({ count: epics.length, getScrollElement: () => parentRef.current, estimateSize: () => 128, overscan: 5 });
   return (
@@ -146,7 +154,7 @@ function VirtualEpicList({ epics, issues, onOpen }: { epics: IssueType[]; issues
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {virtualizer.getVirtualItems().map((virtualRow) => (
           <div key={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${virtualRow.start}px)` }} className="pb-2">
-            <EpicRow epic={epics[virtualRow.index]} issues={issues} onOpen={onOpen} />
+            <EpicRow epic={epics[virtualRow.index]} issues={issues} byId={byId} onOpen={onOpen} />
           </div>
         ))}
       </div>
@@ -171,8 +179,8 @@ export function Epics() {
   }, [inTree, root, issues, byId]);
 
   const orphans = useMemo(
-    () => (inTree ? issues.filter((issue) => issue && isOrphan(issue, byId)) : []),
-    [inTree, issues, byId],
+    () => issues.filter((issue) => issue && isOrphan(issue, byId)),
+    [issues, byId],
   );
   const orphanRows = useMemo(
     () => flattenNodes(orphans.map((issue) => ({ issue, children: [] })), byId, 0),
@@ -180,8 +188,7 @@ export function Epics() {
   );
 
   const indexEpics = useMemo(
-    () => issues.filter((issue) => issue && (issue.issue_type ?? issue.type) === "epic")
-      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+    () => sortIndexEpics(issues.filter((issue) => issue && (issue.issue_type ?? issue.type) === "epic")),
     [issues],
   );
 
@@ -201,12 +208,18 @@ export function Epics() {
           {indexEpics.length === 0 ? (
             <h2 className="mt-6">No epics yet</h2>
           ) : indexEpics.length > VIRTUAL_THRESHOLD ? (
-            <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} onOpen={setEpicsId} /></div>
+            <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} byId={byId} onOpen={setEpicsId} /></div>
           ) : (
             <div className="mt-4 space-y-2">
-              {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} onOpen={setEpicsId} />)}
+              {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} byId={byId} onOpen={setEpicsId} />)}
             </div>
           )}
+          {orphans.length ? (
+            <section className="mt-6">
+              <h2 className="flex items-baseline gap-2">No epic <span className="text-small text-text">{orphans.length}</span></h2>
+              <div className="mt-4 space-y-2">{orphans.map((issue) => <TaskRow key={issue.id} issue={issue} byId={byId} onOpen={setDrawerId} />)}</div>
+            </section>
+          ) : null}
         </>
       ) : null}
 
@@ -215,15 +228,10 @@ export function Epics() {
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
             <button type="button" className="min-h-11 py-2 text-accent-text underline" onClick={() => setEpicsId(null)}>Epics</button>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{root.title ?? String(root.id)}</span>
+            <span aria-current="page">{String(root.id)}</span>
           </nav>
+          <h1 className="mt-4 font-heading text-h1 leading-heading">{root.title ?? String(root.id)} <span className="text-small text-muted">{epicDescendantProgress(root.id, issues).closed} of {epicDescendantProgress(root.id, issues).total} closed</span></h1>
           {treeRows.length === 0 ? <p className="mt-4 text-muted">No issues under this epic yet.</p> : <RowList rows={treeRows} byId={byId} onOpen={setDrawerId} />}
-          {orphans.length ? (
-            <section className="mt-6">
-              <h3 className="flex items-baseline gap-2">No epic <span className="text-small text-text">{orphans.length}</span></h3>
-              <RowList rows={orphanRows} byId={byId} onOpen={setDrawerId} />
-            </section>
-          ) : null}
         </>
       ) : null}
 
