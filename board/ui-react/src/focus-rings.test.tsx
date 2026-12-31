@@ -74,6 +74,7 @@ describe("dialog built-in Close button", () => {
 describe("native select focus rings", () => {
   it("Board filter selects carry the text-floor focus-visible ring", async () => {
     renderWithRoute(() => <Board />);
+    fireEvent.click(await screen.findByRole("button", { name: /More filters/ }));
     for (const label of ["Status", "Type", "Priority", "Assignee", "Epic"]) {
       expectSelectFocus(await screen.findByLabelText(label));
     }

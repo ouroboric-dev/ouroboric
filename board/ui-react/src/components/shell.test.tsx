@@ -35,6 +35,12 @@ describe("Shell New issue wiring", () => {
     expect(await screen.findByLabelText("Title")).toBeInTheDocument();
   });
 
+  it("labels the header palette control Jump to issue, not Search", async () => {
+    renderShell();
+    expect(await screen.findByRole("button", { name: /Jump to issue/ })).toBeInTheDocument();
+    expect(screen.queryByText("Search issues")).not.toBeInTheDocument();
+  });
+
   it("has no fake Sign in toggle", () => {
     renderShell();
     expect(screen.queryByRole("button", { name: /^Sign in$/ })).not.toBeInTheDocument();
