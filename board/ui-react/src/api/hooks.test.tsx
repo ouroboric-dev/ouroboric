@@ -56,6 +56,21 @@ describe("useIssue", () => {
     expect(result.current.data).toEqual({ id: "ou-9", title: "Nine", status: "open" });
     expect((fetchMock.mock.calls as unknown as Array<[string, unknown]>).map((c) => c[0])).toEqual(["/api/issues", "/api/issues/ou-9"]);
   });
+  it("does not refetch the show query on remount", async () => {
+    const fetchMock = vi.fn(async (url: string) => url === "/api/issues" ? jsonResponse(200, issues) : jsonResponse(200, { id: "ou-9", title: "Nine", status: "open" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient();
+    const first = renderHook(() => useIssue("ou-9"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(client.getQueryCache().find({ queryKey: ["issue", "ou-9"] })?.isStale()).toBe(false);
+    first.unmount();
+    const second = renderHook(() => useIssue("ou-9"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    // Give a stale-time-0 refetch a chance to run before asserting.
+    // (The shared list query may refetch; the show query must not.)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((fetchMock.mock.calls as unknown as Array<[string, unknown]>).filter((c) => c[0] === "/api/issues/ou-9")).toHaveLength(1);
+  });
   it("returns undefined when neither list nor show has the id", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: string) => _url === "/api/issues" ? jsonResponse(200, issues) : jsonResponse(200, [])));
     const { result } = renderHook(() => useIssue("nope"), { wrapper: wrapper(makeClient()) });
@@ -89,6 +104,50 @@ describe("write mutations", () => {
     cl.current.mutate({ id: "ou-1", reason: "done" });
     await waitFor(() => expect(cl.current.isSuccess).toBe(true));
     expect((fetchMock.mock.calls as unknown as Array<[string, { method?: string } | undefined]>).filter((c) => c[1]?.method === "GET")).toHaveLength(3);
+  });
+  it("update invalidates the show cache for the affected issue", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "PATCH") return jsonResponse(200, { id: "ou-9", title: "Nine", status: "in_progress" });
+      return url === "/api/issues" ? jsonResponse(200, issues) : jsonResponse(200, { id: "ou-9", title: "Nine", status: "in_progress" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient();
+    const { result: showResult } = renderHook(() => useIssue("ou-9"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(showResult.current.isSuccess).toBe(true));
+    const showGets = () => (fetchMock.mock.calls as unknown as Array<[string, { method?: string } | undefined]>).filter((c) => c[0] === "/api/issues/ou-9" && c[1]?.method === "GET");
+    expect(showGets()).toHaveLength(1);
+    const { result } = renderHook(() => useUpdateIssue(), { wrapper: wrapper(client) });
+    result.current.mutate({ id: "ou-9", body: { status: "in_progress" } });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await waitFor(() => expect(showGets()).toHaveLength(2));
+  });
+  it("close invalidates the show cache for the affected issue", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return jsonResponse(200, { id: "ou-9", title: "Nine", status: "closed" });
+      return url === "/api/issues" ? jsonResponse(200, issues) : jsonResponse(200, { id: "ou-9", title: "Nine", status: "closed" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient();
+    const { result: showResult } = renderHook(() => useIssue("ou-9"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(showResult.current.isSuccess).toBe(true));
+    const { result } = renderHook(() => useCloseIssue(), { wrapper: wrapper(client) });
+    result.current.mutate({ id: "ou-9", reason: "done" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await waitFor(() => expect((fetchMock.mock.calls as unknown as Array<[string, unknown]>).filter((c) => c[0] === "/api/issues/ou-9")).toHaveLength(2));
+  });
+  it("create invalidates the show cache for the id in its response", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return jsonResponse(201, { id: "ou-3", title: "New", status: "open" });
+      return url === "/api/issues" ? jsonResponse(200, issues) : jsonResponse(200, { id: "ou-3", title: "New", status: "open" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient();
+    const { result: showResult } = renderHook(() => useIssue("ou-3"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(showResult.current.isSuccess).toBe(true));
+    const { result } = renderHook(() => useCreateIssue(), { wrapper: wrapper(client) });
+    result.current.mutate({ title: "New" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await waitFor(() => expect((fetchMock.mock.calls as unknown as Array<[string, unknown]>).filter((c) => c[0] === "/api/issues/ou-3")).toHaveLength(2));
   });
   it("enqueue on 401 (create, update, close) using localStorage queue", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(401, { error: "sign in required" })));

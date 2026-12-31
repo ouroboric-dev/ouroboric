@@ -27,6 +27,10 @@ export function useIssue(id: string | undefined) {
     // `null`, not `undefined`: React Query does not mark an
     // `undefined` result as a successful fetch.
     queryFn: async () => (await getApi().show(id!)) ?? null,
+    // Once-only, like the vanilla guard: never refetch on focus or
+    // remount; writes invalidate this key explicitly (see
+    // useWriteMutation).
+    staleTime: Infinity,
     enabled: Boolean(id) && listQuery.isSuccess && inList === undefined,
   });
 
@@ -46,7 +50,19 @@ function useWriteMutation<TVars, TEnqueue>(opts: {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: opts.mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ISSUES_QUERY_KEY }),
+    onSuccess: (data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ISSUES_QUERY_KEY });
+      // Update/close carry the id in the variables; create only has
+      // one in the response (if it carries one). Invalidate the
+      // show cache too, or an issue known only via the show fallback
+      // keeps stale data.
+      const id =
+        (vars as { id?: unknown } | undefined)?.id ??
+        (data != null && typeof data === "object" ? (data as { id?: unknown }).id : undefined);
+      if (typeof id === "string" && id) {
+        queryClient.invalidateQueries({ queryKey: ["issue", id] });
+      }
+    },
     onError: (error, vars) => {
       if (isSignInNeeded(error)) {
         storePendingAction(getApi().pendingStorage, opts.enqueue(vars) as never);
