@@ -90,7 +90,7 @@ export function Shell({ children }: ShellProps) {
         Skip to content
       </a>
 
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:gap-4">
+      <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 sm:gap-4 sm:px-4 sm:py-3">
         <Link to="/" aria-label="Board home" className="flex shrink-0">
           <img className="logo logo-light" src="/logo/ouroboric-logo-horizontal.svg" alt="Ouroboric" />
           <img
@@ -111,7 +111,7 @@ export function Shell({ children }: ShellProps) {
           <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Jump to issue…</span>
         </Button>
 
-        <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <div className="ml-auto flex w-full flex-wrap items-center gap-1 sm:w-auto sm:gap-2">
           <span className="hidden text-sm text-muted min-[960px]:inline" aria-live="polite">
             {issuesQuery.isFetching ? "Updating…" : formatUpdatedAt(issuesQuery.dataUpdatedAt)}
           </span>
@@ -162,6 +162,10 @@ export function Shell({ children }: ShellProps) {
         </div>
       </header>
 
+      <p className="px-4 pt-2 text-small text-muted min-[960px]:hidden" aria-live="polite">
+        {issuesQuery.isFetching ? "Updating…" : formatUpdatedAt(issuesQuery.dataUpdatedAt)}
+      </p>
+
       <div className="flex flex-col min-[960px]:flex-row">
         <aside className="w-full shrink-0 border-b border-border px-3 py-2 min-[960px]:w-48 min-[960px]:border-b-0 min-[960px]:border-r min-[960px]:py-4">
           <nav aria-label="Views" className="flex flex-row gap-1 overflow-x-auto min-[960px]:flex-col min-[960px]:overflow-visible">
@@ -189,13 +193,16 @@ export function Shell({ children }: ShellProps) {
           <PendingBanner />
           {children ?? <Outlet />}
           <footer className="border-t border-border px-4 py-4 text-sm text-muted">
-            <p>
+            <details>
+              <summary className="cursor-pointer text-text">Keyboard shortcuts</summary>
+            <p className="mt-2">
               Keyboard: <kbd>1</kbd> Epics · <kbd>2</kbd> Board · <kbd>3</kbd> Graph · <kbd>4</kbd>{" "}
               Needs You · <kbd>/</kbd> search (try an ID) · <kbd>n</kbd> new issue · <kbd>r</kbd>{" "}
               refresh · <kbd>t</kbd> theme · <kbd>Esc</kbd> close. Drag cards, or press Enter on a
               card to move or edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom,{" "}
               <kbd>0</kbd> fit.
             </p>
+            </details>
           </footer>
         </div>
       </div>

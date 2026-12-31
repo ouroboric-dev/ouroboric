@@ -222,7 +222,7 @@ export function Epics() {
         <>
           <h1 className="font-heading text-h1 leading-heading">Epics</h1>
           {indexEpics.length === 0 ? (
-            <h2 className="mt-6">No epics yet</h2>
+            <h2 className="mt-6 font-heading text-h3 leading-heading">No epics yet</h2>
           ) : indexEpics.length > VIRTUAL_THRESHOLD ? (
             <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} byId={byId} onOpen={openEpic} /></div>
           ) : (
@@ -232,7 +232,7 @@ export function Epics() {
           )}
           {orphans.length ? (
             <section className="mt-6">
-              <h2 className="flex items-baseline gap-2">No epic <span className="text-small text-text">{orphans.length}</span></h2>
+              <h2 className="flex items-baseline gap-2 font-heading text-h3 leading-heading">No epic <span className="text-small text-text">{orphans.length}</span></h2>
               <div className="mt-4 space-y-2">{orphans.map((issue) => <TaskRow key={issue.id} issue={issue} byId={byId} onOpen={setDrawerId} />)}</div>
             </section>
           ) : null}
@@ -246,7 +246,7 @@ export function Epics() {
             <span aria-hidden="true">/</span>
             <Link to="/issue/$id" params={{ id: String(root.id) }} className="min-h-11 py-2 text-accent-text underline">{String(root.id)}</Link>
           </nav>
-          <h1 className="mt-4 font-heading text-h1 leading-heading">{root.title ?? String(root.id)} <span className="text-small text-muted">{epicDescendantProgress(root.id, issues).closed} of {epicDescendantProgress(root.id, issues).total} closed</span></h1>
+          <h1 className="mt-4 font-heading text-h1 leading-heading">{root.title ?? String(root.id)} <span className="whitespace-nowrap text-small text-muted">{epicDescendantProgress(root.id, issues).closed} of {epicDescendantProgress(root.id, issues).total} closed</span></h1>
           {treeRows.length === 0 ? <p className="mt-4 text-muted">No issues under this epic yet.</p> : <RowList rows={treeRows} byId={byId} onOpen={setDrawerId} />}
         </>
       ) : null}

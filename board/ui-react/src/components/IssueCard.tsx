@@ -45,7 +45,7 @@ export function IssueCard({ issue, byId, allIssues, onOpen }: IssueCardProps) {
         }
       }}
     >
-      <p className="font-medium text-text">{issue.title ?? ""}</p>
+      <p className="font-medium text-text [text-wrap:pretty]">{issue.title ?? ""}</p>
       {issue.id ? <p className="font-mono text-small text-muted">{issue.id}</p> : null}
       {issue.parent ? <p className="font-mono text-small text-muted">Parent: {String(issue.parent)}</p> : null}
       <p className="mt-1 flex flex-wrap items-center gap-x-2 text-small text-muted">
