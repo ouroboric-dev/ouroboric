@@ -350,10 +350,22 @@ export function dependencyRecords(issue) {
   return records;
 }
 
+// Empty representations compare equal: the drawer renders an absent
+// `labels` as an empty input (parsed to `[]`), an absent assignee as
+// `''`, and an absent status as the select's `'open'` default. Without
+// normalising, a no-op Save would look like a change on all three.
+function normalizeLabels(labels) {
+  return Array.isArray(labels) ? labels : [];
+}
+
+function normalizeAssignee(assignee) {
+  return assignee === undefined || assignee === null ? '' : assignee;
+}
+
 function labelsEqual(a, b) {
-  if (a === undefined || b === undefined) return a === b;
-  if (!Array.isArray(a) || !Array.isArray(b)) return a === b;
-  return a.length === b.length && a.every((label, i) => label === b[i]);
+  const left = normalizeLabels(a);
+  const right = normalizeLabels(b);
+  return left.length === right.length && left.every((label, i) => label === right[i]);
 }
 
 // The PATCH body for a drawer edit. With a current issue, only fields
@@ -363,13 +375,15 @@ export function patchBody(changes, current) {
   const body = {};
   if (!changes || typeof changes !== 'object') return body;
   if (present(changes.status) && changes.status !== 'closed') {
-    if (current === undefined || changes.status !== current.status) body.status = changes.status;
+    const currentStatus = current === undefined ? undefined : (current.status ?? 'open');
+    if (currentStatus === undefined || changes.status !== currentStatus) body.status = changes.status;
   }
   if (changes.labels !== undefined) {
     if (current === undefined || !labelsEqual(changes.labels, current.labels)) body.labels = changes.labels;
   }
   if (changes.assignee !== undefined) {
-    if (current === undefined || changes.assignee !== (current.assignee ?? current.owner)) body.assignee = changes.assignee;
+    const currentAssignee = current === undefined ? undefined : normalizeAssignee(current.assignee ?? current.owner);
+    if (currentAssignee === undefined || changes.assignee !== currentAssignee) body.assignee = changes.assignee;
   }
   return body;
 }
