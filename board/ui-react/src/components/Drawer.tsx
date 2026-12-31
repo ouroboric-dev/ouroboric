@@ -6,6 +6,7 @@ import { ApiError, clearPendingAction, getApi, isSignInNeeded, takePendingAction
 import type { UpdateBody } from "../api/client";
 import { drawerFields, drawerStatusOptions, displayStatus, patchBody, priorityLabel, typeLabel } from "../model/model";
 import type { Issue } from "../model/types";
+import { Markdown } from "./Markdown";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -225,7 +226,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
         <form onSubmit={onMove} className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-40 flex-col gap-1">
             <Label htmlFor="drawer-status">Move to</Label>
-            <select id="drawer-status" value={moveValue} onChange={(e) => setMoveValue(e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <select id="drawer-status" value={moveValue} onChange={(e) => setMoveValue(e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text">
               {drawerStatusOptions(current.status).map((opt) => (
                 <option key={opt.value} value={opt.value} disabled={opt.displayOnly}>{opt.label}</option>
               ))}
@@ -251,8 +252,18 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
           {present(current.priority) ? <Fact label="Priority" value={priorityLabel(current.priority)} /> : null}
           {(current.assignee ?? current.owner) ? <Fact label="Assignee" value={String(current.assignee ?? current.owner)} /> : null}
           {(current as { created_by?: unknown }).created_by ? <Fact label="Created by" value={String((current as { created_by?: unknown }).created_by)} /> : null}
-          {present(current.description) ? <Fact label="Description" value={String(current.description)} /> : null}
-          {present(current.notes) ? <Fact label="Notes" value={String(current.notes)} /> : null}
+          {present(current.description) ? (
+            <section className="space-y-1">
+              <p className="text-muted text-small">Description</p>
+              <Markdown text={String(current.description)} />
+            </section>
+          ) : null}
+          {present(current.notes) ? (
+            <section className="space-y-1">
+              <p className="text-muted text-small">Notes</p>
+              <Markdown text={String(current.notes)} />
+            </section>
+          ) : null}
           {Array.isArray(current.labels) && current.labels.length ? <Fact label="Labels" value={current.labels.join(", ")} /> : null}
           {present((current as { created_at?: unknown }).created_at) ? <Fact label="Created" value={formatDate((current as { created_at?: unknown }).created_at)} /> : null}
           {present((current as { updated_at?: unknown }).updated_at) ? <Fact label="Updated" value={formatDate((current as { updated_at?: unknown }).updated_at)} /> : null}
