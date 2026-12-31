@@ -47,4 +47,9 @@ EXP extend --out "$T/o1" --repeats 2 > /dev/null 2>&1
 check "extend writes extend.json" grep -q '"extra": 2' "$T/o1/extend.json"
 EXP run --spec "$T/spec.yaml" --out "$T/o3" --weights "$T/weights.yaml" --models "$T/none" > "$T/run.out" 2>&1; rc=$?
 check "run without the real engine says so and exits 2" bash -c "[ $rc -eq 2 ] && grep -qi 'engine' '$T/run.out'"
+mkdir -p "$T/frozen"; : > "$T/base.yaml"
+EXP run --spec "$T/spec.yaml" --out "$T/o3" --weights "$T/weights.yaml" --frozen "$T/frozen" --ygg-config "$T/base.yaml" > "$T/run.out" 2>&1; rc=$?
+check "run with an arm that ygg-models.sh loads needs --models" bash -c "[ $rc -eq 2 ] && grep -q -- '--models' '$T/run.out' && [ ! -e '$T/o3' ]"
+EXP smoke --spec "$T/spec.yaml" --ygg-config "$T/base.yaml" --frozen "$T/frozen" > "$T/smoke.out" 2>&1; rc=$?
+check "smoke hands its flags on" bash -c "[ $rc -eq 2 ] && grep -q '^experiment-smoke: .*--models' '$T/smoke.out'"
 exit "$fail"

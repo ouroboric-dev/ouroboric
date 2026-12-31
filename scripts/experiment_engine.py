@@ -1,17 +1,20 @@
 """The real engine of the loop experiments (design §5.2 freeze and thaw, §5.3 failures, LX-T07 and LX-T09).
 
     ExperimentEngine(models, frozen, ygg_config, ...)    what experiment_run.run_experiment takes as its engine
-      env()          the Ygg build, the lab and the reference reviewer, for the comparability key
+      env()          the Ygg build, the lab, the reference reviewer and the config's `serve`, for the comparability key
       load(entry)    `ygg-models.sh load ENTRY`, timed; returns (ok, reason, seconds)
       run_cell(...)  thaw the frozen project into a folder of its own, write the cell's factory.yaml, `ygg run resume`,
                      read `ygg view metrics --json`, and return an experiment_run.Outcome
 
-FROZEN is a folder with `project/` (the project the free phase paused in, at the first session of every task: see
+MODELS is the model list of ygg-models.sh, which load() alone uses. FROZEN is a folder with `project/` (the project the free phase paused in, at the first session of every task: see
 experiment-freeze.py) and `factory.yaml` (the config that run used). YGG_CONFIG is the cell's base config (sandbox, realms,
-graphs, budget, the roles that do not change, such as the reference reviewer and the models file). A cell sets on it:
+graphs, budget, the endpoints, and the roles that do not change, such as the reference reviewer). A cell sets on it:
 the implementer role from the arm (`layers.harness.roles.implementer` if the arm names one, else an opencode role on the
-local model of the arm's entry (the effort is the model list's), any other role the arm's
+arm's model, or its entry's name, with `layers.reasoning.effort` as its effort), any other role the arm's
 `layers.harness.roles` names, `gates: {escalation: stop}` so a loop that gave up stops the run, and no other change.
+The place of a cell is always said, by a run file: the arm's `serve`, else that of YGG_CONFIG, is written to CELL/serve.yaml
+and given to `ygg run resume --serve`. Without --serve a run that goes on keeps the places that the frozen run recorded,
+whatever the config says. So an arm is refused (ConfigRefused) when neither has a `serve` and the frozen run recorded a place.
 Each cell is a project folder of its own, `<project>/<arm>-<repeat>/project`, because `ygg run resume` takes only the project
 a run names as its root (experiment_thaw.py rewrites that). The active time of a cell excludes the free phase: `upstream_ms`
 is the active time of the frozen run, read once with `ygg view metrics`.
@@ -34,6 +37,7 @@ import re
 import shlex
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -54,22 +58,69 @@ def _sha(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def cell_config(base: dict, arm, models: str | None) -> dict:
+def cell_config(base: dict, arm) -> dict:
     """The config of one cell: the base, with the arm's roles and the stop at an escalation."""
     cfg = copy.deepcopy(base)
     roles = cfg.setdefault("roles", {})
     harness = arm.layers.get("harness") or {}
     given = dict(harness.get("roles") or {})
-    if "implementer" not in given and arm.entry:
-        role = {"agent": "opencode", "model": f"local/{arm.entry}"}
-        # No `reasoning` here: ygg refuses one on a local model (exit 2); the effort is the model list's `reasoning-effort`.
-        given["implementer"] = role
+    if "implementer" not in given and (arm.model or arm.entry):
+        given["implementer"] = {"agent": "opencode", "model": arm.model or arm.entry}
+        effort = (arm.layers.get("reasoning") or {}).get("effort")
+        if effort:  # without one, ygg takes the highest of low, medium and high that the endpoint's entry lists
+            given["implementer"]["reasoning"] = effort
     for name, role in given.items():
         roles[name] = dict(role)
-    if models and any(str(r.get("model", "")).startswith("local/") for r in roles.values()):
-        cfg["models"] = {"file": str(models)}
     cfg.setdefault("gates", {})["escalation"] = "stop"
     return cfg
+
+
+class ConfigRefused(Exception):
+    """ygg would not take the operator's config where it stands, or nothing says where an arm runs."""
+
+
+# HERE is this scripts folder: yggdrasil-scripts.sh finds the helpers of yggdrasil from it
+_PLACE = """. "$HERE/yggdrasil-scripts.sh" || exit 2
+lib="$YGG_SCRIPTS/lib/ygg-endpoints.sh"
+[ -f "$lib" ] || { echo "$lib is not there: update the checkout of yggdrasil" >&2; exit 2; }
+. "$lib"; ygg_config_place "$1\""""
+
+
+def operator_config(path) -> dict:
+    """The operator's config, read. A cell gets a copy that stands in no repository, so ygg's refusal of one that an agent
+    could edit is asked here, of the file itself."""
+    said = subprocess.run(["bash", "-c", _PLACE, "place", str(path)], capture_output=True, text=True, env={**os.environ, "HERE": str(HERE)})
+    if said.returncode != 0:
+        raise ConfigRefused(f"{path}: {said.stderr.strip() or 'its place could not be checked'}")
+    return yaml.safe_load(Path(path).read_text())
+
+
+def write_config(folder: Path, cfg: dict) -> Path:
+    """FOLDER/factory.yaml, for the operator alone: it holds what their config does, such as addresses and commands."""
+    config = folder / "factory.yaml"
+    config.touch(mode=0o600)
+    config.chmod(0o600)  # one that was there
+    config.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    return config
+
+
+def place(own: dict, cfg: dict, state: dict, who: str) -> dict:
+    """The run file of WHO: its OWN, else the `serve` of the config. {} when there is none and the frozen run, whose run.json
+    is STATE, recorded no place either, so that ygg takes the one endpoint that serves a model, or refuses."""
+    serve = own or cfg.get("serve") or {}
+    if not serve and any((s or {}).get("endpoint") for s in (state.get("steps") or {}).values()):
+        raise ConfigRefused(f"nothing says where {who} runs, and the frozen run recorded places that it would keep: write "
+                            "`serve: {default: [NAME]}`, with names of its endpoints, in the config of --ygg-config")
+    return serve
+
+
+def serve_args(folder: Path, serve: dict) -> list:
+    """The run file, written to FOLDER/serve.yaml, as arguments of ygg."""
+    if not serve:
+        return []
+    file = folder.resolve() / "serve.yaml"
+    file.write_text(yaml.safe_dump(serve, sort_keys=False))
+    return ["--serve", str(file)]
 
 
 class ResumeRefused(Exception):
@@ -114,7 +165,7 @@ class ExperimentEngine:
                 if stop_when is not None and stop_when():
                     stopped = True
                     break
-                time.sleep(0.5 if timeout is not None and timeout < 10 else 2)
+                time.sleep(0.5 if stop_when is None or (timeout is not None and timeout < 10) else 2)
         except BaseException:  # an interrupt (B-479): ygg is sent SIGINT as on a timeout, so it stops its sandboxes
             self._stop(proc)
             raise
@@ -144,8 +195,16 @@ class ExperimentEngine:
 
     # -- the engine --------------------------------------------------------------------------------------------
     def _frozen_run(self) -> str:
-        runs = sorted(p.name for p in (Path(self.frozen) / "project" / ".factory" / "runs").iterdir() if p.is_dir())
-        return runs[-1]
+        runs = sorted((Path(self.frozen) / "project" / ".factory" / "runs").glob("*/run.json"))
+        if not runs:
+            raise thaw.NotFrozen(f"{self.frozen} holds no project with a run")
+        return runs[-1].parent.name
+
+    def _frozen_state(self) -> dict:
+        return json.loads((Path(self.frozen) / "project" / ".factory" / "runs" / self._frozen_run() / "run.json").read_text())
+
+    def arm_place(self, arm) -> dict:
+        return place(arm.serve, operator_config(self.ygg_config), self._frozen_state(), f"the arm {arm.name}")
 
     def task_id(self) -> str:
         if self.task:
@@ -180,9 +239,10 @@ class ExperimentEngine:
             build = _sha(binary)[:16]
         else:
             build = ""
-        reviewer = ""
+        reviewer, serve = "", {}
         if self.ygg_config:
-            role = (yaml.safe_load(Path(self.ygg_config).read_text()).get("roles") or {}).get("reviewer") or {}
+            cfg = yaml.safe_load(Path(self.ygg_config).read_text())
+            role, serve = (cfg.get("roles") or {}).get("reviewer") or {}, cfg.get("serve") or {}
             reviewer = f"{role.get('agent', '')}:{role.get('model', '')}"
         lab = ""
         if self.lab:
@@ -191,11 +251,11 @@ class ExperimentEngine:
                 if p.is_file() and ".git" not in p.parts:
                     h.update(str(p.relative_to(self.lab)).encode() + b"\0" + p.read_bytes())
             lab = h.hexdigest()
-        self._env_cache = {"ygg_build": build, "lab_sha256": lab, "reviewer": reviewer}
+        self._env_cache = {"ygg_build": build, "lab_sha256": lab, "reviewer": reviewer, "serve": serve}
         return self._env_cache
 
     def load(self, entry: str):
-        if not entry:  # an arm with scripted roles has no model to load
+        if not entry:  # an arm with scripted roles, or whose server loads by itself, has nothing to load
             return True, "", 0.0
         started = time.monotonic()
         try:
@@ -211,6 +271,34 @@ class ExperimentEngine:
         why = "out of memory" if OOM.search(text) else (lines[-1] if lines else "the load failed")
         return False, why, seconds
 
+    def refused_place(self, arm) -> str:
+        """Why ygg would refuse the arm's config or its run file for the graph of the frozen run, "" when it would not.
+        `ygg run --dry-run` starts nothing and asks no endpoint."""
+        cfg = cell_config(operator_config(self.ygg_config), arm)
+        project = Path(self.frozen).resolve() / "project"
+        state = self._frozen_state()
+        try:
+            serve = self.arm_place(arm)
+        except ConfigRefused as e:
+            return str(e)
+        graph = state.get("graph_dir") or state["graph"]
+        made = Path(graph) / "process.json"  # a library graph: the run's pack was made from it
+        if made.exists():
+            graph = json.loads(made.read_text())["graph"]
+        of_graph = [w for s in state.get("set") or [] for w in ("--set", s)]
+        of_graph += [w for name, folder in (state.get("local_libraries") or {}).items() for w in ("--library", f"{name}={folder}")]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_config(Path(tmp), cfg)
+            rc, out, _ = self._ygg("run", "--dry-run", "--json", "--disposable-clone", "--project", str(project), "--config", str(config),
+                                   "--graph", graph, *of_graph, *serve_args(Path(tmp), serve), timeout=120)
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        if rc != 0:
+            return lines[-1] if lines else f"`ygg run --dry-run` ended with exit {rc}"
+        try:
+            return json.JSONDecoder().raw_decode(out[out.index("{"):])[0].get("refused", "")
+        except ValueError:
+            return "`ygg run --dry-run` printed no table: " + (lines[-1] if lines else "no output")
+
     def run_cell(self, spec, arm, cell, project) -> Outcome:
         cell_dir = Path(project) / f"{arm.name}-{cell.repeat}"
         if cell_dir.exists():  # an earlier try of this cell (an invalid one run again): keep it, take a new folder
@@ -218,15 +306,14 @@ class ExperimentEngine:
             while (Path(project) / f"{arm.name}-{cell.repeat}.try{n}").exists():
                 n += 1
             cell_dir = Path(project) / f"{arm.name}-{cell.repeat}.try{n}"
+        base, serve = operator_config(self.ygg_config), self.arm_place(arm)  # before the cell has a folder
         run_id = self._frozen_run()
         proj = thaw.thaw(self.frozen, cell_dir)
-        base = yaml.safe_load(Path(self.ygg_config).read_text())
-        cfg = cell_config(base, arm, self.models)
-        (cell_dir / "factory.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
+        write_config(cell_dir, cell_config(base, arm))
         ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
         task_id = self.task_id()
         frozen_seq = self._last_seq(ledger)  # the lines up to here are the frozen run's: not the cell's causes
-        rc, out, timed_out = self._ygg("run", "resume", run_id, "--project", str(proj), timeout=self.time_cap_s,
+        rc, out, timed_out = self._ygg("run", "resume", run_id, "--project", str(proj), *serve_args(cell_dir, serve), timeout=self.time_cap_s,
                                        stop_when=lambda: self._task_done(ledger, task_id))
         (cell_dir / "resume.txt").write_text(out)
         metrics = self._metrics(run_id, proj)
