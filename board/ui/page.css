@@ -101,7 +101,7 @@ h3 { font-size: var(--text-h3); }
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
 }
 .column-head { flex: none; display: flex; align-items: baseline; gap: var(--space-1); }
-.column-cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--space-2); align-content: start; }
+.column-cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; gap: var(--space-2); align-content: start; }
 .column-head h2 { font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
 .column-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .card {
