@@ -82,6 +82,28 @@ export function epicProgress(epicId, issues) {
   return { closed, total };
 }
 
+// The Needs You inbox, derived from the unfiltered list: human gates
+// first, then flagged items. Blocked derivation goes through `isBlocked`
+// against `byId`, so a missing or cyclic dependency graph never crashes
+// the selection.
+export function needsYou(issues, byId) {
+  const gates = [];
+  const flagged = [];
+  for (const issue of issues ?? []) {
+    if (!issue) continue;
+    if ((issue.issue_type ?? issue.type) === 'gate' && issue.await_type === 'human'
+        && issue.status !== 'closed' && !isBlocked(issue, byId)) {
+      gates.push(issue);
+    }
+    const labels = Array.isArray(issue.labels) ? issue.labels : [];
+    if ((labels.includes('needs-human') || labels.includes('human'))
+        && issue.status !== 'closed' && issue.status !== 'deferred') {
+      flagged.push(issue);
+    }
+  }
+  return { gates, flagged };
+}
+
 function present(value) {
   return value !== undefined && value !== null && value !== '';
 }
