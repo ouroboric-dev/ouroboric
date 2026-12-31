@@ -602,6 +602,16 @@ export function parseIssueHash(hash) {
   return match && match[1] ? match[1] : null;
 }
 
+// The `api.show` fallback only runs when the list already loaded, so
+// the backend is reachable: a failed show for an id the list lacks
+// means no such issue. The contract promises 404 only for unknown
+// paths, and the bridge answers a failed `bd show` with 422, so both
+// read as not-found here.
+export function issueShowFailureMessage(failure, id) {
+  if (failure === 404 || failure === 422) return `Issue not found: ${id}`;
+  return 'Could not load this issue';
+}
+
 function issueSection(title) {
   const section = document.createElement('section');
   section.className = 'issue-section';
@@ -1468,7 +1478,7 @@ function render() {
     } else if (state.issueShowFailedFor === state.issueId) {
       if (heading) heading.textContent = 'Task';
       issueContainer.replaceChildren(emptyState(
-        state.issueShowFailure === 404 ? `Issue not found: ${state.issueId}` : 'Could not load this issue'));
+        issueShowFailureMessage(state.issueShowFailure, state.issueId)));
     } else {
       if (heading) heading.textContent = 'Task';
       issueContainer.replaceChildren(emptyState('Loading issue…'));
@@ -1489,7 +1499,8 @@ function render() {
 
 // The dedicated page falls back to `api.show` only when the id is
 // absent from the loaded list, and only once per id: the loading
-// state is shown first, then not-found on 404, an error otherwise.
+// state is shown first, then not-found on 404/422, an error otherwise
+// (see issueShowFailureMessage).
 async function fetchIssuePage(id) {
   if (state.issueShowAttemptedFor === id || state.issueShowInFlightFor === id) return;
   state.issueShowAttemptedFor = id;

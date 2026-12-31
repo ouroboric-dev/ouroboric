@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, parseIssueHash, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, issueShowFailureMessage, mergeEmptyRails, parseIssueHash, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -248,6 +248,13 @@ test('parseIssueHash extracts the issue id from an issue hash only', () => {
   assert.equal(parseIssueHash('#/issue/ou-1?x=1'), null);
   assert.equal(parseIssueHash('#/issue/ou-1#extra'), null);
   assert.equal(parseIssueHash(undefined), null);
+});
+
+test('issueShowFailureMessage reads 404 and 422 as not-found', () => {
+  assert.equal(issueShowFailureMessage(404, 'ou-1'), 'Issue not found: ou-1');
+  assert.equal(issueShowFailureMessage(422, 'ou-1'), 'Issue not found: ou-1');
+  assert.equal(issueShowFailureMessage(500, 'ou-1'), 'Could not load this issue');
+  assert.equal(issueShowFailureMessage(undefined, 'ou-1'), 'Could not load this issue');
 });
 
 test('statusTone uses the pinned mapping and never crit', () => {
