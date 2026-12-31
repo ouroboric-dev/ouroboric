@@ -68,6 +68,20 @@ export function Graph() {
   const setDrawerId = useUiStore((s) => s.setDrawerId);
   const [view, setView] = useState<GraphView>({ x: 0, y: 0, k: 1 });
   const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
+  // Below 640px a fitted graph is illegible (nodes shrink to a few
+  // pixels), so default to a readable list of the scoped issues and
+  // offer the canvas on request.
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 639px)").matches,
+  );
+  const [showGraph, setShowGraph] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const onChange = () => setIsNarrow(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -379,7 +393,40 @@ export function Graph() {
         </div>
       ) : null}
 
-      {!query.isPending ? (
+      {!query.isPending && isNarrow && !showGraph ? (
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-small text-muted">List view — the graph is too small to read at this width.</p>
+            <Button type="button" variant="outline" onClick={() => setShowGraph(true)}>Show graph</Button>
+          </div>
+          <ul className="space-y-2">
+            {layout.nodes.map((node) => {
+              const issue = byId.get(node.id);
+              return (
+                <li key={node.id}>
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-baseline justify-between gap-4 rounded-md border border-border bg-surface px-4 py-2 text-left"
+                    aria-label={`Open ${issue?.title ?? node.id}`}
+                    onClick={() => setDrawerId(node.id)}
+                  >
+                    <span className="min-w-0 break-words text-text">{issue?.title ?? node.id}</span>
+                    <span className="shrink-0 text-small text-muted">{node.id}{issue?.status ? ` · ${displayStatus(effectiveStatus(issue, byId))}` : ""}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {!query.isPending && isNarrow && showGraph ? (
+        <div className="mt-4 flex justify-end">
+          <Button type="button" variant="outline" onClick={() => setShowGraph(false)}>Show list</Button>
+        </div>
+      ) : null}
+
+      {!query.isPending && !(isNarrow && !showGraph) ? (
         <div ref={canvasRef} className="graph-canvas mt-4 h-[420px] min-[960px]:h-[560px] w-full overflow-hidden rounded-md border border-control-border bg-surface" data-testid="graph-canvas">
           {layout.nodes.length === 0 ? (
             <div className="flex h-full flex-col items-start justify-center gap-3 px-6">
