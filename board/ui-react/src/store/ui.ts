@@ -50,12 +50,23 @@ export interface GraphPrefs {
   view?: GraphView;
 }
 
+/** Canvas width bucket for saved graph views: a desktop fit must not
+ * be restored on a phone (and vice versa). The 640px boundary matches
+ * the narrow-viewport fit in `computeGraphFit`. */
+export function graphViewportBucket(viewportWidth: number | undefined | null): "narrow" | "wide" {
+  return viewportWidth !== undefined && viewportWidth !== null && viewportWidth > 0 && viewportWidth < 640
+    ? "narrow"
+    : "wide";
+}
+
 /** The graph view key, ported from `graphViewKey` in board/ui/js/page.js:
- * scope, live-only flag, node count and the nodes' bounding box. */
+ * scope, live-only flag, node count and the nodes' bounding box, plus
+ * the viewport-width bucket when a width is given. */
 export function graphViewKey(
   scope: string,
   liveOnly: boolean,
   nodes: readonly GraphNodeBounds[] | null | undefined,
+  viewportWidth?: number | null,
 ): string {
   const list = nodes ?? [];
   let minX = Infinity;
@@ -69,11 +80,11 @@ export function graphViewKey(
     maxY = Math.max(maxY, node.y + node.height);
   }
   const bounds = list.length ? `${minX},${minY},${maxX},${maxY}` : "empty";
-  return `${scope}|${liveOnly ? 1 : 0}|${list.length}|${bounds}`;
+  const base = `${scope}|${liveOnly ? 1 : 0}|${list.length}|${bounds}`;
+  return viewportWidth === undefined || viewportWidth === null ? base : `${base}|${graphViewportBucket(viewportWidth)}`;
 }
 
 export const GRAPH_PREFS_KEY = "board-graph-prefs";
-export const SIGNED_IN_KEY = "board-signed-in";
 
 function readSessionStorage(key: string): string | null {
   try {
@@ -130,6 +141,7 @@ interface UiState {
     liveOnly: boolean,
     nodes: readonly GraphNodeBounds[] | null | undefined,
     partial?: Partial<Pick<GraphPrefs, "scope" | "liveOnly" | "spotlight" | "view">>,
+    viewportWidth?: number | null,
   ) => void;
   getGraphPrefs: (key: string) => GraphPrefs;
   /** The most recently written prefs entry, for restoring a view's
@@ -138,9 +150,6 @@ interface UiState {
 
   epicsId: string | null;
   setEpicsId: (id: string | null) => void;
-
-  signedIn: boolean;
-  setSignedIn: (signedIn: boolean) => void;
 
   pendingCount: number;
   pendingBannerVisible: boolean;
@@ -159,8 +168,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearFilters: () => set({ filters: { ...EMPTY_FILTERS, labels: [] } }),
 
   graphPrefsByKey: readGraphPrefs(),
-  setGraphPrefs: (scope, liveOnly, nodes, partial) => {
-    const key = graphViewKey(scope, liveOnly, nodes);
+  setGraphPrefs: (scope, liveOnly, nodes, partial, viewportWidth) => {
+    const key = graphViewKey(scope, liveOnly, nodes, viewportWidth);
     const previous = get().graphPrefsByKey[key];
     // Re-insert the key so the most recently written entry is last in
     // insertion order, which latestGraphPrefs reads back.
@@ -189,12 +198,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   epicsId: null,
   setEpicsId: (id) => set({ epicsId: id }),
-
-  signedIn: readSessionStorage(SIGNED_IN_KEY) === "1",
-  setSignedIn: (signedIn) => {
-    writeSessionStorage(SIGNED_IN_KEY, signedIn ? "1" : "");
-    set({ signedIn });
-  },
 
   pendingCount: 0,
   pendingBannerVisible: false,

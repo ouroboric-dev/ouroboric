@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { Epics, groupEpicNodes } from "./Epics";
+import { Epics, groupEpicNodes, sortIndexEpics } from "./Epics";
 import type { EpicTreeNode } from "../model/model";
 import type { Issue } from "../model/types";
 import { useUiStore } from "../store/ui";
@@ -99,5 +99,39 @@ describe("Epics tree", () => {
     expect(screen.queryByRole("button", { name: /Open Loose/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Epics$/ }));
     expect(useUiStore.getState().epicsId).toBeNull();
+  });
+});
+
+describe("Epics layout polish (Batch 4)", () => {
+  it("sortIndexEpics puts open epics first, then closed, each by id", () => {
+    const mk = (id: string, status: string): Issue => ({ id, title: id, status, issue_type: "epic" });
+    expect(sortIndexEpics([mk("ou-2", "open"), mk("ou-0", "closed"), mk("ou-1", "open"), mk("ou-9", "closed")]).map((e) => e.id)).toEqual(["ou-1", "ou-2", "ou-0", "ou-9"]);
+  });
+  it("tree mode renders an H1 with descendant progress", async () => {
+    useUiStore.setState({ epicsId: "ou-1" });
+    issues = [
+      { id: "ou-1", title: "Root epic", status: "open", issue_type: "epic" },
+      { id: "ou-1.1", title: "Finished", status: "closed", issue_type: "task", parent: "ou-1" },
+      { id: "ou-1.2", title: "Active", status: "in_progress", issue_type: "task", parent: "ou-1" },
+    ];
+    renderEpics();
+    const h1 = await screen.findByRole("heading", { level: 1, name: /Root epic/ });
+    expect(h1.textContent).toContain("1 of 2 closed");
+  });
+  it("index shows No epic orphans once and status labels on epic rows", async () => {
+    useUiStore.setState({ epicsId: null });
+    issues = [
+      { id: "ou-2", title: "Open epic", status: "open", issue_type: "epic" },
+      { id: "ou-0", title: "Closed epic", status: "closed", issue_type: "epic" },
+      { id: "ou-9", title: "Loose", status: "open", issue_type: "task" },
+    ];
+    renderEpics();
+    const buttons = await screen.findAllByRole("button", { name: /Open epic/ });
+    expect(buttons[0].getAttribute("aria-label")).toContain("Open epic");
+    expect(buttons[1].getAttribute("aria-label")).toContain("Closed epic");
+    expect(buttons[0].textContent).toContain("Ready");
+    expect(buttons[1].textContent).toContain("Done");
+    expect(screen.getAllByText("No epic")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Open Loose/ })).toBeInTheDocument();
   });
 });

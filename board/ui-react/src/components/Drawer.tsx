@@ -226,7 +226,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
         <form onSubmit={onMove} className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-40 flex-col gap-1">
             <Label htmlFor="drawer-status">Move to</Label>
-            <select id="drawer-status" value={moveValue} onChange={(e) => setMoveValue(e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text">
+            <select id="drawer-status" value={moveValue} onChange={(e) => setMoveValue(e.target.value)} className="min-h-11 rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
               {drawerStatusOptions(current.status).map((opt) => (
                 <option key={opt.value} value={opt.value} disabled={opt.displayOnly}>{opt.label}</option>
               ))}

@@ -12,7 +12,6 @@ beforeEach(() => {
     filters: { ...EMPTY_FILTERS },
     graphPrefsByKey: {},
     epicsId: null,
-    signedIn: false,
     pendingCount: 0,
     pendingBannerVisible: false,
   });
@@ -67,6 +66,21 @@ describe("graph prefs keying", () => {
     expect(graphViewKey("", false, nodes)).toBe("|0|2|10,0,250,60");
     expect(graphViewKey("ou-1", true, nodes)).toBe("ou-1|1|2|10,0,250,60");
     expect(graphViewKey("", false, [])).toBe("|0|0|empty");
+  });
+
+  it("graphViewKey distinguishes narrow and wide viewport buckets", () => {
+    expect(graphViewKey("", false, nodes, 390)).toBe("|0|2|10,0,250,60|narrow");
+    expect(graphViewKey("", false, nodes, 1280)).toBe("|0|2|10,0,250,60|wide");
+    expect(graphViewKey("", false, nodes, 639)).toContain("|narrow");
+    expect(graphViewKey("", false, nodes, 640)).toContain("|wide");
+    // No width keeps the legacy key shape.
+    expect(graphViewKey("", false, nodes)).toBe("|0|2|10,0,250,60");
+  });
+
+  it("setGraphPrefs with a viewport width stores under the bucketed key", () => {
+    useUiStore.getState().setGraphPrefs("ou-1", true, nodes, { spotlight: true }, 390);
+    expect(useUiStore.getState().getGraphPrefs(graphViewKey("ou-1", true, nodes, 390)).spotlight).toBe(true);
+    expect(useUiStore.getState().getGraphPrefs(graphViewKey("ou-1", true, nodes, 1280)).spotlight).toBe(false);
   });
 
   it("setGraphPrefs stores under the key and a different key keeps its own prefs", () => {
@@ -157,16 +171,6 @@ describe("graph prefs keying", () => {
       liveOnly: true,
       spotlight: true,
     });
-  });
-});
-
-describe("signed-in flag", () => {
-  it("setSignedIn persists '1' / '' in sessionStorage under board-signed-in", () => {
-    useUiStore.getState().setSignedIn(true);
-    expect(useUiStore.getState().signedIn).toBe(true);
-    expect(sessionStorage.getItem("board-signed-in")).toBe("1");
-    useUiStore.getState().setSignedIn(false);
-    expect(sessionStorage.getItem("board-signed-in")).toBe("");
   });
 });
 

@@ -252,6 +252,17 @@ describe("labels / status helpers", () => {
     expect(effectiveStatus(blocker, byId)).toBe("open");
     expect(effectiveStatus(issue({ status: "closed" }), byId)).toBe("closed");
   });
+  it("filterIssues status matches effectiveStatus: Blocked offered, Ready excludes blocked", () => {
+    const blocker = issue({ id: "blocker" });
+    const blocked = issue({ id: "waiting", dependencies: [{ issue_id: "waiting", depends_on_id: "blocker", type: "blocks" }] });
+    const ready = issue({ id: "ready-one" });
+    const list = [blocker, blocked, ready];
+    expect(filterIssues(list, { status: "Blocked" }, byIdOf(list)).map((i) => i.id)).toEqual(["waiting"]);
+    expect(filterIssues(list, { status: "Ready" }, byIdOf(list)).map((i) => i.id)).toEqual(["blocker", "ready-one"]);
+    // Without an explicit byId the map is derived from the list itself.
+    expect(filterIssues(list, { status: "Blocked" }).map((i) => i.id)).toEqual(["waiting"]);
+    expect(filterIssues(list, { status: "Ready" }).map((i) => i.id)).toEqual(["blocker", "ready-one"]);
+  });
   it("drawerFields drops the Closed placeholder, keeps real reasons only", () => {
     expect(drawerFields({ close_reason: "Closed" })).toEqual({});
     expect(drawerFields({ close_reason: "Done and verified" })).toEqual({ closeReason: "Done and verified" });
