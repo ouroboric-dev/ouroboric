@@ -1,0 +1,9 @@
+schema: impeccable.record-context/v1
+build:
+  tree: 5c5b356633d5bc778702258314b053f856f963cc
+  commit: 808d030a923f8b421f75e51dc73759d33de2b4e4
+scope: "board-ui/1"
+impeccable: 4.13.20
+judge_saw: [unknown]
+compares_with: [2026-12-31T11-04-10Z__ui-index-html-audit.md]
+note: "Audit of the merged ou-9s6.6 build (PR #348); 13/20, 16 issues."
