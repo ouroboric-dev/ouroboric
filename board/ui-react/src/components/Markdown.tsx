@@ -150,9 +150,9 @@ export function Markdown({ text }: { text: string }) {
           // instead of every heading at one size.
           if (level === 1) return <h2 key={i} className="font-heading text-h2 leading-heading">{content}</h2>;
           if (level === 2) return <h3 key={i} className="font-heading text-h3 leading-heading">{content}</h3>;
-          if (level === 3) return <h4 key={i} className="font-semibold">{content}</h4>;
-          if (level === 4) return <h5 key={i} className="font-medium">{content}</h5>;
-          return <h6 key={i} className="font-medium">{content}</h6>;
+          if (level === 3) return <h4 key={i} className="text-body font-semibold">{content}</h4>;
+          if (level === 4) return <h5 key={i} className="text-body font-medium">{content}</h5>;
+          return <h6 key={i} className="text-body font-medium">{content}</h6>;
         }
         if (block.kind === "ul" || block.kind === "ol") {
           const List = block.kind === "ul" ? "ul" : "ol";
