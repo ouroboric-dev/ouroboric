@@ -28,7 +28,7 @@ roles:
   planner: { agent: scripted, model: none }
   implementer: { agent: scripted, model: none }
   reviewer: { agent: opencode, model: ref-reviewer }
-endpoints: { home: { url: "http://127.0.0.1:8088/v1", paid: false, models: { qwen4-35b-a3b: { context: 8192, output: 1024 } } } }
+endpoints: { home: { url: "http://127.0.0.1:1/v1", paid: false, models: { qwen4-35b-a3b: { context: 8192, output: 1024 } } } }
 gates: { design: auto }
 sandbox: { engine: "unix:///x.sock" }
 YAML

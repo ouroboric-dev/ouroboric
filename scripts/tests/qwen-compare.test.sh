@@ -53,7 +53,7 @@ run bash "$X" --repo "$R" --commit "$BASE" --prompt "$T/prompt.txt" --out "$T/fu
 check "an --out folder that is not empty is refused" eval '[ $rc = 2 ] && has "not empty"'
 
 O="$T/cmp"
-ANTHROPIC_BASE_URL=http://127.0.0.1:8088 FAKE_RC_qwen_claude=3 run bash "$X" --repo "$R" --commit "$BASE" --prompt "$T/prompt.txt" --out "$O"
+ANTHROPIC_BASE_URL=http://127.0.0.1:1 FAKE_RC_qwen_claude=3 run bash "$X" --repo "$R" --commit "$BASE" --prompt "$T/prompt.txt" --out "$O"
 check "all three runs happen, in their own worktrees at the asked commit" \
   eval '[ $rc = 0 ] && for t in opencode qwen-claude hosted; do [ "$(git -C "$O/wt-$t" rev-parse HEAD)" = "$BASE" ] || exit 1; done'
 check "each tool runs in its own worktree" \
