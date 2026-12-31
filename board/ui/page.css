@@ -248,6 +248,7 @@ h3 { font-size: var(--text-h3); }
 .issue-facts { display: grid; gap: var(--space-1); }
 .issue-section { display: grid; gap: var(--space-1); align-content: start; }
 .issue-prose { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.issue-progress { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
 .issue-dep-list { display: grid; gap: var(--space-1); list-style: none; padding: 0; }
 .issue-dep-list a { color: var(--color-accent-text); overflow-wrap: anywhere; }
 

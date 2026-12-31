@@ -598,7 +598,7 @@ export function renderEpics(container, issues, byId) {
 // empty id, a bare `#`, another view — is not an issue hash.
 export function parseIssueHash(hash) {
   if (typeof hash !== 'string') return null;
-  const match = /^#\/issue\/([^/]+)$/.exec(hash);
+  const match = /^#\/issue\/([^/?#]+)$/.exec(hash);
   return match && match[1] ? match[1] : null;
 }
 
@@ -1345,6 +1345,7 @@ const state = {
   issueShowInFlightFor: undefined,
   issueShowFailedFor: undefined,
   issueShowFailure: undefined,
+  issueShowCache: new Map(),
   drawerId: undefined,
 };
 
@@ -1412,6 +1413,15 @@ function populateFilters() {
   );
 }
 
+// An issue known from the loaded list wins; a successful api.show
+// fallback is cached so a re-render does not lose it to the loading
+// state (the once-per-id attempt guard would block a refetch).
+function lookupKnownIssue(id) {
+  const fromList = state.byId instanceof Map ? state.byId.get(id)
+    : state.issues.find((entry) => entry && String(entry.id) === String(id));
+  return fromList ?? state.issueShowCache?.get(id);
+}
+
 function render() {
   // Preserve keyboard focus across the full rebuild: remember the
   // focused control/card, then focus its replacement.
@@ -1445,8 +1455,7 @@ function render() {
   }
   const issueContainer = document.getElementById('issue-page');
   if (issueContainer && present(state.issueId)) {
-    const known = state.byId instanceof Map ? state.byId.get(state.issueId)
-      : state.issues.find((entry) => entry && String(entry.id) === String(state.issueId));
+    const known = lookupKnownIssue(state.issueId);
     const heading = document.querySelector('.page-head h1');
     if (known) {
       if (heading) heading.textContent = known.title ?? 'Task';
@@ -1495,6 +1504,7 @@ async function fetchIssuePage(id) {
       render();
       return;
     }
+    state.issueShowCache.set(id, issue);
     const container = document.getElementById('issue-page');
     const heading = document.querySelector('.page-head h1');
     if (heading) heading.textContent = issue?.title ?? 'Task';
@@ -2478,9 +2488,7 @@ function showView(view) {
   const heading = document.querySelector('.page-head h1');
   if (heading) {
     if (view === 'issue') {
-      const known = present(state.issueId)
-        && (state.byId instanceof Map ? state.byId.get(state.issueId)
-          : state.issues.find((entry) => entry && String(entry.id) === String(state.issueId)));
+      const known = present(state.issueId) ? lookupKnownIssue(state.issueId) : undefined;
       heading.textContent = known?.title ?? 'Task';
     } else {
       heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : view === 'epics' ? 'Epics' : 'Board';

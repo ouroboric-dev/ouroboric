@@ -245,6 +245,8 @@ test('parseIssueHash extracts the issue id from an issue hash only', () => {
   assert.equal(parseIssueHash('#'), null);
   assert.equal(parseIssueHash(''), null);
   assert.equal(parseIssueHash('#/graph'), null);
+  assert.equal(parseIssueHash('#/issue/ou-1?x=1'), null);
+  assert.equal(parseIssueHash('#/issue/ou-1#extra'), null);
   assert.equal(parseIssueHash(undefined), null);
 });
 
