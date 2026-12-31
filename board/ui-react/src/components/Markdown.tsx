@@ -9,10 +9,10 @@ import type { ReactNode } from "react";
 
 function safeHref(url: string): string | null {
   const trimmed = url.trim();
-  if (/^(https?:|mailto:)/i.test(trimmed)) return trimmed;
+  if (/^https?:/i.test(trimmed)) return trimmed;
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null; // javascript:, data:, …
-  return trimmed || null;
+  if (trimmed.length > 1 && trimmed.startsWith("#")) return trimmed;
+  return null; // protocol-relative, javascript:, data:, empty, and anything else
 }
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
