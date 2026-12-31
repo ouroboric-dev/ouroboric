@@ -220,10 +220,11 @@ verdict "$rc" "ygg run ended done (exit $run_rc, run ${R##*/}; its output is $wo
 
 node=note
 # shellcheck disable=SC2016 # the $ are jq's
-check "the ledger holds the session of the node $node on the adapter pi and the model $model, finished, with no retry, refused output or failure" \
+check "the ledger holds the session of the node $node on the adapter pi and the model $model at stand-in, not paid, finished, with no retry, refused output or failure" \
   jq -e -s --arg n "$node" --arg m "$model" '
-    any(.[]; .event == "node_started" and ."ygg.node.id" == $n and ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m)
-    and any(.[]; .event == "node_finished" and ."ygg.node.id" == $n and ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m)
+    def ours: ."ygg.node.id" == $n and ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m
+      and ."ygg.endpoint.name" == "stand-in" and ."ygg.endpoint.model" == $m and ."ygg.endpoint.paid" == false;
+    any(.[]; .event == "node_started" and ours) and any(.[]; .event == "node_finished" and ours)
     and all(.[]; (.event | IN("retry", "output_refused", "node_failed", "run_failed", "run_paused")) | not)' "$ledger"
 # submitted: the node finished with usage counted, and the document Odin kept for it is the stand-in's.
 submitted() {

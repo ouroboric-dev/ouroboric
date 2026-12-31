@@ -182,6 +182,8 @@ chmod +x "$T/bin/podman"
 # it asks for another model. FAKE_STREAM: it asks for a stream. FAKE_NO_TOOL: it lists no tool. FAKE_SECOND_SESSION: a
 # second conversation. FAKE_RETRY: a retry event. FAKE_NO_OUTPUT: no output kept. FAKE_OTHER_OUTPUT: another document.
 # FAKE_DIRTY: an error stop in the transcript. FAKE_NO_SETTLED: no agent_settled. FAKE_ADAPTER: the ledger names it.
+# FAKE_ENDPOINT, FAKE_OWN_MODEL: so does it. FAKE_PAID: the session was paid. FAKE_NO_ENDPOINT: a ledger from before the endpoints.
+# The lines of the ledger are those of testdata/pi/ledger.jsonl, which Odin wrote (testdata/experiment/ledgers/README.md).
 # FAKE_RUN_RC: the run's exit.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
@@ -191,9 +193,9 @@ echo "$*" >>"$FAKE_ARGS_LOG"
 [ "$1" = run ] || { echo "built"; exit 0; }
 proj='' cfg='' serve=''
 while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --config) cfg="$2" ;; --serve) serve="$2" ;; esac; shift; done
-python3 -I - "$proj" "$cfg" "$serve" <<'PY'
+python3 -I - "$proj" "$cfg" "$serve" "$FAKE_LEDGER" <<'PY'
 import json, os, re, sys, urllib.request
-proj, cfg, serve = sys.argv[1:4]
+proj, cfg, serve, kept = sys.argv[1:5]
 env = os.environ.get
 text = open(cfg).read()
 assert text.count("agent: pi, model: standin }") == 5, "every role is pi on standin"
@@ -222,14 +224,16 @@ rid = "20261220-000001-aaaaaa"
 R = os.path.join(proj, ".factory", "runs", rid)
 os.makedirs(os.path.join(R, "transcripts")); os.makedirs(os.path.join(R, "outputs"))
 adapter = env("FAKE_ADAPTER", "pi")
-def ev(**k): return json.dumps(dict({"schema": "ygg.ledger/v1", "ygg.run.id": rid}, **k)) + "\n"
 with open(os.path.join(R, "ledger.jsonl"), "w") as f:
-    f.write(ev(event="run_started"))
-    base = {"ygg.node.id": "note", "ygg.attempt": 1, "gen_ai.agent.name": "retrospective", "gen_ai.request.model": "standin", "ygg.agent.adapter": adapter}
-    f.write(ev(event="node_started", **base))
-    if env("FAKE_RETRY"): f.write(ev(event="retry", **base))
-    f.write(ev(event="node_finished", **dict(base, **{"gen_ai.usage.input_tokens": 120, "gen_ai.usage.output_tokens": 20, "ygg.usage.turns": 1, "ygg.result": "ok"})))
-    f.write(ev(event="run_finished", **{"ygg.result": "done"}))
+    for line in open(kept):
+        e = json.loads(line)
+        e["ygg.run.id"] = rid
+        if "ygg.agent.adapter" in e:
+            e.update({"ygg.agent.adapter": adapter, "ygg.endpoint.name": env("FAKE_ENDPOINT", "stand-in"),
+                      "ygg.endpoint.model": env("FAKE_OWN_MODEL", "standin"), "ygg.endpoint.paid": bool(env("FAKE_PAID"))})
+            if env("FAKE_NO_ENDPOINT"): e = {k: v for k, v in e.items() if not k.startswith("ygg.endpoint.")}
+        f.write(json.dumps(e) + "\n")
+        if e["event"] == "node_started" and env("FAKE_RETRY"): f.write(json.dumps(dict(e, event="retry")) + "\n")
 doc = {"went_well": [], "went_wrong": [], "suggestions": []}
 if env("FAKE_OTHER_OUTPUT"): doc["went_well"] = [{"text": "x"}]
 if not env("FAKE_NO_OUTPUT"): json.dump(doc, open(os.path.join(R, "outputs", "note.json"), "w"))
@@ -245,7 +249,7 @@ echo "Run is done."
 exit "${FAKE_RUN_RC:-0}"
 EOF
 chmod +x "$T/bin/fake-ygg"
-export YGG_CMD="$T/bin/fake-ygg"
+export YGG_CMD="$T/bin/fake-ygg" FAKE_LEDGER="$HERE/../testdata/pi/ledger.jsonl"
 printf '#!/bin/sh\necho 0.89.0\n' >"$T/bin/devcontainer"; chmod +x "$T/bin/devcontainer"
 stopped() { # the stand-in's process is gone (a signal takes a moment)
   local p
@@ -327,6 +331,10 @@ new_case; FAKE_RETRY=1 smoke
 check "a retry in the ledger fails the ledger check" fails "the ledger holds the session of the node note"
 new_case; FAKE_ADAPTER=opencode smoke
 check "a ledger that names another adapter fails" fails "the ledger holds the session of the node note on the adapter pi"
+for how in FAKE_ENDPOINT=home FAKE_OWN_MODEL=other FAKE_PAID=1 FAKE_NO_ENDPOINT=1; do
+  new_case; export "${how?}"; smoke; unset "${how%%=*}"
+  check "a ledger that does not say the stand-in served the session, unpaid, fails ($how)" fails "the ledger holds the session of the node note on the adapter pi"
+done
 new_case; FAKE_NO_OUTPUT=1 smoke
 check "no kept output fails the accepted-submit check" fails "an accepted ygg_submit is in the run"
 new_case; FAKE_OTHER_OUTPUT=1 smoke

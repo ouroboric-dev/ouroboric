@@ -124,6 +124,18 @@ keys() {
     grep -q -F '{"node":"design","type":"tool","input":{"endpoint":{"x":1},"endpoint+":{"x":2}},"text":"at endpoint"}' "$T/o7/cells/baseline-0/transcripts/leaf-t001-implement-1.jsonl"
 }
 check "the outer keys of JSON and the labels stay with an endpoint named node or a; a name that is a deeper key goes" keys
+# Ledgers that Odin wrote, before and after the endpoints: their names stand in no other file of the cell.
+real="$SCRIPTS/testdata/experiment/ledgers"; cp "$one/ledger.jsonl" "$T/kept.ledger"
+for when in before-endpoints endpoints; do
+  cp "$real/$when/ledger.jsonl" "$one/ledger.jsonl"
+  said="rack said no to maker/q-7b.gguf"; [ "$when" = endpoints ] || said="no answer of openrouter/maker/q"
+  printf '{"seq":99,"event":"output_refused","ygg.note":"%s"}\n' "$said" >> "$one/ledger.jsonl"
+  COPY "$E" "$T/real-$when" > "$T/c8.txt" 2>&1; rc=$?
+  got="$T/real-$when/cells/baseline-0/ledger.jsonl"
+  check "$when: a real ledger keeps its lines and loses the model, the endpoint and whether it was paid" bash -c "[ $rc -eq 0 ] && [ \$(wc -l < '$got') -eq 35 ] && grep -q '\"event\":\"output_repaired\"' '$got' && ! grep -qE 'maker|q-7b|ygg.endpoint|gen_ai.request.model' '$got'"
+done
+check "endpoints: the name of an endpoint that only the real ledger has goes from a note too" bash -c "grep -q 'endpoint said no to model' '$T/real-endpoints/cells/baseline-0/ledger.jsonl'"
+mv "$T/kept.ledger" "$one/ledger.jsonl"
 COPY "$T/nowhere" "$T/o2" > "$T/c3.txt" 2>&1; rc=$?
 check "a folder that is no experiment is refused: exit 2, nothing written" bash -c "[ $rc -eq 2 ] && [ ! -e '$T/o2' ] && grep -q 'not an experiment folder' '$T/c3.txt'"
 exit "$fail"
