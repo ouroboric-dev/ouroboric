@@ -46,7 +46,7 @@ echo "\$*" > "$T/models.args"
 [ "\$1" = status ] || exit 64
 [ ! -e "$T/engine-down" ] || { echo "ygg-engine: the engine socket is not there" >&2; exit 2; }
 [ -e "$T/healthy" ] || { echo "not running"; exit 3; }
-echo "running on http://127.0.0.1:8088, loaded: none"
+echo "running on http://127.0.0.1:1, loaded: none"
 EOF2
 chmod +x "$T/ygg-models.sh"
 chmod +x "$T/bin/claude"
@@ -131,7 +131,7 @@ check "run refuses the personal config dir" eval '[ $rc = 2 ] && [ ! -e "$T/call
 CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_USE_VERTEX=1 CLAUDE_CODE_USE_FOUNDRY=1 ANTHROPIC_BEDROCK_BASE_URL=x ANTHROPIC_VERTEX_BASE_URL=y \
 ANTHROPIC_API_KEY=a CLAUDE_CODE_OAUTH_TOKEN=b OPENROUTER_API_KEY=c run bash "$C" -p "hi there"
 check "run passes the arguments and points Claude Code at the local server and config dir" \
-  eval '[ $rc = 0 ] && called "$Q -p hi there" && envhas "ANTHROPIC_BASE_URL=http://127.0.0.1:8088" && envhas "CLAUDE_CONFIG_DIR=$Q" && envhas ANTHROPIC_MODEL=glimmer && envhas ANTHROPIC_DEFAULT_HAIKU_MODEL=glimmer && envhas CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 && envhas DISABLE_AUTOUPDATER=1 && envhas CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144'
+  eval '[ $rc = 0 ] && called "$Q -p hi there" && envhas "ANTHROPIC_BASE_URL=http://127.0.0.1:1" && envhas "CLAUDE_CONFIG_DIR=$Q" && envhas ANTHROPIC_MODEL=glimmer && envhas ANTHROPIC_DEFAULT_HAIKU_MODEL=glimmer && envhas CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 && envhas DISABLE_AUTOUPDATER=1 && envhas CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144'
 check "no cloud credential from the caller's shell reaches claude" \
   eval '[ -e "$T/env" ] && ! grep -Eq "^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|OPENROUTER_API_KEY)=" "$T/env"'
 check "no Bedrock, Vertex or Foundry switch reaches claude, so it cannot bypass the local base URL" \

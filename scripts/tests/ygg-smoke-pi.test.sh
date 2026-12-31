@@ -286,7 +286,7 @@ check "nothing of the old form is there: no model list, no credentials, no price
 check "the place is a run file" bash -c '[ "$(cat "$1/serve.yaml")" = "default: [stand-in]" ] && grep -q -F -- "--serve $1/serve.yaml" "$2"' _ "$W" "$C/args"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
 check "the operator's factory.yaml is as it was" [ "$(wc -l <"$C/it/factory.yaml")" -eq 2 ]
-check "the folder holds nothing of a host model server (no host port but its own, on 127.0.0.1)" bash -c '! grep -q -E "8088|ygg-models" "$1"' _ "$W/factory.yaml"
+check "the folder holds nothing of a host model server (no host port but its own, on 127.0.0.1)" bash -c '! grep -q -E "80[8]8|ygg-models" "$1"' _ "$W/factory.yaml"
 check "the internal network was created, with the stand-in on it, publishing on 127.0.0.1 only" bash -c 'grep -q "^network create --internal smoke-pi-net-" "$1/podman.calls" && grep -q -E "^run -d --name smoke-pi-models-[0-9]+-[0-9]+ --network smoke-pi-net-[0-9]+-[0-9]+ -p 127\.0\.0\.1:[0-9]+:8080 -p 127\.0\.0\.1:[0-9]+:8089 " "$1/podman.calls"' _ "$C/fake"
 check "the stand-in's container is hardened and mounts only its own folder, read-only" bash -c 'l="$(grep "^run -d" "$1/podman.calls")"; case "$l" in *"--cap-drop=ALL"*"--read-only"*"-v $2/it/"*"/standin:/standin:ro"*) exit 0 ;; *) exit 1 ;; esac' _ "$C/fake" "$C"
 check "the container and the network were removed" bash -c 'grep -q "^rm -f -t 0 smoke-pi-models-" "$1/podman.calls" && grep -q "^network rm smoke-pi-net-" "$1/podman.calls"' _ "$C/fake"
