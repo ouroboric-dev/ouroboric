@@ -105,7 +105,7 @@ describe("Board fetch-error state", () => {
     expect(updateMutate).toHaveBeenCalledWith({ id: "ou-1", body: { status: "in_progress" } }, expect.any(Object));
     const callbacks = updateMutate.mock.calls[0][1];
     await act(async () => { callbacks.onSuccess(); });
-    expect(await screen.findByText(/First issue moved to In Progress/)).toBeInTheDocument();
+    expect(await screen.findByText(/First issue moved to In progress/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(updateMutate).toHaveBeenLastCalledWith({ id: "ou-1", body: { status: "open" } });
   });
