@@ -16,6 +16,7 @@
 # has no config to take the names from, nothing is written and the exit code is 1. The words of a server whose model did not
 # load go too, since such a cell has no config: only "out of memory" stays.
 # Its limits: a copy is searched for the names as they are written there, in any letters, and with - or _ in place of / and :.
+# A value of our own that equals one of the names is replaced too, except in the outer keys of JSON.
 # What is left, and nobody is told: a name of up to 7 letters inside a longer word (`den` in `denhost`), a port alone, a
 # model's name written in another way (`Zorblax 9b`), and a name that stands in none of those files. The outer keys of a line
 # of JSON stay as they are, so that an endpoint named `node` leaves `ygg.node.id` readable. Read a copy before you share it.
@@ -43,6 +44,7 @@ _spec.loader.exec_module(rec)
 DROP = ("gen_ai.request.model", "gen_ai.response.model", "gen_ai.provider.name", "ygg.agent.cli_version",
         "ygg.person.login", "ygg.endpoint.name", "ygg.endpoint.model", "ygg.endpoint.paid")
 MODEL = re.compile(r"\b(?:local|openrouter|anthropic|openai)/[\w.:/-]+")
+FILE_END = re.compile(r"(?:-\d{5}-of-\d{5})?\.gguf$")  # a model's file, which may be one of several parts
 
 README = """# What this folder holds
 
@@ -89,10 +91,10 @@ class Names:
         if not name or name.lower() in self.OURS:
             return
         name = name.lstrip("~")  # `~maker/model-latest`: the ~ is no part of the names
-        forms = {name, name.removesuffix(".gguf"), quote(name, safe="")}
+        forms = {name, FILE_END.sub("", name), quote(name, safe="")}
         if "/" in name:  # as a file or an address holds it, and each of its parts
             forms |= {name.replace("/", s) for s in ("-", "--", "_")}
-            forms |= {p.removesuffix(".gguf") for p in name.split("/") if len(p) > 2}
+            forms |= {FILE_END.sub("", p) for p in name.split("/") if len(p) > 2}
         forms |= {f.replace(":", s) for f in forms for s in ("-", "_")}
         for form in forms:
             for text in (form, json.dumps(form)[1:-1], json.dumps(form, ensure_ascii=False)[1:-1]):

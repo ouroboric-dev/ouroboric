@@ -102,8 +102,8 @@ check "a cell with no config, whose names nobody can tell, is refused: exit 1, n
 mv "$T/kept.yaml" "$E/project/baseline-0/factory.yaml"
 # A try that counted for nothing, and a cell whose model did not load after it: no run id, and the server's words as its reason.
 other="$E/project/baseline-0.try3"; mkdir -p "$other/project/.factory/runs/r-x"
-printf 'endpoints:\n  trytower: { url: "https://bigbox-nine.lan.example/v1", models: { m: { as: "~maker-y/zed-pro-latest" }, n: { as: "tagged:8b-it" } } }\n' > "$other/factory.yaml"
-printf 'trytower refused; lookup bigbox-nine; maker-y/zed-pro-latest; tagged-8b-it; tagged_8b-it; TAGGED:8b-it\n' >> "$E/run.log"
+printf 'endpoints:\n  trytower: { url: "https://bigbox-nine.lan.example/v1", models: { m: { as: "~maker-y/zed-pro-latest" }, n: { as: "tagged:8b-it" }, o: { as: "/srv/w/Longname-7B-Q4_K_M-00001-of-00002.gguf" } } }\n' > "$other/factory.yaml"
+printf 'trytower refused; lookup bigbox-nine; maker-y/zed-pro-latest; tagged-8b-it; tagged_8b-it; TAGGED:8b-it; Longname-7B-Q4_K_M; longname-7b-q4_k_m-00002-of-00002.gguf\n' >> "$E/run.log"
 said="failed to load $HOME/w/Hidden-Model-9B-Q4.gguf at gpu-tower:9912"
 python3 -Ic 'import json,sys
 p, why = sys.argv[1:]
@@ -113,6 +113,7 @@ COPY "$E" "$T/o6" > "$T/c6.txt" 2>&1; rc=$?
 check "a cell whose model did not load does not stop the copy" bash -c "[ $rc -eq 0 ] && [ -s '$T/o6/cells/baseline-0.json' ] && [ ! -e '$T/o6/cells/baseline-0' ]"
 check "the server's words go, from its record and from the report" bash -c "! grep -rqiE 'hidden-model|gpu-tower|9912' '$T/o6' && grep -q '\"reason\": \"the model did not load\"' '$T/o6/cells/baseline-0.json' && grep -q 'invalid | the model did not load |' '$T/o6/report.md'"
 check "the names of a try that no record names go too, with the first label of a host, a ~ and a : in other forms" bash -c "grep -qi 'tagged:8b' '$E/run.log' && [ -s '$T/o6/run.log' ] && ! grep -rqiE 'trytower|bigbox|maker-y|zed-pro|tagged' '$T/o6'"
+check "the name of a file in parts goes without its number too, and with that of another part" bash -c "grep -q 'Longname-7B-Q4_K_M;' '$E/run.log' && [ -s '$T/o6/run.log' ] && ! grep -rqi 'longname' '$T/o6'"
 mv "$T/kept.json2" "$E/cells/baseline-0.json"; mv "$T/kept.md" "$E/report.md"
 # An endpoint whose name is a word of the ledger, and one with the letter of a label.
 sed -i 's/^  den: /  node: { url: "http:\/\/127.0.0.1:8098\/v1" }\n  a: { url: "http:\/\/127.0.0.1:8097\/v1" }\n  den: /' "$E/project/iq3-100k-0/factory.yaml"
