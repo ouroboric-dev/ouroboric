@@ -86,7 +86,10 @@ d = load("metrics"); k = ek.cell_kpis(d, "leaf-T001", None)
 assert (k["attempts"], k["first_pass"], k["turns"], k["tokens_in"], k["harness_repairs"]) == (2, 0.0, 120, 10000, 1), k
 assert ek.classify(d, "leaf-T001", None) == ("pass", "")
 at = " at " in next(iter(d["harness"]["repaired"]))
-assert at == sys.argv[1].endswith("/endpoints") and d["usage"]["local_sessions"] == 3, d["harness"]'
+assert at == sys.argv[1].endswith("/endpoints") and d["usage"]["local_sessions"] == 3, d["harness"]
+small = d.get("small_requests", {"in_tokens": 0, "cost_usd": 0})  # of the run, and never of the cell'"'"'s task
+assert ("small_requests" in d) == at and k["tokens_in"] + small["in_tokens"] == d["usage"]["in_tokens"], small
+assert abs(k["cost_usd"] + small["cost_usd"] - d["usage"]["cost_usd"]) < 1e-9, k'
   check "$when: the causes of a real ledger name no model and no endpoint" py '
 got = ek.harness_causes(open(sys.argv[1] + "/ledger.jsonl").read())
 assert [(c["event"], c["role"], c["attempt"]) for c in got] == [("output_refused", "implementer", 1), ("output_repaired", "implementer", 2)], got

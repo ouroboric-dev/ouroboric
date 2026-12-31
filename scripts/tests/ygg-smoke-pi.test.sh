@@ -184,6 +184,7 @@ chmod +x "$T/bin/podman"
 # FAKE_DIRTY: an error stop in the transcript. FAKE_NO_SETTLED: no agent_settled. FAKE_ADAPTER: the ledger names it.
 # FAKE_ENDPOINT, FAKE_OWN_MODEL: so does it. FAKE_PAID: the session was paid. FAKE_NO_ENDPOINT: a ledger from before the endpoints.
 # The lines of the ledger are those of testdata/pi/ledger.jsonl, which Odin wrote (testdata/experiment/ledgers/README.md).
+# FAKE_NO_SMALL_LINE, FAKE_SMALL_RESULT: the ledger has no line of the small request, or another result in it.
 # FAKE_RUN_RC: the run's exit.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
@@ -232,6 +233,9 @@ with open(os.path.join(R, "ledger.jsonl"), "w") as f:
             e.update({"ygg.agent.adapter": adapter, "ygg.endpoint.name": env("FAKE_ENDPOINT", "stand-in"),
                       "ygg.endpoint.model": env("FAKE_OWN_MODEL", "standin"), "ygg.endpoint.paid": bool(env("FAKE_PAID"))})
             if env("FAKE_NO_ENDPOINT"): e = {k: v for k, v in e.items() if not k.startswith("ygg.endpoint.")}
+        if e["event"] == "small_request":
+            if env("FAKE_SMALL_RESULT"): e["ygg.result"] = env("FAKE_SMALL_RESULT")
+            if env("FAKE_NO_SMALL_LINE"): continue
         f.write(json.dumps(e) + "\n")
         if e["event"] == "node_started" and env("FAKE_RETRY"): f.write(json.dumps(dict(e, event="retry")) + "\n")
 doc = {"went_well": [], "went_wrong": [], "suggestions": []}
@@ -327,6 +331,10 @@ new_case; FAKE_SECOND_SESSION=1 smoke
 check "a second conversation fails the terminate check (one session expected)" fails "terminate ended the session"
 new_case; FAKE_NO_SMALL=1 smoke
 check "a run that did not ask the endpoint first fails" fails "ygg asked the endpoint once with its small request"
+for how in FAKE_NO_SMALL_LINE=1 FAKE_SMALL_RESULT=no_answer; do
+  new_case; export "${how?}"; smoke; unset "${how%%=*}"
+  check "a ledger without the line of a small request that passed fails ($how)" fails "ygg asked the endpoint once with its small request"
+done
 new_case; FAKE_RETRY=1 smoke
 check "a retry in the ledger fails the ledger check" fails "the ledger holds the session of the node note"
 new_case; FAKE_ADAPTER=opencode smoke

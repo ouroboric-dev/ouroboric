@@ -1,5 +1,5 @@
 {
-  "run": "20261231-185337-7f95b3",
+  "run": "20261231-220333-2f3b34",
   "status": "done",
   "mode": "key-points",
   "graph": "helheim-go",
@@ -7,7 +7,7 @@
   "factory": [
     "odin unknown"
   ],
-  "config_sha256": "88347f0bccf892dc0fc48ab126cdd123a467a315796c247b74bad7c2684d6645",
+  "config_sha256": "6948ef43878e79598d01c19e21275c015bbec7874314baba13710627a73689de",
   "roles": {
     "implementer": {
       "agent": "opencode",
@@ -49,22 +49,22 @@
     "helheim-go": "0.2.0"
   },
   "time": {
-    "elapsed_ms": 3921,
-    "active_ms": 3921,
+    "elapsed_ms": 2042,
+    "active_ms": 2042,
     "approval_wait_ms": 0,
     "stopped_ms": 0
   },
   "usage": {
-    "in_tokens": 10000,
-    "out_tokens": 2250,
+    "in_tokens": 10024,
+    "out_tokens": 2252,
     "cache_read_tokens": 0,
     "turns": 120,
-    "cost_usd": 0,
-    "estimated_usd": 0,
-    "billed_usd": 0,
+    "cost_usd": 0.01678,
+    "estimated_usd": 0.01678,
+    "billed_usd": 0.0067150000000000005,
     "sessions": 5,
     "local_sessions": 3,
-    "unpriced_sessions": 5
+    "unpriced_sessions": 0
   },
   "by_role": {
     "implementer opencode q at home": {
@@ -72,24 +72,35 @@
       "out_tokens": 1350,
       "cache_read_tokens": 0,
       "turns": 72,
-      "cost_usd": 0,
-      "estimated_usd": 0,
+      "cost_usd": 0.01005,
+      "estimated_usd": 0.01005,
       "billed_usd": 0,
       "sessions": 3,
       "local_sessions": 3,
-      "unpriced_sessions": 3
+      "unpriced_sessions": 0
     },
     "reviewer opencode q at rack": {
       "in_tokens": 4000,
       "out_tokens": 900,
       "cache_read_tokens": 0,
       "turns": 48,
-      "cost_usd": 0,
-      "estimated_usd": 0,
-      "billed_usd": 0,
+      "cost_usd": 0.0067,
+      "estimated_usd": 0.0067,
+      "billed_usd": 0.0067,
       "sessions": 2,
-      "unpriced_sessions": 2
+      "unpriced_sessions": 0
     }
+  },
+  "small_requests": {
+    "in_tokens": 24,
+    "out_tokens": 2,
+    "cache_read_tokens": 0,
+    "turns": 0,
+    "cost_usd": 0.00003,
+    "estimated_usd": 0.00003,
+    "billed_usd": 0.000015,
+    "sessions": 0,
+    "unpriced_sessions": 0
   },
   "tasks": [
     {
@@ -102,12 +113,12 @@
         "out_tokens": 2250,
         "cache_read_tokens": 0,
         "turns": 120,
-        "cost_usd": 0,
-        "estimated_usd": 0,
-        "billed_usd": 0,
+        "cost_usd": 0.01675,
+        "estimated_usd": 0.01675,
+        "billed_usd": 0.0067,
         "sessions": 5,
         "local_sessions": 3,
-        "unpriced_sessions": 5
+        "unpriced_sessions": 0
       },
       "size": "M",
       "attempts": 2,
@@ -131,12 +142,12 @@
         "out_tokens": 2250,
         "cache_read_tokens": 0,
         "turns": 120,
-        "cost_usd": 0,
-        "estimated_usd": 0,
-        "billed_usd": 0,
+        "cost_usd": 0.01675,
+        "estimated_usd": 0.01675,
+        "billed_usd": 0.0067,
         "sessions": 5,
         "local_sessions": 3,
-        "unpriced_sessions": 5
+        "unpriced_sessions": 0
       }
     }
   },

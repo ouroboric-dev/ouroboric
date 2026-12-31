@@ -42,7 +42,7 @@ rec = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rec)
 
 DROP = ("gen_ai.request.model", "gen_ai.response.model", "gen_ai.provider.name", "ygg.agent.cli_version",
-        "ygg.person.login", "ygg.endpoint.name", "ygg.endpoint.model", "ygg.endpoint.paid")
+        "ygg.person.login", "ygg.endpoint.name", "ygg.endpoint.model", "ygg.endpoint.paid", "ygg.effort")
 MODEL = re.compile(r"\b(?:local|openrouter|anthropic|openai)/[\w.:/-]+")
 FILE_END = re.compile(r"(?:-\d{5}-of-\d{5})?\.gguf$")  # a model's file, which may be one of several parts
 

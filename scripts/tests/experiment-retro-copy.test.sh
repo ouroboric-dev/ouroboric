@@ -127,13 +127,15 @@ check "the outer keys of JSON and the labels stay with an endpoint named node or
 # Ledgers that Odin wrote, before and after the endpoints: their names stand in no other file of the cell.
 real="$SCRIPTS/testdata/experiment/ledgers"; cp "$one/ledger.jsonl" "$T/kept.ledger"
 for when in before-endpoints endpoints; do
+  lines=$(($(wc -l < "$real/$when/ledger.jsonl") + 1))  # and the one that is added here
   cp "$real/$when/ledger.jsonl" "$one/ledger.jsonl"
   said="rack said no to maker/q-7b.gguf"; [ "$when" = endpoints ] || said="no answer of openrouter/maker/q"
   printf '{"seq":99,"event":"output_refused","ygg.note":"%s"}\n' "$said" >> "$one/ledger.jsonl"
   COPY "$E" "$T/real-$when" > "$T/c8.txt" 2>&1; rc=$?
   got="$T/real-$when/cells/baseline-0/ledger.jsonl"
-  check "$when: a real ledger keeps its lines and loses the model, the endpoint and whether it was paid" bash -c "[ $rc -eq 0 ] && [ \$(wc -l < '$got') -eq 35 ] && grep -q '\"event\":\"output_repaired\"' '$got' && ! grep -qE 'maker|q-7b|ygg.endpoint|gen_ai.request.model' '$got'"
+  check "$when: a real ledger keeps its lines and loses the model, the endpoint and whether it was paid" bash -c "[ $rc -eq 0 ] && [ \$(wc -l < '$got') -eq $lines ] && grep -q '\"event\":\"output_repaired\"' '$got' && ! grep -qE 'maker|q-7b|ygg.endpoint|gen_ai.request.model' '$got'"
 done
+check "endpoints: a small request keeps its line and how it ended, and not the effort, by which an arm could be told" bash -c "grep -q '\"ygg.effort\":\"high\"' '$real/endpoints/ledger.jsonl' && grep 'small_request' '$got' | grep -q '\"ygg.result\":\"passed\"' && ! grep -q 'ygg.effort' '$got'"
 check "endpoints: the name of an endpoint that only the real ledger has goes from a note too" bash -c "grep -q 'endpoint said no to model' '$T/real-endpoints/cells/baseline-0/ledger.jsonl'"
 mv "$T/kept.ledger" "$one/ledger.jsonl"
 COPY "$T/nowhere" "$T/o2" > "$T/c3.txt" 2>&1; rc=$?

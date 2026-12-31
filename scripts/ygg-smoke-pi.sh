@@ -16,7 +16,8 @@
 #     retry, no refused output and no failure;
 #   - an accepted ygg_submit is in the ledger's run: the document Odin kept for the node is the document the stand-in
 #     sent, and the session's usage was counted;
-#   - ygg asked the endpoint once with its small request, before the session: that is no session;
+#   - ygg asked the endpoint once with its small request, before the session: that is no session, and the ledger has a
+#     line of its own for it, which says that it passed;
 #   - `terminate` ended the session: the stand-in saw exactly one request of the session, with the prompt as its last
 #     message and the tool `ygg_submit` listed, and no request after the tool's result; the gate refused nothing;
 #   - the transcript is clean: it is the stream of pi's events, it ends with agent_settled, and holds no error, aborted
@@ -233,7 +234,13 @@ submitted() {
     [ "$(jq -S -c . "$R/outputs/$node.json")" = "$(jq -S -c . "$data/submit.json")" ]
 }
 check "an accepted ygg_submit is in the run: the document Odin kept for $node is the stand-in's, and the session's usage was counted" submitted
-check "ygg asked the endpoint once with its small request, before the session" jq -e '.small == 1' "$work/counts.json"
+small() {
+  # shellcheck disable=SC2016 # the $ is jq's
+  jq -e '.small == 1' "$work/counts.json" &&
+    jq -e -s --arg m "$model" '[.[] | select(.event == "small_request")] | length == 1
+      and (.[0] | ."ygg.agent.adapter" == "pi" and ."gen_ai.request.model" == $m and ."ygg.endpoint.name" == "stand-in" and ."ygg.result" == "passed")' "$ledger"
+}
+check "ygg asked the endpoint once with its small request, before the session, and the ledger has its line" small
 # shellcheck disable=SC2016
 check "terminate ended the session: the stand-in saw 1 request of it (the prompt last, ygg_submit listed), none after the tool's result, and the gate refused nothing" \
   jq -e '.refused == 0 and .total == 1 and (.sessions | length) == 1
