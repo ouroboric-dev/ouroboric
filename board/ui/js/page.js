@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, columnOf, epicProgress, filterIssues, graphLayout, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, columnOf, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, isBlocked, needsYou } from './model.mjs';
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -331,18 +331,164 @@ function graphZoom(viewport, view, factor, cx, cy) {
   graphApplyTransform(viewport, view);
 }
 
-// The graph is read-only and respects only the epic filter. Nodes are
-// `<g>` elements with a `statusTone` dot (never a hex value); edges
-// are lines labelled with the dependency type. Pan by dragging the
-// background or the arrow keys, zoom by wheel or `+`/`-`; selecting a
-// node opens the drawer.
-export function renderGraph(container, issues, byId, filters) {
-  const layout = graphLayout(issues, present(filters?.epic) ? filters.epic : undefined);
+// The graph is read-only against `GET /api/issues`. Nodes are cards
+// in `<foreignObject>` elements inside the pan/zoom SVG viewport; the
+// header (scope select, Spotlight and Live checkboxes, Center) is
+// built here. Pan by dragging the background or the arrow keys, zoom
+// by wheel or `+`/`-`; with Spotlight off, selecting a node opens the
+// drawer; with it on, selecting spotlights and double-clicking opens
+// the drawer.
+const GRAPH_TYPE_ICONS = {
+  epic: 'star',
+  bug: 'alert',
+  feature: 'plus',
+  task: 'circle',
+  decision: 'file-text',
+  spike: 'info',
+  chore: 'minus',
+  gate: 'clock',
+};
+
+export function renderGraph(container, issues, byId) {
+  state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null };
+  const list = issues ?? [];
+  const layout = graphLayout(list, { epicId: state.graph.scope || undefined, liveOnly: state.graph.liveOnly });
+  const nodeIds = new Set(layout.nodes.map((node) => node.id));
+  const spotlightActive = state.graph.spotlight && present(state.graph.focusId) && nodeIds.has(state.graph.focusId);
+  const focus = spotlightActive
+    ? graphNeighborhood(list, nodeIds, state.graph.focusId)
+    : null;
+  const active = spotlightActive
+    ? (focus.all.size ? focus.all : new Set([state.graph.focusId]))
+    : null;
+  const rerender = () => renderGraph(container, list, byId);
+
   container.replaceChildren();
+
+  const header = document.createElement('div');
+  header.className = 'graph-header';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Dependency graph';
+  header.append(heading);
+
+  const subtitle = document.createElement('span');
+  subtitle.className = 'graph-subtitle';
+  subtitle.textContent = state.graph.spotlight
+    ? 'Click a bead to highlight its blocking chains.'
+    : 'Click a bead to open it.';
+  if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked beads are hidden.';
+  subtitle.append(document.createTextNode(` · ${layout.nodes.length} beads shown`));
+  if (layout.hidden > 0) {
+    const hidden = document.createElement('span');
+    hidden.textContent = ` · ${layout.hidden} hidden by filter`;
+    hidden.title = 'Turn off Live dependencies only to include closed and unlinked beads.';
+    subtitle.append(hidden);
+  }
+  header.append(subtitle);
+
+  const scope = document.createElement('select');
+  scope.id = 'graph-scope';
+  scope.setAttribute('aria-label', 'Graph scope');
+  const allOption = document.createElement('option');
+  allOption.value = '';
+  allOption.textContent = 'All beads';
+  scope.append(allOption);
+  const epics = list
+    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
+      && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
+    .sort((a, b) => ((a.priority ?? 2) - (b.priority ?? 2))
+      || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+  for (const epic of epics) {
+    const option = document.createElement('option');
+    option.value = String(epic.id);
+    option.textContent = `${epic.id} · ${epic.title ?? epic.id}`;
+    scope.append(option);
+  }
+  scope.value = state.graph.scope ?? '';
+  scope.addEventListener('change', () => {
+    state.graph.scope = scope.value;
+    state.graph.focusId = null;
+    rerender();
+  });
+  header.append(scope);
+
+  const checkbox = (id, labelText, checked, onChange) => {
+    const label = document.createElement('label');
+    label.className = 'graph-check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = id;
+    input.checked = checked;
+    input.addEventListener('change', onChange);
+    const text = document.createElement('span');
+    text.textContent = labelText;
+    label.append(input, text);
+    return label;
+  };
+  header.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
+    state.graph.spotlight = event.target.checked;
+    state.graph.focusId = null;
+    rerender();
+  }));
+  header.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
+    state.graph.liveOnly = event.target.checked;
+    state.graph.focusId = null;
+    rerender();
+  }));
+
+  const center = document.createElement('button');
+  center.type = 'button';
+  center.className = 'btn';
+  center.textContent = 'Center';
+  header.append(center);
+  container.append(header);
+
+  if (state.graph.spotlight) {
+    const row = document.createElement('div');
+    row.className = 'graph-spotlight-row';
+    if (spotlightActive) {
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.id = 'graph-spotlight-clear';
+      clear.className = 'btn';
+      clear.textContent = `${state.graph.focusId} · ${focus.up} upstream · ${focus.down} downstream`;
+      clear.addEventListener('click', () => {
+        state.graph.focusId = null;
+        rerender();
+      });
+      row.append(clear);
+    } else {
+      const hint = document.createElement('p');
+      hint.className = 'graph-spotlight-hint';
+      hint.textContent = 'Choose a bead to highlight its blocking chains.';
+      row.append(hint);
+    }
+    container.append(row);
+  }
+
+  const canvas = document.createElement('div');
+  canvas.className = 'graph-canvas';
+  container.append(canvas);
+
   if (layout.nodes.length === 0) {
-    container.append(emptyState('No issues yet'));
+    const empty = emptyState(state.graph.liveOnly && layout.considered > 0
+      ? 'No live dependencies'
+      : 'No beads to show');
+    if (state.graph.liveOnly && layout.considered > 0) {
+      const showAll = document.createElement('button');
+      showAll.type = 'button';
+      showAll.className = 'btn';
+      showAll.textContent = 'Show all beads';
+      showAll.addEventListener('click', () => {
+        state.graph.liveOnly = false;
+        rerender();
+      });
+      empty.append(showAll);
+    }
+    canvas.append(empty);
     return;
   }
+
   const svg = svgElement('svg', { class: 'graph-svg', role: 'group', 'aria-label': 'Dependency graph' });
   svg.setAttribute('tabindex', '0');
   const view = { x: 0, y: 0, k: 1 };
@@ -353,30 +499,69 @@ export function renderGraph(container, issues, byId, filters) {
   viewport.append(background);
 
   for (const edge of layout.edges) {
-    viewport.append(svgElement('line', { class: 'graph-edge', x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }));
-    if (present(edge.type)) {
-      const label = svgElement('text', { class: 'graph-edge-label', x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 - 20, 'text-anchor': 'middle' });
-      label.textContent = String(edge.type);
-      viewport.append(label);
+    const classes = ['graph-edge'];
+    if (edge.kind === 'blocking') classes.push('graph-edge-blocking');
+    else if (edge.kind === 'related') classes.push('graph-edge-related');
+    if (spotlightActive && !focus.edgeIds.has(`${edge.to}->${edge.from}:${edge.type}`)) {
+      classes.push('graph-edge-dim');
     }
+    viewport.append(svgElement('line', { class: classes.join(' '), x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }));
   }
 
   for (const node of layout.nodes) {
-    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(node.issue.title ?? node.id)}` });
+    const issue = node.issue;
+    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(issue.title ?? node.id)}` });
+    if (spotlightActive && node.id === state.graph.focusId) group.classList.add('is-selected');
+    if (active && !active.has(node.id)) group.style.opacity = '0.2';
     const title = svgElement('title');
-    title.textContent = `${node.id} — ${node.issue.title ?? ''}`;
+    title.textContent = `${node.id} — ${issue.title ?? ''}`;
     group.append(title);
-    group.append(svgElement('rect', { class: 'graph-node-hit', x: node.x - 44, y: node.y - 22, width: 88, height: 44 }));
-    const dot = svgElement('circle', { class: `graph-dot graph-dot-${statusTone(effectiveStatus(node.issue, byId))}`, cx: node.x - 24, cy: node.y, r: 6 });
+    const foreign = svgElement('foreignObject', { x: node.x, y: node.y, width: node.width, height: node.height });
+    const card = document.createElement('div');
+    card.className = 'graph-node-card';
+    const top = document.createElement('div');
+    top.className = 'graph-node-top';
+    const dot = document.createElement('span');
+    dot.className = `dot dot-${statusTone(effectiveStatus(issue, byId))}`;
     dot.setAttribute('aria-hidden', 'true');
-    group.append(dot);
-    const label = svgElement('text', { class: 'graph-node-label', x: node.x - 12, y: node.y + 4 });
-    label.textContent = present(node.issue.title) ? String(node.issue.title) : String(node.id);
-    group.append(label);
-    const open = () => { void openDrawer(node.id); };
-    group.addEventListener('click', open);
+    const idEl = document.createElement('span');
+    idEl.className = 'graph-node-id';
+    idEl.textContent = String(node.id);
+    const type = issue?.issue_type ?? issue?.type;
+    const icon = document.createElement('svg');
+    icon.className = 'icon icon-16';
+    icon.setAttribute('aria-hidden', 'true');
+    const use = document.createElement('use');
+    use.setAttribute('href', `#icon-${GRAPH_TYPE_ICONS[type] ?? 'circle'}`);
+    icon.append(use);
+    top.append(dot, idEl, icon);
+    card.append(top);
+    if (node.outside) {
+      const chip = document.createElement('div');
+      chip.className = 'graph-node-chip';
+      chip.textContent = 'Outside epic';
+      card.append(chip);
+    }
+    const nodeTitle = document.createElement('p');
+    nodeTitle.className = 'graph-node-title';
+    nodeTitle.textContent = graphDisplayTitle(issue.title);
+    card.append(nodeTitle);
+    foreign.append(card);
+    group.append(foreign);
+    const activate = () => {
+      if (state.graph.spotlight) {
+        state.graph.focusId = node.id;
+        rerender();
+      } else {
+        void openDrawer(node.id);
+      }
+    };
+    group.addEventListener('click', activate);
+    group.addEventListener('dblclick', () => {
+      if (state.graph.spotlight) void openDrawer(node.id);
+    });
     group.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
     });
     viewport.append(group);
   }
@@ -386,14 +571,38 @@ export function renderGraph(container, issues, byId, filters) {
     view.y += dy;
     graphApplyTransform(viewport, view);
   };
+  const fit = () => {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!(w > 0 && h > 0) || layout.nodes.length === 0) return;
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const node of layout.nodes) {
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+      maxX = Math.max(maxX, node.x + node.width);
+      maxY = Math.max(maxY, node.y + node.height);
+    }
+    const bboxW = maxX - minX;
+    const bboxH = maxY - minY;
+    if (!(bboxW > 0 && bboxH > 0)) return;
+    view.k = Math.min(1, Math.max(0.02, Math.min(w / bboxW, h / bboxH) * 0.8));
+    view.x = (w - bboxW * view.k) / 2 - minX * view.k;
+    view.y = (h - bboxH * view.k) / 2 - minY * view.k;
+    graphApplyTransform(viewport, view);
+  };
+  center.addEventListener('click', fit);
+
   let drag = null;
+  let dragged = false;
   svg.addEventListener('pointerdown', (event) => {
     if (event.target !== svg && event.target !== background) return;
     drag = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y };
+    dragged = false;
     svg.setPointerCapture?.(event.pointerId);
   });
   svg.addEventListener('pointermove', (event) => {
     if (!drag) return;
+    if (Math.abs(event.clientX - drag.startX) > 3 || Math.abs(event.clientY - drag.startY) > 3) dragged = true;
     view.x = drag.x + (event.clientX - drag.startX);
     view.y = drag.y + (event.clientY - drag.startY);
     graphApplyTransform(viewport, view);
@@ -401,6 +610,13 @@ export function renderGraph(container, issues, byId, filters) {
   const endDrag = () => { drag = null; };
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('click', (event) => {
+    if (dragged) { dragged = false; return; }
+    if ((event.target === svg || event.target === background) && state.graph.spotlight && state.graph.focusId) {
+      state.graph.focusId = null;
+      rerender();
+    }
+  });
   svg.addEventListener('wheel', (event) => {
     event.preventDefault();
     const rect = svg.getBoundingClientRect();
@@ -419,7 +635,26 @@ export function renderGraph(container, issues, byId, filters) {
       default: break;
     }
   });
-  container.append(svg);
+  canvas.append(svg);
+
+  const legend = document.createElement('div');
+  legend.className = 'graph-legend';
+  legend.setAttribute('aria-hidden', 'true');
+  for (const [swatchClass, label] of [
+    ['graph-legend-swatch-blocking', 'blocks'],
+    ['graph-legend-swatch-parent-child', 'parent-child'],
+    ['graph-legend-swatch-related', 'related'],
+  ]) {
+    const item = document.createElement('span');
+    item.className = 'graph-legend-item';
+    const swatch = document.createElement('span');
+    swatch.className = `graph-legend-swatch ${swatchClass}`;
+    item.append(swatch, document.createTextNode(label));
+    legend.append(item);
+  }
+  canvas.append(legend);
+
+  fit();
 }
 
 function showFetchError(container, error) {
@@ -444,6 +679,7 @@ const state = {
   issues: [],
   byId: new Map(),
   filters: { q: '', status: '', type: '', epic: '' },
+  graph: { scope: '', liveOnly: false, spotlight: false, focusId: null },
   view: 'board',
   drawerId: undefined,
 };
@@ -514,7 +750,7 @@ function render() {
     renderBoard(container, state.issues, state.byId, state.filters);
   }
   const graphContainer = document.getElementById('graph');
-  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, state.filters);
+  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
   const count = document.getElementById('needs-you-count');
@@ -1072,6 +1308,10 @@ function showView(view) {
   for (const button of document.querySelectorAll('.view-btn')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
+  }
+  if (view === 'graph') {
+    const graphContainer = document.getElementById('graph');
+    if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
   }
 }
 

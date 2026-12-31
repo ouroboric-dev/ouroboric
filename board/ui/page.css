@@ -142,23 +142,60 @@ h3 { font-size: var(--text-h3); }
   .pending-banner .btn { min-height: var(--target-touch); }
 }
 
-/* The dependency graph: layered left-to-right, panned and zoomed.
-   Dots reuse the statusTone mapping through the graph-dot classes;
-   no hex value appears here. */
-.graph-svg { display: block; width: 100%; min-height: 480px; overflow: hidden; touch-action: none; }
+/* The dependency graph: card nodes in a panned and zoomed SVG,
+   with a header for scope, Spotlight and Live. No hex value here. */
+#view-graph .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.graph-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  padding: var(--space-2); border-bottom: 1px solid var(--color-border);
+}
+.graph-subtitle { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.graph-header select {
+  min-height: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-button);
+  background: var(--color-surface); color: var(--color-text); font: inherit;
+}
+.graph-check { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--target); cursor: pointer; font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.graph-spotlight-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--color-border); }
+.graph-spotlight-hint { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.graph-canvas { flex: 1; min-height: 0; position: relative; }
+.graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; touch-action: none; }
 .graph-background { fill: transparent; }
 .graph-viewport { cursor: grab; }
 .graph-viewport:active { cursor: grabbing; }
-.graph-edge { stroke: var(--color-border); stroke-width: 2; }
-.graph-edge-label { font: var(--weight-mono) var(--text-small) var(--font-mono); fill: var(--color-muted); paint-order: stroke; stroke: var(--color-surface); stroke-width: 4px; }
 .graph-node { cursor: pointer; outline: none; }
 .graph-node:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-.graph-node-hit { fill: transparent; }
-.graph-dot { fill: var(--color-muted); }
-.graph-dot-ok { fill: var(--color-ok); }
-.graph-dot-warn { fill: var(--color-warn); }
-.graph-dot-accent { fill: var(--color-accent-text); }
-.graph-node-label { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); fill: var(--color-text); }
+.graph-node-card {
+  width: 100%; height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-1);
+  padding: 9px 11px; background: var(--color-bg); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-card); cursor: pointer;
+}
+.graph-node.is-selected .graph-node-card { outline: var(--focus-width) solid var(--color-accent); outline-offset: 3px; }
+.graph-node-top { display: flex; align-items: center; gap: var(--space-1); }
+.graph-node-id { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.graph-node-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); color: var(--color-text); overflow-wrap: anywhere; }
+.graph-node-chip {
+  align-self: flex-start; padding: 0 var(--space-1); border-radius: var(--radius-button);
+  background: var(--color-surface); color: var(--color-muted);
+  font: var(--weight-ui) var(--text-small) var(--font-ui); text-transform: uppercase;
+}
+.graph-edge { stroke: var(--color-muted); stroke-width: 1.6; }
+.graph-edge-blocking { stroke: var(--color-warn); stroke-width: 2; stroke-dasharray: 6 4; animation: graph-dash 1s linear infinite; }
+.graph-edge-related { stroke: var(--color-accent); stroke-dasharray: 5 4; }
+.graph-edge-dim { opacity: 0.12; }
+@keyframes graph-dash { to { stroke-dashoffset: -10; } }
+.graph-legend {
+  position: absolute; left: 50%; bottom: var(--space-2); transform: translateX(-50%);
+  display: flex; gap: var(--space-2) var(--space-3); padding: var(--space-1) var(--space-2);
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted);
+  pointer-events: none;
+}
+.graph-legend-item { display: inline-flex; align-items: center; gap: var(--space-1); }
+.graph-legend-swatch { display: inline-block; width: 24px; }
+.graph-legend-swatch-blocking { border-top: 2px solid var(--color-warn); }
+.graph-legend-swatch-parent-child { border-top: 2px solid var(--color-muted); }
+.graph-legend-swatch-related { border-top: 2px dashed var(--color-accent); }
 
 /* The drawer and the New form float above the page: overlay shadow plus a border. */
 .drawer {
