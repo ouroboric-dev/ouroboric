@@ -67,6 +67,58 @@ describe("Graph scope", () => {
   });
 });
 
+describe("Graph edge labels", () => {
+  it("labels a parent-child edge kind once, not on every parent-child edge", async () => {
+    issues = [
+      { id: "epic", title: "Root epic", status: "open", issue_type: "epic" },
+      { id: "child1", title: "Child one", status: "open", dependencies: [{ depends_on_id: "epic", type: "parent-child" }] },
+      { id: "child2", title: "Child two", status: "open", dependencies: [{ depends_on_id: "epic", type: "parent-child" }] },
+    ];
+    const { container } = renderGraph();
+    await screen.findByTestId("graph-canvas");
+    expect(container.querySelectorAll(".graph-edge-label")).toHaveLength(1);
+  });
+
+  it("keeps the Scope select inside the viewport on narrow screens", async () => {
+    issues = fixture;
+    renderGraph();
+    const select = await screen.findByLabelText("Graph scope");
+    expect(select.className).toContain("min-w-0");
+    expect(select.className).toContain("max-w-full");
+  });
+});
+
+describe("Graph narrow first paint", () => {
+  it("fits a narrow canvas instead of restoring a view saved on a wide canvas", async () => {
+    const original = globalThis.ResizeObserver;
+    class NarrowResizeObserver {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 390, height: 420 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = NarrowResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      issues = fixture;
+      const layout = graphLayout(issues, { epicId: "epic" });
+      // A view saved without a viewport bucket (the shape older builds
+      // wrote, and what a desktop session leaves behind).
+      useUiStore.setState({
+        graphPrefsByKey: {
+          [graphViewKey("epic", false, layout.nodes)]: { scope: "epic", liveOnly: false, spotlight: false, view: { x: 0, y: 0, k: 1 } },
+        },
+      });
+      renderGraph();
+      await screen.findByTestId("graph-canvas");
+      const expected = computeGraphFit(layout.nodes, 390, 420)!;
+      expect(expected.k).not.toBe(1);
+      expect(await screen.findByText(`Zoom ${Math.round(expected.k * 100)}%`)).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+});
+
 describe("Graph live-only filter", () => {
   it("hides closed and unlinked beads and reports hidden by filter", async () => {
     issues = [
@@ -142,7 +194,7 @@ describe("Graph prefs restore and persistence", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Center" }));
       const layout = graphLayout(issues, { epicId: "epic" });
       const expected = computeGraphFit(layout.nodes, 800, 600)!;
-      const stored = useUiStore.getState().getGraphPrefs(graphViewKey("epic", false, layout.nodes));
+      const stored = useUiStore.getState().getGraphPrefs(graphViewKey("epic", false, layout.nodes, 800));
       expect(stored.view).toEqual(expected);
     } finally {
       globalThis.ResizeObserver = original;
