@@ -37,6 +37,7 @@ printf '{"noise_floor": {"available": false}}\n' > "$E/diagnostics.json"
 for c in "$E"/cells/*.json; do
   b="$(basename "$c" .json)"; arm="${b%-*}"
   r="$E/project/$b/project/.factory/runs/r-$arm"; mkdir -p "$r/transcripts"
+  printf 'endpoints: { claude: {} }\n' > "$E/project/$b/factory.yaml"
   printf '{"seq":1,"event":"output_refused","ygg.node.id":"leaf-t001-implement","ygg.note":"turn-limit"}\n' > "$r/ledger.jsonl"
   printf '{"type":"text","text":"x"}\n' > "$r/transcripts/leaf-t001-implement-1.jsonl"
 done
