@@ -57,6 +57,13 @@
       <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
     </label>
     <label class="select">
+      <span class="small">Priority</span>
+      <select id="filter-priority" aria-label="Filter by priority">
+        <option value="">All priorities</option>
+      </select>
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+    </label>
+    <label class="select">
       <span class="small">Epic</span>
       <select id="filter-epic" aria-label="Filter by epic">
         <option value="">All epics</option>
@@ -94,6 +101,9 @@
         <span id="done-confirm-text"></span>
         <button type="button" class="btn" id="done-confirm-yes">Confirm close</button>
         <button type="button" class="btn" id="done-confirm-no">Cancel</button>
+      </div>
+      <div class="filter-bar" id="filter-bar" hidden>
+        <button type="button" class="btn" id="clear-filters">Clear filters</button>
       </div>
       <div class="board" id="board"></div>
     </section>

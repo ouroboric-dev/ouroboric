@@ -379,13 +379,15 @@ export function graphLayout(issues, options = {}) {
     }
     const nodes = [];
     const byId = new Map();
+    // Small scopes read better with a tighter layer pitch.
+    const pitch = scope.nodes.length <= 10 ? 230 : 270;
     for (const layer of [...byLayer.keys()].sort((a, b) => a - b)) {
       let y = 0;
       for (const issue of [...byLayer.get(layer)].sort(byPriorityThenId)) {
         const outside = scope.outsideIds.has(issue.id);
         const size = graphNodeSize(issue, outside);
         const node = {
-          issue, id: issue.id, layer, x: layer * 270, y,
+          issue, id: issue.id, layer, x: layer * pitch, y,
           width: size.width, height: size.height, outside,
         };
         byId.set(issue.id, node);
