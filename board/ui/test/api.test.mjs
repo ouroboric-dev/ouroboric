@@ -210,14 +210,29 @@ test('pending-action helpers round-trip through storage without clearing on take
   assert.equal(takePendingAction(storage), null);
 });
 
-test('pending-action store accepts create, close and drop shapes', () => {
+test('pending-action store queues create, close and drop shapes in order', () => {
   const storage = memoryStorage();
   storePendingAction(storage, { kind: 'create', body: { title: 'T' } });
-  assert.deepEqual(takePendingAction(storage), { kind: 'create', body: { title: 'T' } });
   storePendingAction(storage, { kind: 'close', id: 'ou-9' });
-  assert.deepEqual(takePendingAction(storage), { kind: 'close', id: 'ou-9' });
   storePendingAction(storage, { kind: 'drop', id: 'ou-10', target: 'in_progress' });
+  // A second write must not replace the first: take peeks at the head.
+  assert.deepEqual(takePendingAction(storage), { kind: 'create', body: { title: 'T' } });
+  clearPendingAction(storage);
+  assert.deepEqual(takePendingAction(storage), { kind: 'close', id: 'ou-9' });
+  clearPendingAction(storage);
   assert.deepEqual(takePendingAction(storage), { kind: 'drop', id: 'ou-10', target: 'in_progress' });
+  clearPendingAction(storage);
+  assert.equal(takePendingAction(storage), null);
+});
+
+test('pending-action store reads a legacy single-action value as a queue of one', () => {
+  const storage = memoryStorage();
+  storage.setItem('board-pending-action', JSON.stringify({ kind: 'update', id: 'ou-8', body: { status: 'review' } }));
+  assert.deepEqual(takePendingAction(storage), { kind: 'update', id: 'ou-8', body: { status: 'review' } });
+  storePendingAction(storage, { kind: 'close', id: 'ou-9' });
+  assert.deepEqual(takePendingAction(storage), { kind: 'update', id: 'ou-8', body: { status: 'review' } });
+  clearPendingAction(storage);
+  assert.deepEqual(takePendingAction(storage), { kind: 'close', id: 'ou-9' });
 });
 
 test('isSignInNeeded is true only for 401', () => {

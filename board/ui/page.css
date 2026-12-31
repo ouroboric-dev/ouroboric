@@ -90,9 +90,9 @@ h3 { font-size: var(--text-h3); }
 }
 .view-btn[aria-current="page"] { color: var(--color-accent-text); border-color: var(--color-accent-text); }
 .view-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
-/* Orange means a human decides here: the Needs You badge is the
-   one place it marks a state, not just an action. */
-#needs-you-count { color: var(--color-accent-text); }
+/* Orange means a human decides here: the Needs You badge wears it
+   only while something waits on one. */
+#needs-you-count.has-items { color: var(--color-accent-text); }
 #board-controls[hidden], #graph-controls[hidden] { display: none; }
 #graph-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1) var(--space-2); }
 #graph-controls select {
@@ -121,7 +121,8 @@ h3 { font-size: var(--text-h3); }
   .views { flex-direction: row; flex-wrap: wrap; }
   .bar { flex-direction: row; flex-wrap: wrap; }
   .brand { flex: 1 1 auto; }
-  .actions { margin-left: auto; }
+  .actions { flex: 1 1 100%; margin-left: 0; }
+  .page-foot > p { overflow-wrap: anywhere; }
   .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
   .filters label, #graph-controls select, #graph-controls .btn { min-width: 0; }
   .filters .select select { min-width: 0; }
@@ -129,7 +130,8 @@ h3 { font-size: var(--text-h3); }
   .graph-check { min-width: 0; }
 
 }
-.actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; min-width: 0; }
+.actions > * { min-width: 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-height: var(--target); min-width: var(--target); padding: var(--space-1) var(--space-2);
@@ -138,6 +140,9 @@ h3 { font-size: var(--text-h3); }
 }
 .btn-primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
 .btn-icon { padding: var(--space-1); }
+@media (max-width: 480px) {
+  #last-updated { display: none; }
+}
 @media (pointer: coarse) {
   .btn, .view-btn, .search, .select, .search input, .select select { min-height: var(--target-touch); }
 }
@@ -158,7 +163,8 @@ h3 { font-size: var(--text-h3); }
 .empty h2 { color: var(--color-text); }
 
 /* Board columns: horizontal scroll below the width where five columns fit. */
-.filter-bar { flex: none; margin-bottom: var(--space-2); }
+.board-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.filter-bar { flex: none; }
 .filter-bar[hidden] { display: none; }
 .done-confirm[hidden] { display: none; }
 .done-confirm {
@@ -169,7 +175,7 @@ h3 { font-size: var(--text-h3); }
 }
 .board { flex: 1; min-height: 0; display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-3); }
 .column {
-  flex: 1 1 0; min-width: 220px; min-height: 0; display: flex; flex-direction: column;
+  flex: 1 1 0; min-width: 190px; min-height: 0; display: flex; flex-direction: column;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
 }
 .column--empty { flex: 0 0 auto; min-width: 96px; }
@@ -235,6 +241,8 @@ h3 { font-size: var(--text-h3); }
 }
 .graph-subtitle { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
 .graph-check { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--target); cursor: pointer; font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.graph-check-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.graph-check-hint { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
 .graph-spotlight-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--color-border); }
 .graph-spotlight-hint { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
 .graph-canvas { flex: 1; min-height: 0; position: relative; }
