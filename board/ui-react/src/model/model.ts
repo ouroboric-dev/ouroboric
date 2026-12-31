@@ -372,6 +372,65 @@ export function dropAction(columnId: string, issue: Issue | null | undefined): D
   return null;
 }
 
+export function isDroppableColumn(columnId: string): boolean {
+  return COLUMNS.find((column) => column.id === columnId)?.droppable === true;
+}
+
+export function statusTone(status: string | undefined | null): string {
+  if (status === "closed") return "ok";
+  if (status === "blocked") return "warn";
+  if (status === "in_progress" || status === "hooked" || status === "review") return "accent";
+  return "muted";
+}
+
+export interface DrawerStatusOption { value: string; label: string; displayOnly: boolean }
+
+export const DRAWER_STATUSES: readonly { value: string; label: string }[] = Object.freeze([
+  Object.freeze({ value: "open", label: "Ready" }),
+  Object.freeze({ value: "in_progress", label: "In progress" }),
+  Object.freeze({ value: "deferred", label: "Backlog" }),
+  Object.freeze({ value: "pinned", label: "Pinned" }),
+  Object.freeze({ value: "review", label: "In review" }),
+]);
+
+export function drawerStatusOptions(current: string | undefined | null): DrawerStatusOption[] {
+  const options: DrawerStatusOption[] = DRAWER_STATUSES.map((entry) => ({ ...entry, displayOnly: false }));
+  if (present(current) && String(current) !== "ready" && !DRAWER_STATUSES.some((entry) => entry.value === String(current))) {
+    return [{ value: String(current), label: displayStatus(current), displayOnly: true }, ...options];
+  }
+  return options;
+}
+
+function labelsEqual(a: unknown, b: unknown): boolean {
+  const left = Array.isArray(a) ? a : [];
+  const right = Array.isArray(b) ? b : [];
+  return left.length === right.length && left.every((label, i) => label === right[i]);
+}
+function normalizeAssignee(value: unknown): string {
+  return value === undefined || value === null ? "" : String(value);
+}
+
+export function patchBody(
+  changes: { status?: string; labels?: string[]; assignee?: string } | null | undefined,
+  current: { status?: string; labels?: unknown; assignee?: unknown; owner?: unknown } | null | undefined,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (!changes || typeof changes !== "object") return body;
+  if (present(changes.status) && changes.status !== "closed") {
+    const currentStatus = current === undefined || current === null ? undefined : (current.status ?? "open");
+    const same = (a: string, b: string) => (a === "ready" ? "open" : a) === (b === "ready" ? "open" : b);
+    if (currentStatus === undefined || !same(changes.status, currentStatus)) body.status = changes.status;
+  }
+  if (changes.labels !== undefined && (current === undefined || current === null || !labelsEqual(changes.labels, current.labels))) {
+    body.labels = changes.labels;
+  }
+  if (changes.assignee !== undefined) {
+    const currentAssignee = current === undefined || current === null ? undefined : normalizeAssignee(current.assignee ?? current.owner);
+    if (currentAssignee === undefined || changes.assignee !== currentAssignee) body.assignee = changes.assignee;
+  }
+  return body;
+}
+
 export function drawerFields(issue: Partial<Issue> | null | undefined): { closeReason?: string } {
   const reason = issue?.close_reason;
   if (!present(reason) || reason === "Closed") return {};
