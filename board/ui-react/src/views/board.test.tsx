@@ -151,15 +151,24 @@ describe("Board narrow-viewport overflow guards", () => {
 });
 
 describe("Board layout polish (Batch 4)", () => {
-  it("slims the empty merged Other column and keeps non-empty columns full width", async () => {
+  it("hides the merged empty Other column and keeps non-empty columns full width", async () => {
     queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
     renderBoard();
-    const other = await screen.findByLabelText("Other");
-    expect(other.className).toContain("max-w-48");
-    expect(other.className).not.toContain("min-w-72");
+    await screen.findByText("First issue");
+    expect(screen.queryByLabelText("Other")).not.toBeInTheDocument();
     const ready = screen.getByLabelText("Ready");
-    expect(ready.className).toContain("min-w-72");
+    expect(ready.className).toContain("min-w-64");
     expect(ready.className).toContain("flex-1");
+    expect(ready.className).toContain("snap-start");
+  });
+
+  it("does not report false counts while loading", async () => {
+    queryState = { data: undefined, isPending: true, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    expect(await screen.findByText("Loading issues…")).toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ issues$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Show Done \(\d+\)/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show Done" })).toBeInTheDocument();
   });
 
   it("groups filters into two rows and shows a clean active-filter count", async () => {
