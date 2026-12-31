@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Epics, EpicsTree, groupEpicNodes, sortIndexEpics } from "./Epics";
@@ -54,7 +54,7 @@ describe("Epics deep link", () => {
     const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, treeRoute]) });
     render(<RouterProvider router={router} />);
     await router.navigate({ to: "/epics/$id", params: { id: "ou-1" } });
-    expect(useUiStore.getState().epicsId).toBe("ou-1");
+    await waitFor(() => expect(useUiStore.getState().epicsId).toBe("ou-1"));
     expect(await screen.findByRole("heading", { level: 1, name: /Root epic/ })).toBeInTheDocument();
   });
 });
