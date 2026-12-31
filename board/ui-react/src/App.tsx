@@ -1,4 +1,5 @@
 import { Shell } from "./components/Shell";
+import { Board } from "./views/Board";
 
 function Placeholder({ title, body }: { title: string; body: string }) {
   return (
@@ -14,7 +15,7 @@ function RootLayout() {
 }
 
 export function BoardPage() {
-  return <Placeholder title="Board" body="Board placeholder — the board view lands in a later task." />;
+  return <Board />;
 }
 
 export function EpicsPage() {

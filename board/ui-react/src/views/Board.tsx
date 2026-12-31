@@ -1,0 +1,173 @@
+import { useMemo, useState } from "react";
+import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
+import { useDroppable } from "@dnd-kit/core";
+import { useCloseIssue, useIssues, useUpdateIssue } from "../api/hooks";
+import { COLUMNS, columnOf, displayStatus, dropAction, filterIssues, isDroppableColumn, mergeEmptyRails } from "../model/model";
+import type { Issue } from "../model/types";
+import { useUiStore, hasActiveFilters } from "../store/ui";
+import { Drawer } from "../components/Drawer";
+import { IssueCard } from "../components/IssueCard";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+
+function sortCards(a: Issue, b: Issue): number {
+  return (Number(a.priority ?? 2) - Number(b.priority ?? 2)) || String(a.id).localeCompare(String(b.id));
+}
+
+function columnName(key: string): string {
+  if (key === "other") return "Other";
+  return COLUMNS.find((c) => c.id === key)?.name ?? (key.startsWith("status:") ? key.slice("status:".length) : key);
+}
+
+function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }: {
+  columnKey: string; issues: Issue[]; byId: Map<string, Issue>; allIssues: Issue[]; onOpen: (id: string) => void; isOver: boolean;
+}) {
+  const droppable = isDroppableColumn(columnKey);
+  const { setNodeRef, isOver: innerOver } = useDroppable({ id: columnKey, disabled: !droppable });
+  const over = isOver || innerOver;
+  return (
+    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex min-w-72 flex-1 flex-col rounded-lg border border-border bg-surface">
+      <div className="flex items-center justify-between px-3 py-2">
+        <h2 className="font-medium">{columnName(columnKey)}</h2>
+        <span className="text-small text-muted">{issues.length}</span>
+      </div>
+      {!droppable ? <p className="px-3 pb-2 text-small text-muted">Not droppable</p> : null}
+      {columnKey === "other" ? <p className="px-3 pb-2 text-small text-muted">Backlog and Pinned, both empty</p> : null}
+      <div ref={setNodeRef} className={`flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-3 ${over && droppable ? "bg-border/40 ring-2 ring-accent" : ""}`}>
+        {issues.length === 0 ? <p className="text-small text-muted">No issues</p> : issues.map((issue) => <IssueCard key={issue.id} issue={issue} byId={byId} allIssues={allIssues} onOpen={onOpen} />)}
+      </div>
+    </section>
+  );
+}
+
+export function Board() {
+  const query = useIssues();
+  const filters = useUiStore((s) => s.filters);
+  const setFilter = useUiStore((s) => s.setFilter);
+  const clearFilters = useUiStore((s) => s.clearFilters);
+  const update = useUpdateIssue();
+  const close = useCloseIssue();
+  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [overId, setOverId] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor));
+
+  const issues = query.data ?? [];
+  const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
+  const visible = useMemo(() => filterIssues(issues, filters), [issues, filters]);
+  const groups = useMemo(() => {
+    const buckets = new Map<string, Issue[]>();
+    const unknownKeys: string[] = [];
+    for (const issue of visible) {
+      const key = columnOf(issue, byId);
+      if (!buckets.has(key)) { buckets.set(key, []); if (key.startsWith("status:") && !unknownKeys.includes(key)) unknownKeys.push(key); }
+      buckets.get(key)!.push(issue);
+    }
+    const map = new Map<string, Issue[]>();
+    for (const column of COLUMNS) {
+      if (column.id === "unknown") { for (const key of unknownKeys) map.set(key, buckets.get(key) ?? []); continue; }
+      map.set(column.id, buckets.get(column.id) ?? []);
+    }
+    return map;
+  }, [visible, byId]);
+  const merged = useMemo(() => mergeEmptyRails(groups), [groups]);
+
+  const drawerIssue = drawerId ? byId.get(drawerId) : undefined;
+  const active = hasActiveFilters(filters);
+
+  function onDragOver(event: DragOverEvent) {
+    setOverId(event.over ? String(event.over.id) : null);
+  }
+  function onDragEnd(event: DragEndEvent) {
+    setOverId(null);
+    const { active: dragged, over } = event;
+    if (!over) return;
+    const issue = byId.get(String(dragged.id));
+    if (!issue) return;
+    const action = dropAction(String(over.id), issue);
+    if (!action) return;
+    if (action.kind === "close") close.mutate({ id: issue.id });
+    else update.mutate({ id: issue.id, body: action.body });
+  }
+
+  const types = [...new Set(issues.map((i) => i.issue_type ?? i.type).filter(Boolean))].sort();
+  const assignees = [...new Set(issues.map((i) => i.assignee ?? i.owner).filter(Boolean))].sort();
+  const allLabels = [...new Set(issues.flatMap((i) => (Array.isArray(i.labels) ? i.labels : [])))].sort();
+  const epics = issues.filter((i) => (i.issue_type ?? i.type) === "epic").sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const doneCount = groups.get("done")?.length ?? 0;
+
+  return (
+    <main className="mx-auto max-w-[1600px] px-4 py-6">
+      <h1 className="font-heading text-h1 leading-heading">Board</h1>
+      <p className="mt-1 text-muted">The company tracker. Guests read freely; sign in with GitHub to change anything.</p>
+
+      {query.isError ? (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-crit bg-surface p-4">
+          <p>Could not load issues. The tracker could not be reached. Try again.</p>
+          <Button type="button" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+        </div>
+      ) : null}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex flex-col gap-1"><Label htmlFor="board-q">Search</Label><Input id="board-q" value={filters.q} onChange={(e) => setFilter("q", e.target.value)} placeholder="Search" /></div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-status">Status</Label>
+          <select id="board-status" value={filters.status} onChange={(e) => setFilter("status", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <option value="">All statuses</option>
+            {[...new Set(issues.map((i) => displayStatus(i.status)))].filter(Boolean).map((label) => <option key={label} value={label}>{label}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-type">Type</Label>
+          <select id="board-type" value={filters.type} onChange={(e) => setFilter("type", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <option value="">All types</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-priority">Priority</Label>
+          <select id="board-priority" value={filters.priority} onChange={(e) => setFilter("priority", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <option value="">All priorities</option>{[0, 1, 2, 3, 4].map((p) => <option key={p} value={String(p)}>P{p}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-assignee">Assignee</Label>
+          <select id="board-assignee" value={filters.assignee} onChange={(e) => setFilter("assignee", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <option value="">All assignees</option>{assignees.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-labels">Labels</Label>
+          <Input id="board-labels" value={filters.labels.join(", ")} onChange={(e) => setFilter("labels", e.target.value.split(",").map((l) => l.trim()).filter(Boolean))} placeholder="Comma-separated labels" list="board-label-suggestions" />
+          <datalist id="board-label-suggestions">{allLabels.map((l) => <option key={l} value={l} />)}</datalist>
+        </div>
+        <div className="flex flex-col gap-1"><Label htmlFor="board-epic">Epic</Label>
+          <select id="board-epic" value={filters.epic} onChange={(e) => setFilter("epic", e.target.value)} className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-base text-text">
+            <option value="">All epics</option>{epics.map((e) => <option key={e.id} value={e.id}>{e.id} · {e.title ?? e.id}</option>)}
+          </select>
+        </div>
+        <div className="flex items-end gap-2">
+          <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
+          {active ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
+        </div>
+      </div>
+      {active ? <p aria-live="polite" className="mt-2 text-small text-muted"> · {visible.length} of {issues.length} issues</p> : null}
+
+      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+
+      {!query.isPending && !query.isError && visible.length === 0 && issues.length > 0 && active ? (
+        <div className="mt-6">
+          <h2>No issues match these filters</h2>
+          <Button type="button" className="mt-3" onClick={clearFilters}>Clear filters</Button>
+        </div>
+      ) : null}
+
+      {!query.isPending && !query.isError && !(visible.length === 0 && issues.length > 0 && active) ? (
+        <DndContext sensors={sensors} onDragOver={onDragOver} onDragEnd={onDragEnd}>
+          <div className="mt-4 flex gap-3 overflow-x-auto pb-4">
+            {[...merged.entries()].filter(([key]) => key !== "done" || showDone).map(([key, columnIssues]) => (
+              <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
+            ))}
+          </div>
+        </DndContext>
+      ) : null}
+
+      <Drawer issue={drawerIssue} open={Boolean(drawerId)} onOpenChange={(open) => { if (!open) setDrawerId(null); }} allIssues={issues} />
+    </main>
+  );
+}
