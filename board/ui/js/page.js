@@ -1,8 +1,8 @@
 // The board page: fetch once, derive columns through the pure model,
-// render the board, and wire the top-bar filters. Graph, Needs You,
-// drawer and New form are later tasks; this module owns the board and
-// the refresh behaviour they will build on.
-import { COLUMNS, columnOf, epicProgress, filterIssues, isBlocked } from './model.mjs';
+// render the board and the Needs You inbox, and wire the top-bar
+// filters. Graph, drawer and New form are later tasks; this module owns
+// the board and the refresh behaviour they will build on.
+import { COLUMNS, columnOf, epicProgress, filterIssues, isBlocked, needsYou } from './model.mjs';
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -184,6 +184,96 @@ export function renderBoard(container, issues, byId, filters) {
   }
 }
 
+// The Needs You inbox is read-only: cards open the drawer, and there
+// are no respond, dismiss or approve controls (ou-b7s.14). It is built
+// from the unfiltered list, so board filters never hide it (spec §9).
+export function needsYouCount(issues, byId) {
+  const { gates, flagged } = needsYou(issues ?? [], byId);
+  return gates.length + flagged.length;
+}
+
+function needsYouCardElement(issue, byId) {
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.dataset.id = String(issue?.id);
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)}`);
+  card.addEventListener('click', () => { void openDrawer(issue?.id); });
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      void openDrawer(issue?.id);
+    }
+  });
+
+  const title = document.createElement('p');
+  title.className = 'card-title';
+  title.textContent = issue?.title ?? '';
+  card.append(title);
+
+  const meta = document.createElement('p');
+  meta.className = 'card-meta';
+  const dot = document.createElement('span');
+  dot.className = `dot dot-${statusTone(effectiveStatus(issue, byId))}`;
+  dot.setAttribute('aria-hidden', 'true');
+  meta.append(dot);
+  const status = document.createElement('span');
+  status.textContent = effectiveStatus(issue, byId) ?? '';
+  meta.append(status);
+  const type = issue?.issue_type ?? issue?.type;
+  if (present(type)) meta.append(textSpan(String(type)));
+  if (present(issue?.assignee ?? issue?.owner)) meta.append(textSpan(String(issue.assignee ?? issue.owner)));
+  if (Array.isArray(issue?.labels) && issue.labels.length) meta.append(textSpan(issue.labels.join(', ')));
+  card.append(meta);
+
+  if (present(issue?.description)) {
+    const description = document.createElement('p');
+    description.className = 'small';
+    description.textContent = String(issue.description);
+    card.append(description);
+  }
+  return card;
+}
+
+function needsYouSection(title, issues, byId) {
+  const section = document.createElement('section');
+  const head = document.createElement('div');
+  head.className = 'column-head';
+  const heading = document.createElement('h2');
+  heading.textContent = title;
+  const count = document.createElement('span');
+  count.className = 'column-count';
+  count.textContent = String(issues.length);
+  head.append(heading, count);
+  section.append(head);
+  for (const issue of issues) section.append(needsYouCardElement(issue, byId));
+  return section;
+}
+
+function renderNeedsYouEmpty(container) {
+  container.replaceChildren();
+  const el = document.createElement('div');
+  el.className = 'empty';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Nothing needs you';
+  const note = document.createElement('p');
+  note.textContent = 'Work arrives here when a gate awaits a human, or an issue is flagged needs-human or human.';
+  el.append(heading, note);
+  container.append(el);
+}
+
+export function renderNeedsYou(container, issues, byId) {
+  const { gates, flagged } = needsYou(issues ?? [], byId);
+  if (gates.length === 0 && flagged.length === 0) {
+    renderNeedsYouEmpty(container);
+    return;
+  }
+  container.replaceChildren();
+  if (gates.length) container.append(needsYouSection('Gates', gates, byId));
+  if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
+}
+
 function showFetchError(container, error) {
   let banner = container.querySelector('.fetch-error');
   if (!banner) {
@@ -263,6 +353,10 @@ function render() {
     clearFetchError(container);
     renderBoard(container, state.issues, state.byId, state.filters);
   }
+  const needsYouContainer = document.getElementById('needs-you');
+  if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
+  const count = document.getElementById('needs-you-count');
+  if (count) count.textContent = String(needsYouCount(state.issues, state.byId));
 }
 
 async function load() {
