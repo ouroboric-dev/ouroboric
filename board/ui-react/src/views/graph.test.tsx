@@ -168,7 +168,7 @@ describe("Graph cold-load fit", () => {
 describe("Graph narrow viewport", () => {
   it("defaults to a readable list below 640px and shows the graph on request", async () => {
     const original = window.matchMedia;
-    window.matchMedia = (() => ({ matches: true, media: "", addEventListener: () => {}, removeEventListener: () => {} })) as typeof window.matchMedia;
+    window.matchMedia = (() => ({ matches: true, media: "", addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
     try {
       issues = fixture;
       renderGraph();
