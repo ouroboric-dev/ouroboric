@@ -1,7 +1,9 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, columnOf, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+
+export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -53,33 +55,11 @@ export function typeLabel(type) {
   return TYPE_LABELS[type] ?? String(type);
 }
 
-// The one vocabulary read surfaces (cards, graph nodes, drawer rows)
-// use, matching the column heads: open and ready are the same Ready
-// column, closed is Done. The edit select keeps statusLabel, where
-// Open and Ready must stay distinct because they write differently.
-const DISPLAY_STATUSES = {
-  open: 'Ready', ready: 'Ready', in_progress: 'In progress', hooked: 'In progress',
-  review: 'In review', closed: 'Done', blocked: 'Blocked',
-  deferred: 'Backlog', pinned: 'Pinned',
-};
-
-export function displayStatus(status) {
-  if (!present(status)) return '';
-  return DISPLAY_STATUSES[status] ?? String(status);
-}
-
-// Status filter options speak the display vocabulary, disambiguating
-// the raw values that share one (open and ready are both Ready).
+// Status filter options group raw values under one display word:
+// one Ready option covers both open and ready.
 export function statusFilterOptions(statuses) {
-  const counts = new Map();
-  for (const value of statuses ?? []) {
-    const label = displayStatus(value);
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  return [...new Set(statuses ?? [])].map((value) => ({
-    value,
-    text: counts.get(displayStatus(value)) > 1 ? `${displayStatus(value)} (${value})` : displayStatus(value),
-  }));
+  return [...new Set((statuses ?? []).map((value) => displayStatus(value)).filter(Boolean))]
+    .map((label) => ({ value: label, text: label }));
 }
 
 const PRIORITY_LABELS = { 0: 'urgent', 1: 'high', 2: 'medium', 3: 'low', 4: 'lowest' };
@@ -849,7 +829,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     // On a phone the canvas pans instead of becoming an unreadable
   // strip; narrow canvases may go lower so something is visible.
   // Small layouts fit tighter so the right half does not sit empty.
-  view.k = Math.min(1, Math.max(w < 480 ? 0.25 : 0.5, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 0.95 : 0.8)));
+  view.k = Math.min(1, Math.max(w < 480 ? 0.25 : 0.7, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 1 : 0.8)));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
@@ -1155,7 +1135,7 @@ export function dropAction(columnId, issue) {
 export const DRAWER_STATUSES = Object.freeze([
   { value: 'open', label: 'Ready' },
   { value: 'in_progress', label: 'In progress' },
-  { value: 'hooked', label: 'Claimed' },
+  { value: 'hooked', label: 'In progress' },
   { value: 'deferred', label: 'Backlog' },
   { value: 'pinned', label: 'Pinned' },
   { value: 'review', label: 'In review' },
@@ -1395,7 +1375,7 @@ function showPendingBanner(storage) {
   if (!el) return;
   el.replaceChildren();
   const message = document.createElement('span');
-  message.textContent = `You have a change waiting: ${describePending(pending)}. `;
+  message.textContent = `You have a change waiting: ${describePending(pending)}.${pendingCount(storage ?? pendingStorage(state.api, {})) > 1 ? ' More are queued behind it.' : ''} `;
   el.append(message);
   const retry = document.createElement('button');
   retry.type = 'button';
@@ -1424,6 +1404,15 @@ function showPendingBanner(storage) {
 // and reports that sign-in did not grant write access. On `422` the
 // server message is shown and nothing changes; on `502` the tracker is
 // reported unreachable.
+// How many changes are queued in storage (the pending queue).
+function pendingCount(storage) {
+  if (!storage || typeof storage.getItem !== 'function') return 1;
+  try {
+    const parsed = JSON.parse(storage.getItem('board-pending-action'));
+    return Array.isArray(parsed) ? parsed.length : (parsed ? 1 : 0);
+  } catch { return 1; }
+}
+
 // A plain-language name for a queued change, so the banner says what
 // is waiting instead of only that something is.
 export function describePending(action) {
@@ -1945,7 +1934,7 @@ function openNew() {
 
 function closeOverlays() {
   state.drawerId = undefined;
-  for (const id of ['drawer', 'new-form']) {
+  for (const id of ['drawer', 'new-form', 'about-sheet']) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
   }
@@ -2085,8 +2074,19 @@ function wire() {
     showSignInPrompt();
   });
   document.getElementById('about-link')?.addEventListener('click', () => {
+    const sheet = document.getElementById('about-sheet');
+    const body = document.getElementById('about-sheet-body');
     const about = document.getElementById('about');
-    if (about) { about.open = true; about.scrollIntoView({ block: 'start' }); }
+    if (sheet && body && about) {
+      body.replaceChildren(...[...about.querySelectorAll('p')].map((node) => node.cloneNode(true)));
+      sheet.hidden = false;
+      document.getElementById('about-close')?.focus();
+    }
+  });
+  document.getElementById('about-close')?.addEventListener('click', () => {
+    const sheet = document.getElementById('about-sheet');
+    if (sheet) sheet.hidden = true;
+    document.getElementById('about-link')?.focus();
   });
   document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
   document.getElementById('new-issue')?.addEventListener('click', openNew);

@@ -141,14 +141,13 @@ test('displayStatus speaks one vocabulary on read surfaces', () => {
   assert.equal(displayStatus('triaged'), 'triaged');
 });
 
-test('statusFilterOptions use display words and disambiguate shared labels', () => {
-  assert.deepEqual(statusFilterOptions(['open', 'ready', 'in_progress', 'closed']), [
-    { value: 'open', text: 'Ready (open)' },
-    { value: 'ready', text: 'Ready (ready)' },
-    { value: 'in_progress', text: 'In progress' },
-    { value: 'closed', text: 'Done' },
+test('statusFilterOptions group raw values under one display word', () => {
+  assert.deepEqual(statusFilterOptions(['open', 'ready', 'in_progress', 'hooked', 'closed']), [
+    { value: 'Ready', text: 'Ready' },
+    { value: 'In progress', text: 'In progress' },
+    { value: 'Done', text: 'Done' },
   ]);
-  assert.deepEqual(statusFilterOptions(['open']), [{ value: 'open', text: 'Ready' }]);
+  assert.deepEqual(statusFilterOptions(['open']), [{ value: 'Ready', text: 'Ready' }]);
 });
 
 test('priorityLabel spells the priority out', () => {

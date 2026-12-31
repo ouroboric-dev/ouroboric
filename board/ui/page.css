@@ -110,7 +110,10 @@ h3 { font-size: var(--text-h3); }
 @media (max-width: 1400px) {
   .filters .select .small { display: none; }
   .bar { flex-wrap: wrap; }
-  .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: stretch; }
+  .brand, .actions { flex: 0 1 auto; }
+  .brand { order: 0; }
+  .actions { order: 1; }
+  .filters, #graph-controls { order: 2; flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); align-items: stretch; }
   #graph-controls .select { grid-column: 1 / -1; }
   .filters label, #graph-controls select, #graph-controls .select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
   #graph-controls .btn, #graph-controls .graph-check, #graph-controls .graph-check-wrap { justify-self: start; align-self: start; }
@@ -145,6 +148,9 @@ h3 { font-size: var(--text-h3); }
 .btn-icon { padding: var(--space-1); }
 @media (max-width: 480px) {
   #last-updated { display: none; }
+  /* The footer About section duplicates this button; dropping it
+     keeps Sign in / Refresh / New / theme on one row. */
+  #about-link { display: none; }
 }
 @media (pointer: coarse) {
   .btn, .view-btn, .search, .select, .search input, .select select { min-height: var(--target-touch); }
