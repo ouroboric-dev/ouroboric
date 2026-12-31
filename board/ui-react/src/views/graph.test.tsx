@@ -3,7 +3,8 @@ import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tan
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Graph } from "./Graph";
 import type { Issue } from "../model/types";
-import { useUiStore } from "../store/ui";
+import { graphViewKey, useUiStore } from "../store/ui";
+import { computeGraphFit, graphLayout } from "../model/graph";
 
 let issues: Issue[] = [];
 vi.mock("../api/hooks", () => ({
@@ -78,6 +79,64 @@ describe("Graph live-only filter", () => {
     fireEvent.click(await screen.findByLabelText(/Live dependencies only/));
     expect(await screen.findByText(/3 beads shown · 1 hidden by filter/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open Lonely" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Graph prefs restore and persistence", () => {
+  const restoreFixture: Issue[] = [
+    { id: "epic", title: "Root epic", status: "closed", issue_type: "epic" },
+    { id: "work", title: "Work", status: "open", parent: "epic", dependencies: [{ depends_on_id: "prereq", type: "blocks" }] },
+    { id: "prereq", title: "Prerequisite", status: "open" },
+    { id: "lonely", title: "Lonely", status: "open", parent: "epic" },
+  ];
+
+  it("restores stored scope, liveOnly and spotlight on remount", async () => {
+    issues = restoreFixture;
+    const layout = graphLayout(issues, { epicId: "", liveOnly: true });
+    useUiStore.setState({
+      graphPrefsByKey: {
+        [graphViewKey("", true, layout.nodes)]: { scope: "", liveOnly: true, spotlight: true },
+      },
+    });
+    renderGraph();
+    const select = await screen.findByLabelText("Graph scope");
+    expect(select).toHaveValue("");
+    expect(await screen.findByText(/3 beads shown · 1 hidden by filter/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Live dependencies only/)).toBeChecked();
+    expect(screen.getByLabelText(/Spotlight dependencies/)).toBeChecked();
+  });
+
+  it("writing a new scope persists it through setGraphPrefs", async () => {
+    issues = fixture;
+    renderGraph();
+    const select = await screen.findByLabelText("Graph scope");
+    fireEvent.change(select, { target: { value: "" } });
+    await screen.findByText(/4 beads shown/);
+    const values = Object.values(useUiStore.getState().graphPrefsByKey);
+    expect(values.some((prefs) => prefs.scope === "" && prefs.liveOnly === false)).toBe(true);
+  });
+
+  it("Center persists the fitted view into the store", async () => {
+    const original = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 800, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      issues = fixture;
+      renderGraph();
+      await screen.findByTestId("graph-canvas");
+      fireEvent.click(await screen.findByRole("button", { name: "Center" }));
+      const layout = graphLayout(issues, { epicId: "epic" });
+      const expected = computeGraphFit(layout.nodes, 800, 600)!;
+      const stored = useUiStore.getState().getGraphPrefs(graphViewKey("epic", false, layout.nodes));
+      expect(stored.view).toEqual(expected);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 });
 

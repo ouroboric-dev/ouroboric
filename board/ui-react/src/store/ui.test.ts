@@ -95,6 +95,59 @@ describe("graph prefs keying", () => {
     ).toBe(true);
   });
 
+  it("setGraphPrefs round-trips scope, liveOnly, spotlight and view", () => {
+    const view = { x: 12, y: -8, k: 1.5 };
+    useUiStore.getState().setGraphPrefs("ou-2", true, nodes, { spotlight: true, view });
+    const key = graphViewKey("ou-2", true, nodes);
+    expect(useUiStore.getState().getGraphPrefs(key)).toEqual({
+      scope: "ou-2",
+      liveOnly: true,
+      spotlight: true,
+      view,
+    });
+    expect(JSON.parse(sessionStorage.getItem("board-graph-prefs")!)[key]).toEqual({
+      scope: "ou-2",
+      liveOnly: true,
+      spotlight: true,
+      view,
+    });
+    // A later write for the same key preserves spotlight and view.
+    useUiStore.getState().setGraphPrefs("ou-2", true, nodes);
+    expect(useUiStore.getState().getGraphPrefs(key)).toEqual({
+      scope: "ou-2",
+      liveOnly: true,
+      spotlight: true,
+      view,
+    });
+  });
+
+  it("latestGraphPrefs returns the most recently written entry", () => {
+    expect(useUiStore.getState().latestGraphPrefs()).toBeUndefined();
+    useUiStore.getState().setGraphPrefs("ou-1", false, nodes, { spotlight: true });
+    useUiStore.getState().setGraphPrefs("ou-2", true, nodes, { spotlight: false });
+    expect(useUiStore.getState().latestGraphPrefs()).toEqual({
+      scope: "ou-2",
+      liveOnly: true,
+      spotlight: false,
+    });
+    // Re-writing an older key makes it the most recent again.
+    useUiStore.getState().setGraphPrefs("ou-1", false, nodes, { spotlight: true });
+    expect(useUiStore.getState().latestGraphPrefs()?.scope).toBe("ou-1");
+  });
+
+  it("setGraphPrefs partial may carry scope and liveOnly overrides", () => {
+    useUiStore.getState().setGraphPrefs("ou-1", false, nodes, {
+      scope: "ou-9",
+      liveOnly: true,
+      spotlight: true,
+    });
+    expect(useUiStore.getState().getGraphPrefs(graphViewKey("ou-1", false, nodes))).toEqual({
+      scope: "ou-9",
+      liveOnly: true,
+      spotlight: true,
+    });
+  });
+
   it("persists graph prefs to sessionStorage under board-graph-prefs", () => {
     useUiStore.getState().setGraphPrefs("ou-1", true, nodes, { spotlight: true });
     const raw = sessionStorage.getItem("board-graph-prefs");

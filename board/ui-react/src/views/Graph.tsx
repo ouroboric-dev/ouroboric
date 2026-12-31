@@ -50,10 +50,18 @@ export function Graph() {
   const issues: Issue[] = query.data ?? [];
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
 
-  const [scopeValue, setScopeValue] = useState("");
-  const [scopeTouched, setScopeTouched] = useState(false);
-  const [liveOnly, setLiveOnly] = useState(false);
-  const [spotlight, setSpotlight] = useState(false);
+  const setGraphPrefs = useUiStore((s) => s.setGraphPrefs);
+  const graphPrefsByKey = useUiStore((s) => s.graphPrefsByKey);
+  const latestGraphPrefs = useUiStore((s) => s.latestGraphPrefs);
+  // The store is the source of truth for scope / liveOnly / spotlight:
+  // restore the most recently written prefs, falling back to the
+  // smallest-epic scope with liveOnly and spotlight off only when no
+  // prefs exist yet.
+  const restoredPrefs = latestGraphPrefs();
+  const [scopeValue, setScopeValue] = useState(restoredPrefs?.scope ?? "");
+  const [scopeTouched, setScopeTouched] = useState(Boolean(restoredPrefs));
+  const [liveOnly, setLiveOnly] = useState(restoredPrefs?.liveOnly ?? false);
+  const [spotlight, setSpotlight] = useState(restoredPrefs?.spotlight ?? false);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [view, setView] = useState<GraphView>({ x: 0, y: 0, k: 1 });
@@ -68,9 +76,6 @@ export function Graph() {
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const dragRef = useRef<{ startX: number; startY: number; x: number; y: number } | null>(null);
   const draggedRef = useRef(false);
-
-  const setGraphPrefs = useUiStore((s) => s.setGraphPrefs);
-  const graphPrefsByKey = useUiStore((s) => s.graphPrefsByKey);
 
   const epics = useMemo(
     () => issues.filter(isNonArchivedEpic).sort(byPriorityThenId),
@@ -115,10 +120,9 @@ export function Graph() {
     const fitted = computeGraphFit(layout.nodes, w, h);
     if (!fitted) return;
     if (force) userMovedKeyRef.current = null;
-    setView(fitted);
+    saveView(fitted, effectiveScope ?? "", liveOnly);
     restoredKeyRef.current = viewKey;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasSize, layout.nodes, viewKey]);
+  }, [canvasSize, layout.nodes, viewKey, saveView, effectiveScope, liveOnly]);
 
   // Restore a saved view when the key matches, otherwise fit. Re-runs
   // after data loads (layout.nodes changes) and on canvas resize; a
@@ -135,6 +139,16 @@ export function Graph() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey, canvasSize.w, canvasSize.h, layout.nodes.length]);
 
+  // Persist scope / liveOnly / spotlight under the key of the layout
+  // they produced, so a remount restores them (the change handlers write
+  // under the pre-change layout's key, which this corrects). Preserves
+  // any saved view for this key.
+  useEffect(() => {
+    if (!layout.nodes.length) return;
+    setGraphPrefs(effectiveScope ?? "", liveOnly, layout.nodes, { spotlight });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveScope, liveOnly, spotlight, layout.nodes]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof ResizeObserver === "undefined") return;
@@ -142,8 +156,8 @@ export function Graph() {
       const rect = entries[0]?.contentRect;
       if (rect) setCanvasSize({ w: rect.width, h: rect.height });
     });
-    observer.observe(canvas);
     setCanvasSize({ w: canvas.clientWidth, h: canvas.clientHeight });
+    observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
 
@@ -248,7 +262,14 @@ export function Graph() {
   const changeLiveOnly = (checked: boolean) => {
     setLiveOnly(checked);
     setFocusId(null);
-    if (layout.nodes.length) setGraphPrefs(effectiveScope ?? "", checked, layout.nodes, {});
+    if (layout.nodes.length) setGraphPrefs(effectiveScope ?? "", checked, layout.nodes, { spotlight });
+  };
+
+  const changeScope = (value: string) => {
+    setScopeValue(value);
+    setScopeTouched(true);
+    setFocusId(null);
+    if (layout.nodes.length) setGraphPrefs(value, liveOnly, layout.nodes, { spotlight });
   };
 
   return (
@@ -263,7 +284,7 @@ export function Graph() {
             aria-label="Graph scope"
             className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-text"
             value={effectiveScope ?? ""}
-            onChange={(event) => { setScopeValue(event.target.value); setScopeTouched(true); setFocusId(null); }}
+            onChange={(event) => changeScope(event.target.value)}
           >
             <option value="">All issues</option>
             {epics.map((epic) => (
