@@ -228,3 +228,24 @@ test('isSignInNeeded is true only for 401', () => {
   assert.equal(isSignInNeeded(null), false);
   assert.equal(isSignInNeeded(new Error('boom')), false);
 });
+
+test('without an injected fetchFn, the global fetch keeps its binding', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = function (url, init = {}) {
+    // A real global fetch rejects a detached call with "Illegal
+    // invocation"; only accept the call when `this` is the global.
+    assert.equal(this, globalThis);
+    calls.push({ url, init });
+    return jsonResponse(200, [{ id: 'ou-1', title: 'One', status: 'open' }]);
+  };
+  try {
+    const api = new BoardApi();
+    const result = await api.list();
+    assert.deepEqual(result, [{ id: 'ou-1', title: 'One', status: 'open' }]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/api/issues');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
