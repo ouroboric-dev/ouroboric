@@ -65,7 +65,8 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
       [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
     - `missing: spec` or `missing: stale spec`: run `scripts/ygg-gpu.sh setup`. It runs one `sudo nvidia-ctk cdi generate`.
       Run it again after each driver update.
-11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
+11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`. Then add the server to your `factory.yaml`:
+    `scripts/ygg-models.sh endpoint` prints its entry for `endpoints`.
 12. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
 
 ## The first factory.yaml
@@ -116,7 +117,8 @@ It takes all other output as part of the secret. With `pass`, use an entry that 
 refuses a config there that names a command. A home folder that is a git repository counts.
 
 1. Put each credential in your secret tool.
-2. Add the commands to your `factory.yaml`. The item names in this example are made up:
+2. Add the commands to the endpoints of your `factory.yaml`. The item names in this example are made up. An endpoint
+   other than `claude` also needs its `models`:
 
    ```yaml
    endpoints:
