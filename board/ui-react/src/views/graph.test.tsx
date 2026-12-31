@@ -173,7 +173,7 @@ describe("Graph narrow viewport", () => {
       issues = fixture;
       renderGraph();
       expect(await screen.findByText("Child work")).toBeInTheDocument();
-      expect(screen.getByText(/List view — open an issue from the list/)).toBeInTheDocument();
+      expect(screen.getByText(/Open an issue from the list/)).toBeInTheDocument();
       expect(screen.queryByText(/Drag to pan, scroll to zoom/)).not.toBeInTheDocument();
       expect(screen.queryByTestId("graph-canvas")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Zoom in")).not.toBeInTheDocument();

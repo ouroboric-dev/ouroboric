@@ -1,0 +1,8 @@
+schema: impeccable.record-context/v1
+build:
+  tree: 4997f34c6731a2ef8f4bca45c3d80670afd6878e
+  commit: c7f8d7c0a297e3d49b8c1b445bd73f36a7dce365
+scope: "board-ui-react/1"
+impeccable: 4.13.20
+judge_saw: [unknown]
+note: "React comparison build (ou-9s6.7); degraded single-context critique; live Vite server, 232 issues; round 10."

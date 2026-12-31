@@ -42,6 +42,9 @@ describe("Shell New issue wiring", () => {
     expect(logo).toHaveClass("logo");
     const css = readFileSync(`${process.cwd()}/src/index.css`, "utf8");
     expect(css).toMatch(/\.logo\s*\{[^}]*height:\s*36px;/);
+    // An explicit dark toggle (not just the system scheme) must show
+    // the dark logo instead of hiding the light one and showing none.
+    expect(css).toMatch(/:root\[data-theme="dark"\]\s*\.logo-dark\s*\{[^}]*display:\s*block;/);
   });
 
   it("keeps visible About and Refresh labels at narrow widths", async () => {

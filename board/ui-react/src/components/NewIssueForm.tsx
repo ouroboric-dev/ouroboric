@@ -134,7 +134,7 @@ export function NewIssueForm({ open, onOpenChange }: NewIssueFormProps) {
               id="new-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="min-h-24 rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text"
+              className="min-h-24 rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -175,7 +175,7 @@ export function NewIssueForm({ open, onOpenChange }: NewIssueFormProps) {
               id="new-notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="min-h-24 rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text"
+              className="min-h-24 rounded-md border border-control-border bg-surface px-3 py-2 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             />
           </div>
           {pendingMessage ? <p role="status" className="rounded-md border border-warn bg-surface p-3 text-small">{pendingMessage}</p> : null}

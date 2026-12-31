@@ -38,6 +38,13 @@ describe("createBody (vanilla parity)", () => {
 });
 
 describe("NewIssueForm", () => {
+  it("gives the textareas the text-floor focus ring", async () => {
+    await openForm();
+    for (const label of ["Description", "Notes"]) {
+      expect(screen.getByLabelText(label).className).toContain("focus-visible:ring-text");
+    }
+  });
+
   it("requires a title: error, aria-invalid and focus on empty submit", async () => {
     await openForm();
     const title = screen.getByLabelText("Title");

@@ -199,6 +199,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        showCloseButton={false}
         aria-label={current.title ?? current.id}
         onOpenAutoFocus={(event) => { event.preventDefault(); titleRef.current?.focus(); }}
         className="right-0 top-0 left-auto h-full max-h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none overflow-y-auto p-6"
