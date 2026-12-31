@@ -161,6 +161,13 @@
     font-family: var(--font-body);
   }
 
+  /* The SVG root carries only a viewBox, so without an explicit size
+     the logo collapses to 0x0. Brand minimum: 36px tall. */
+  .logo {
+    height: 36px;
+    width: auto;
+  }
+
   /* Logo variants follow data-theme, falling back to the system scheme. */
   .logo-dark {
     display: none;

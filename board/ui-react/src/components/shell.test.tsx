@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -33,6 +34,14 @@ describe("Shell New issue wiring", () => {
     await screen.findByRole("button", { name: /New/ });
     fireEvent.keyDown(document, { key: "n" });
     expect(await screen.findByLabelText("Title")).toBeInTheDocument();
+  });
+
+  it("shows the Ouroboric logo at the brand-minimum 36px height", () => {
+    renderShell();
+    const logo = screen.getByAltText("Ouroboric");
+    expect(logo).toHaveClass("logo");
+    const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.logo\s*\{[^}]*height:\s*36px;/);
   });
 
   it("labels the header palette control Jump to issue, not Search", async () => {
