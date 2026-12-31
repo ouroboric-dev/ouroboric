@@ -4,10 +4,20 @@ import { useUiStore } from "../store/ui";
 import { displayStatus, effectiveStatus, needsYou, statusTone, typeLabel } from "../model/model";
 import type { Issue } from "../model/types";
 import { Drawer } from "../components/Drawer";
+import { MarkdownInline } from "../components/Markdown";
 import { Button } from "../components/ui/button";
 
 function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== "";
+}
+
+/** First non-heading line of a description, capped: a card shows the
+ * gist, not the raw Markdown. */
+function descriptionExcerpt(description: unknown): string | null {
+  if (typeof description !== "string") return null;
+  const line = description.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("#"));
+  if (!line) return null;
+  return line.length > 140 ? `${line.slice(0, 137)}…` : line;
 }
 
 function NeedsYouCard({ issue, byId, onOpen }: { issue: Issue; byId: Map<string, Issue>; onOpen: (id: string) => void }) {
@@ -31,7 +41,7 @@ function NeedsYouCard({ issue, byId, onOpen }: { issue: Issue; byId: Map<string,
         {present(type) ? <span>{typeLabel(type)}</span> : null}
         {present(assignee) && assignee !== "agent" ? <span>{String(assignee)}</span> : null}
       </span>
-      {present(issue.description) ? <span className="mt-2 block text-small text-text">{String(issue.description)}</span> : null}
+      {descriptionExcerpt(issue.description) ? <span className="mt-2 block text-small text-text"><MarkdownInline text={descriptionExcerpt(issue.description)!} /></span> : null}
     </button>
   );
 }
