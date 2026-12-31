@@ -5,7 +5,7 @@ import worker, { verifyAccessAssertion } from '../src/index.ts';
 
 const TEAM_DOMAIN = 'example-team';
 const AUDIENCE = 'example-audience';
-const CONTAINER_URL = 'https://container.example.test';
+const BOARD_URL = 'https://container.example.test';
 const JWKS_URL = `https://${TEAM_DOMAIN}.cloudflareaccess.com/cdn-cgi/access/certs`;
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', {
@@ -55,21 +55,33 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function stubContainerFetch(calls: Array<{ url: string; init?: RequestInit }>) {
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input);
-    if (url === JWKS_URL) {
-      return Response.json({ keys: [jwk] });
-    }
-    calls.push({ url, init });
-    return Response.json([{ id: 'bd-1', title: 'First' }], { status: 200 });
-  }) as typeof fetch;
+function stubContainerBinding(
+  calls: Array<{ url: string; method: string; headers: Headers }>,
+) {
+  return {
+    idFromName: () => ({ kind: 'container-id' }),
+    get: () => ({
+      fetch: async (request: Request) => {
+        calls.push({ url: request.url, method: request.method, headers: new Headers(request.headers) });
+        return Response.json([{ id: 'bd-1', title: 'First' }], { status: 200 });
+      },
+    }),
+  };
+}
+
+type BindingCalls = Array<{ url: string; method: string; headers: Headers }>;
+
+function withBinding(calls: BindingCalls, extra: Record<string, unknown> = {}) {
+  return { ...env, ...extra, BOARD_BRIDGE: stubContainerBinding(calls) };
+}
+
+function stubJwksFetch() {
+  globalThis.fetch = (async () => Response.json({ keys: [jwk] })) as typeof fetch;
 }
 
 const env = {
   TEAM_DOMAIN,
   AUDIENCE,
-  CONTAINER_URL,
   BOARD_CACHE_TTL: '30',
   BOARD_ACTORS: JSON.stringify({ 'founder@example.test': 'founder' }),
 };
@@ -108,9 +120,8 @@ describe('verifyAccessAssertion', () => {
 describe('worker routes', () => {
   test('a write route without an assertion returns 401 and never calls the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title: 'Nope' }),
@@ -123,10 +134,11 @@ describe('worker routes', () => {
 
   test('a write route with an expired assertion returns 401 and never calls the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const now = Math.floor(Date.now() / 1000);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -134,7 +146,7 @@ describe('worker routes', () => {
         },
         body: JSON.stringify({ title: 'Nope' }),
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 401);
     assert.deepEqual(calls, []);
@@ -142,9 +154,10 @@ describe('worker routes', () => {
 
   test('a write route with a valid assertion forwards the public name as the actor', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -152,21 +165,24 @@ describe('worker routes', () => {
         },
         body: JSON.stringify({ title: 'From the board' }),
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, `${CONTAINER_URL}/issues`);
-    const headers = new Headers(calls[0].init?.headers);
+    assert.equal(calls[0].url, "http://container/issues");
+    const headers = calls[0].headers;
     assert.equal(headers.get('x-beads-actor'), 'founder');
-    assert.equal(JSON.stringify(calls[0].init?.headers).includes('@'), false);
+    assert.equal(headers.get('x-beads-actor')?.includes('@'), false);
   });
 
   test('a write route with a made-up email forwards its mapped public name, not the email', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls, {
+      BOARD_ACTORS: JSON.stringify({ 'someone-else@example.test': 'founder' }),
+    });
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -174,23 +190,21 @@ describe('worker routes', () => {
         },
         body: JSON.stringify({ title: 'From the board' }),
       }),
-      {
-        ...env,
-        BOARD_ACTORS: JSON.stringify({ 'someone-else@example.test': 'founder' }),
-      },
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
-    const headers = new Headers(calls[0].init?.headers);
+    const headers = calls[0].headers;
     assert.equal(headers.get('x-beads-actor'), 'founder');
     assert.equal(headers.get('x-beads-actor')?.includes('@'), false);
   });
 
   test('a write route from an identity without a public name returns 401 and never calls the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -198,7 +212,7 @@ describe('worker routes', () => {
         },
         body: JSON.stringify({ title: 'Nope' }),
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 401);
     assert.deepEqual(calls, []);
@@ -207,10 +221,11 @@ describe('worker routes', () => {
 
   test('a write route with no BOARD_ACTORS setting returns 401 and never calls the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const { BOARD_ACTORS: _omitted, ...envWithoutActors } = env;
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, {
+      new Request(`${BOARD_URL}/api/issues`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -226,43 +241,55 @@ describe('worker routes', () => {
 
   test('a read route without an assertion is forwarded to the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues?status=open&type=task&q=login`, { method: 'GET' }),
-      env,
+      new Request(`${BOARD_URL}/api/issues?status=open&type=task&q=login`, { method: 'GET' }),
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), [{ id: 'bd-1', title: 'First' }]);
     assert.deepEqual(
       calls.map((call) => call.url),
-      [`${CONTAINER_URL}/issues?status=open&type=task&q=login`],
+      ['http://container/issues?status=open&type=task&q=login'],
     );
+  });
+
+  test('a request without a container binding returns 502', async () => {
+    const response = await worker.fetch(
+      new Request(`${BOARD_URL}/api/issues`, { method: 'GET' }),
+      env,
+    );
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error, 'container not configured');
   });
 
   test('a single-issue read is forwarded to the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues/bd-42`, { method: 'GET' }),
-      env,
+      new Request(`${BOARD_URL}/api/issues/bd-42`, { method: 'GET' }),
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.deepEqual(
       calls.map((call) => call.url),
-      [`${CONTAINER_URL}/issues/bd-42`],
+      ['http://container/issues/bd-42'],
     );
   });
 
   test('a respond route without an assertion returns 401 and never calls the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues/bd-42/respond`, {
+      new Request(`${BOARD_URL}/api/issues/bd-42/respond`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ response: 'Nope' }),
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 401);
     assert.deepEqual(calls, []);
@@ -270,9 +297,10 @@ describe('worker routes', () => {
 
   test('a respond route with a valid assertion forwards the public name as the actor', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues/bd-42/respond`, {
+      new Request(`${BOARD_URL}/api/issues/bd-42/respond`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -280,43 +308,45 @@ describe('worker routes', () => {
         },
         body: JSON.stringify({ response: 'Approved' }),
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.deepEqual(
       calls.map((call) => call.url),
-      [`${CONTAINER_URL}/issues/bd-42/respond`],
+      ['http://container/issues/bd-42/respond'],
     );
-    const headers = new Headers(calls[0].init?.headers);
+    const headers = calls[0].headers;
     assert.equal(headers.get('x-beads-actor'), 'founder');
   });
 
   test('a dismiss route with a valid assertion forwards to the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues/bd-42/dismiss`, {
+      new Request(`${BOARD_URL}/api/issues/bd-42/dismiss`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'cf-access-jwt-assertion': signAssertion(),
         },
       }),
-      env,
+      testEnv,
     );
     assert.equal(response.status, 200);
     assert.deepEqual(
       calls.map((call) => call.url),
-      [`${CONTAINER_URL}/issues/bd-42/dismiss`],
+      ['http://container/issues/bd-42/dismiss'],
     );
   });
 
   test('a known path with the wrong method returns 405 without calling the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
     const response = await worker.fetch(
-      new Request(`${CONTAINER_URL}/api/issues`, { method: 'DELETE' }),
-      env,
+      new Request(`${BOARD_URL}/api/issues`, { method: 'DELETE' }),
+      testEnv,
     );
     assert.equal(response.status, 405);
     assert.deepEqual(calls, []);
@@ -324,8 +354,9 @@ describe('worker routes', () => {
 
   test('unknown paths return 404 without calling the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
-    stubContainerFetch(calls);
-    const response = await worker.fetch(new Request(`${CONTAINER_URL}/api/nope`, { method: 'GET' }), env);
+    stubJwksFetch();
+    const testEnv = withBinding(calls);
+    const response = await worker.fetch(new Request(`${BOARD_URL}/api/nope`, { method: 'GET' }), env);
     assert.equal(response.status, 404);
     assert.deepEqual(calls, []);
   });

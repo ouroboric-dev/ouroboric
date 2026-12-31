@@ -140,8 +140,10 @@ All errors are JSON: `{"error": "<message>"}`.
 ## Container environment
 
 The Container runs with `HOME=/tmp`, `BEADS_DIR=/data/.beads`,
-`BD_NON_INTERACTIVE=1`, and the DoltHub credential mounted read-only at
-`/tmp/.dolt`. `BOARD_REMOTE` names the Dolt remote for the cold start:
-when `BEADS_DIR` is uninitialized the bridge runs
+`BD_NON_INTERACTIVE=1`, and the DoltHub credential seeded into
+`~/.dolt/creds` from the `DOLT_CRED_JWK` secret at start (the disk
+is fresh on every start, so no mount or volume is needed).
+`BOARD_REMOTE` names the Dolt remote for the cold start: when
+`BEADS_DIR` is uninitialized the bridge runs
 `bd init --remote <BOARD_REMOTE>` and `bd metrics off` once, before
 listening. It never runs a plain `bd init` and then pulls.

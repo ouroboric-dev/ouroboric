@@ -3,7 +3,7 @@
 # from board/, so the paths below are relative to board/.
 
 name = "board"
-main = "./worker/src/index.ts"
+main = "./worker/src/entry.ts"
 compatibility_date = "2026-12-30"
 
 [vars]
@@ -13,8 +13,10 @@ compatibility_date = "2026-12-30"
 TEAM_DOMAIN = "example-team"
 # The Access application's audience tag, sent as the `aud` claim.
 AUDIENCE = "example-audience"
-# Base URL of the board Container's internal HTTP service.
-CONTAINER_URL = "https://container.example.test"
+# Secrets, set with `wrangler secret put`, never in this file:
+# BOARD_REMOTE (the DoltHub remote URL) and DOLT_CRED_JWK (base64 of
+# the ~/.dolt/creds/*.jwk credential file). The Container class
+# (worker/src/container.ts) forwards both to the bridge at start.
 # Seconds Worker-cached read responses stay fresh (default 30).
 BOARD_CACHE_TTL = "30"
 # JSON object mapping a verified identity's email to the public name
@@ -28,9 +30,27 @@ BOARD_ACTORS = '{"founder@example.test": "founder"}'
 # index.html, and /api/* goes to the Worker before assets.
 [assets]
 directory = "./ui-react/dist"
-not_found = "singlePageApplication"
+not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
-# The bridge Container runs on Fly.io (ou-9s6.10), not as a Worker
-# Container: the Worker reaches it at CONTAINER_URL above. No
-# credential value, account name or home path belongs in this file.
+# The bridge Container (worker/src/container.ts). Wrangler builds
+# ./container/Containerfile on deploy; BASE names the bd base image
+# in a registry (built by scripts/beads.sh setup from the pinned
+# Scotty recipe, then pushed). Replace the recipe id below with the
+# one `scripts/beads.sh setup` reports. No credential value, account
+# name or home path belongs in this file.
+[[containers]]
+class_name = "BoardBridge"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./container/Containerfile"
+build_vars = { BASE = "ghcr.io/ouroboric-dev/board-beads-base:bd1.4.2-REPLACE-RECIPE-ID" }
+
+[[durable_objects.bindings]]
+name = "BOARD_BRIDGE"
+class_name = "BoardBridge"
+
+[exports.BoardBridge]
+type = "durable-object"
+storage = "sqlite"

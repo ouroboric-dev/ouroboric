@@ -2,19 +2,22 @@
 #
 # BASE is the dashboard's base image (Node.js plus the pinned bd 1.4.2),
 # built by `scripts/beads.sh setup` as
-# `localhost/ouroboric-beads-base:<recipe-id>`. The board needs no git or
-# SSH client: the DoltHub credential is a read-only mount of ~/.dolt at
-# /tmp/.dolt, supplied by the deployment, and no SSH key or socket enters
-# this container.
+# `localhost/ouroboric-beads-base:<recipe-id>` and pushed to a registry
+# for Cloudflare Container builds (wrangler build_vars). The board needs
+# no git or SSH client: the DoltHub credential arrives as the
+# DOLT_CRED_JWK secret and is seeded into ~/.dolt/creds at start, and
+# no SSH key or socket enters this container.
 #
 # Build, from the umbrella root:
 #   podman build --build-arg BASE=localhost/ouroboric-beads-base:<recipe-id> \
 #     -f board/container/Containerfile board/container
 #
 # Deployment sets BOARD_REMOTE (the Dolt remote used for the cold-start
-# `bd init --remote`) and mounts a writable /data for BEADS_DIR. On a
-# cold start the bridge runs `bd init --remote` and `bd metrics off`
-# before listening.
+# `bd init --remote`) and DOLT_CRED_JWK (the base64 credential the
+# bridge seeds into ~/.dolt/creds at start). The disk is fresh on
+# every start and BEADS_DIR needs no mount: DoltHub is the source of
+# truth. On a cold start the bridge runs `bd init --remote` and
+# `bd metrics off` before listening.
 ARG BASE
 FROM ${BASE}
 
