@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-# The candidate smoke of the loop experiments (design §7, step 0): before any cell runs, each arm's candidate loads
-# through ygg-models.sh at its own context and answers one request.
-#   experiment-smoke.py --spec FILE --models FILE [--arm NAME] [--allow-not-fit]
+# The candidate smoke of the loop experiments (design §7, step 0): before any cell runs, ygg says whether each arm has a
+# place, and each arm's candidate loads through ygg-models.sh at its own context and answers one request.
+#   experiment-smoke.py --spec FILE --ygg-config FILE --frozen DIR [--models FILE] [--ygg CMD] [--arm NAME] [--allow-not-fit]
+# --ygg-config and --frozen are those of `experiment.py run`: `ygg run --dry-run` reads the graph of the frozen run with the
+# config and the run file that a cell of the arm would have. It starts nothing and asks no endpoint.
 # Prints one line per arm, in the spec's order:
-#   PASS <arm> <load seconds>s <tokens per second> tok/s
+#   PASS <arm> <load seconds>s <tokens per second> tok/s, or: PASS <arm> its place is in order, and it has nothing to load
+#   FAIL <arm>: <reason>            ygg would refuse the arm's config or its run file
 #   FAIL <arm>: <reason>            the load failed (the last line of its output; "the server does not know --ple" when
 #                                   the build is too old for the ISTA n-gram table), or the server did not answer
 #   DOES NOT FIT <arm>: <reason>    the load ran out of memory (design §5.3: reported, not scored)
 # Exit 1 when an arm is FAIL, or DOES NOT FIT without --allow-not-fit; else 0. The arm's candidate is the model-list entry
-# its `entry:` names. The models file is passed to ygg-models.sh and never read or printed here. YGG_MODELS_SH
+# its `entry:` names; --models is needed when an arm has one. The models file is passed to ygg-models.sh and never read or printed here. YGG_MODELS_SH
 # replaces the ygg-models.sh beside this script (the test does). Needs PyYAML (uv run --no-project --with PyYAML==6.0.4).
 import argparse
 import json
@@ -21,6 +24,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import experiment_engine as ee  # noqa: E402
 import experiment_spec as es  # noqa: E402
 
 LOAD_TIMEOUT = 1800  # a first load of a big model reads tens of gigabytes
@@ -41,10 +45,13 @@ def last_line(text: str) -> str:
     return lines[-1] if lines else "no output"
 
 
-def smoke_arm(arm: es.Arm, models: str):
+def smoke_arm(arm: es.Arm, models: str, engine: ee.ExperimentEngine):
     """Returns (kind, text): kind is PASS, FAIL or DOES NOT FIT."""
+    refused = engine.refused_place(arm)
+    if refused:
+        return "FAIL", refused
     if not arm.entry:
-        return "FAIL", "the arm names no model-list entry"
+        return "PASS", "its place is in order, and it has nothing to load"
     started = time.monotonic()
     try:
         load = run(models, "load", arm.entry, timeout=LOAD_TIMEOUT)
@@ -80,7 +87,10 @@ def smoke_arm(arm: es.Arm, models: str):
 def main() -> int:
     ap = argparse.ArgumentParser(description="the candidate smoke of the loop experiments")
     ap.add_argument("--spec", required=True)
-    ap.add_argument("--models", required=True)
+    ap.add_argument("--models")
+    ap.add_argument("--ygg-config", required=True)
+    ap.add_argument("--frozen", required=True)
+    ap.add_argument("--ygg", default=os.environ.get("YGG_CMD", "ygg"))
     ap.add_argument("--arm", action="append", default=[])
     ap.add_argument("--allow-not-fit", action="store_true")
     a = ap.parse_args()
@@ -94,11 +104,19 @@ def main() -> int:
     if unknown:
         print(f"experiment-smoke: no arm {unknown[0]} in the spec", file=sys.stderr)
         return 2
+    arms = [arm for arm in spec.arms if not a.arm or arm.name in a.arm]
+    if not a.models and any(arm.entry for arm in arms):
+        print("experiment-smoke: an arm has an entry that ygg-models.sh loads: --models names its list", file=sys.stderr)
+        return 2
+    engine = ee.ExperimentEngine(frozen=a.frozen, ygg_config=a.ygg_config, ygg=a.ygg)
+    try:
+        ee.operator_config(a.ygg_config)
+    except ee.ConfigRefused as e:
+        print(f"experiment-smoke: {e}", file=sys.stderr)
+        return 2
     status = 0
-    for arm in spec.arms:
-        if a.arm and arm.name not in a.arm:
-            continue
-        kind, text = smoke_arm(arm, a.models)
+    for arm in arms:
+        kind, text = smoke_arm(arm, a.models, engine)
         print(f"PASS {arm.name} {text}" if kind == "PASS" else f"{kind} {arm.name}: {text}", flush=True)
         if kind == "FAIL" or (kind == "DOES NOT FIT" and not a.allow_not_fit):
             status = 1

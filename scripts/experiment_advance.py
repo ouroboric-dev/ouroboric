@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Advance a frozen task: land the tasks before the cells' task, for real (loop experiments design §5.2, §7).
 
-    python experiment_advance.py --frozen DIR --out DIR --ygg-config FILE --entry NAME --until TASK
-                                 [--models FILE] [--ygg CMD] [--time-cap SECONDS] [--continue]
+    python experiment_advance.py --frozen DIR --out DIR --ygg-config FILE --model NAME --until TASK
+                                 [--serve WHERE] [--ygg CMD] [--time-cap SECONDS] [--continue]
 
 The frozen task of `experiment-frozen-task.sh` pauses at the first task of the plan. A task later in the plan needs the
-tasks before it in the project, so the setup lands them with a real implementer (the baseline's local model, on the same
-`cell_config` a cell uses: the arm's model, `gates: {escalation: stop}`), then stops the run with SIGINT as soon as the
+tasks before it in the project, so the setup lands them with a real implementer: the baseline's model, by the name that
+the endpoints of --ygg-config give it, on the same `cell_config` a cell uses (the arm's model, `gates: {escalation:
+stop}`). No effort is written, so ygg takes the highest that the endpoint's entry lists. WHERE goes to `ygg run resume
+--serve`: a run file, or names of endpoints with commas between. Without it the `serve` of --ygg-config goes there, as
+DIR/serve.yaml (so --continue takes --serve again when the first start had one); with neither, a frozen run that recorded a
+place is refused, since the setup would run there and nothing says so. The setup stops the run with SIGINT as soon as the
 ledger has task_done for TASK's predecessor (the last task before TASK in features.json). DIR (--out) is then a frozen folder
 as the cells take it: project/, factory.yaml and frozen.txt (the original facts, then the next task, the landed tasks, the
 attempts and the active time of the setup). The setup is part of the frozen task and is no cell: it is not scored, and
@@ -58,9 +62,22 @@ def _leaf_heads(project: Path) -> str:
     return " ".join(out)
 
 
-def advance(frozen, out, ygg_config, entry, until, models=None, ygg="ygg", time_cap_s=7200, cont=False) -> int:
+def advance(frozen, out, ygg_config, model, until, serve=None, ygg="ygg", time_cap_s=7200, cont=False) -> int:
     frozen, out = Path(frozen).resolve(), Path(out).resolve()
+    try:
+        base = ee.operator_config(ygg_config)
+    except ee.ConfigRefused as e:
+        print(f"experiment-advance: {e}", file=sys.stderr)
+        return 2
     proj = out / "project"
+    where = ["--serve", serve] if serve else None
+    try:
+        if where is None:
+            state = ee.ExperimentEngine(frozen=out if cont else frozen)._frozen_state()
+            chosen = ee.place({}, base, state, "the setup")
+    except (thaw.NotFrozen, ee.ConfigRefused) as e:
+        print(f"experiment-advance: {e}", file=sys.stderr)
+        return 2
     if cont:
         if not proj.is_dir():
             print(f"experiment-advance: --continue, but {proj} is not there", file=sys.stderr)
@@ -82,16 +99,16 @@ def advance(frozen, out, ygg_config, entry, until, models=None, ygg="ygg", time_
         print(f"experiment-advance: {until} is not a task after the first of {', '.join(tasks)}", file=sys.stderr)
         return 2
     last = tasks[tasks.index(until) - 1]
-    base = yaml.safe_load(Path(ygg_config).read_text())
-    cfg = ee.cell_config(base, Arm("setup", {}, entry), models)
-    (out / "factory.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
-    eng = ee.ExperimentEngine(models=models, frozen=out, ygg_config=ygg_config, ygg=ygg, time_cap_s=time_cap_s)
+    cfg = ee.cell_config(base, Arm("setup", {}, model=model))
+    ee.write_config(out, cfg)
+    eng = ee.ExperimentEngine(frozen=out, ygg_config=ygg_config, ygg=ygg, time_cap_s=time_cap_s)
     run_id = eng._frozen_run()
     ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
     n = 1
     while (out / f"setup-{n}.txt").exists():
         n += 1
-    rc, text, timed_out = eng._ygg("run", "resume", run_id, "--project", str(proj), timeout=time_cap_s,
+    rc, text, timed_out = eng._ygg("run", "resume", run_id, "--project", str(proj), *(where or ee.serve_args(out, chosen)),
+                                   timeout=time_cap_s,
                                    stop_when=lambda: eng._task_done(ledger, last))
     (out / f"setup-{n}.txt").write_text(text)
     metrics = eng._metrics(run_id, proj)
@@ -134,14 +151,14 @@ def main(argv=None) -> int:
     ap.add_argument("--frozen", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--ygg-config", required=True)
-    ap.add_argument("--entry", required=True)
+    ap.add_argument("--model", required=True)
     ap.add_argument("--until", required=True)
-    ap.add_argument("--models")
+    ap.add_argument("--serve")
     ap.add_argument("--ygg", default="ygg")
     ap.add_argument("--time-cap", type=int, default=7200)
     ap.add_argument("--continue", dest="cont", action="store_true")
     a = ap.parse_args(argv)
-    return advance(a.frozen, a.out, a.ygg_config, a.entry, a.until, a.models, a.ygg, a.time_cap, a.cont)
+    return advance(a.frozen, a.out, a.ygg_config, a.model, a.until, a.serve, a.ygg, a.time_cap, a.cont)
 
 
 if __name__ == "__main__":
