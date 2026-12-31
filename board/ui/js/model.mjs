@@ -7,10 +7,10 @@ export const COLUMNS = Object.freeze([
   Object.freeze({ id: 'backlog', name: 'Backlog', droppable: true, dropStatus: 'deferred' }),
   Object.freeze({ id: 'pinned', name: 'Pinned', droppable: true, dropStatus: 'pinned' }),
   Object.freeze({ id: 'ready', name: 'Ready', droppable: true, dropStatus: 'open' }),
+  Object.freeze({ id: 'blocked', name: 'Blocked', droppable: false }),
   Object.freeze({ id: 'in_progress', name: 'In Progress', droppable: true, dropStatus: 'in_progress' }),
   Object.freeze({ id: 'review', name: 'Review', droppable: true, dropStatus: 'review' }),
   Object.freeze({ id: 'unknown', name: 'Unknown', droppable: false }),
-  Object.freeze({ id: 'blocked', name: 'Blocked', droppable: false }),
   Object.freeze({ id: 'done', name: 'Done', droppable: true }),
 ]);
 
@@ -464,8 +464,14 @@ export function filterIssues(issues, filters) {
   const descendants = present(f.epic) ? descendantsOf(f.epic, list) : null;
   return list.filter((issue) => {
     if (present(f.q)) {
-      const title = typeof issue.title === 'string' ? issue.title : '';
-      if (!title.toLowerCase().includes(String(f.q).toLowerCase())) return false;
+      const needle = String(f.q).toLowerCase();
+      const haystacks = [
+        issue.title,
+        issue.id,
+        issue.assignee ?? issue.owner,
+        ...(Array.isArray(issue.labels) ? issue.labels : []),
+      ];
+      if (!haystacks.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle))) return false;
     }
     if (present(f.status) && issue.status !== f.status) return false;
     if (present(f.type) && (issue.issue_type ?? issue.type) !== f.type) return false;

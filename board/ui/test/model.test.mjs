@@ -21,7 +21,7 @@ function byIdOf(issues) {
 test('COLUMNS are in board order with drop actions', () => {
   assert.deepEqual(
     COLUMNS.map((c) => c.id),
-    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'unknown', 'blocked', 'done'],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'unknown', 'done'],
   );
   const byId = new Map(COLUMNS.map((c) => [c.id, c]));
   assert.equal(byId.get('backlog').dropStatus, 'deferred');
@@ -190,9 +190,12 @@ test('filterIssues with no filters matches everything', () => {
   assert.equal(filterIssues(filterFixture(), undefined).length, 6);
 });
 
-test('filterIssues q matches title substring only, case-insensitively', () => {
+test('filterIssues q matches title, id, assignee and labels, case-insensitively', () => {
   assert.deepEqual(filterIssues(filterFixture(), { q: 'FIX' }).map((i) => i.id), ['a', 'b']);
-  // 'task' appears only in issue_type values, never in a title.
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'EPIC' }).map((i) => i.id), ['d', 'epic']);
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'founder' }).map((i) => i.id), ['a', 'b', 'd']);
+  assert.deepEqual(filterIssues(filterFixture(), { q: 'hot' }).map((i) => i.id), ['a', 'c']);
+  // 'task' appears only in issue_type values, which search does not cover.
   assert.deepEqual(filterIssues(filterFixture(), { q: 'task' }).map((i) => i.id), []);
 });
 
