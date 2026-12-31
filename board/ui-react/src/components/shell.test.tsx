@@ -50,6 +50,12 @@ describe("Shell New issue wiring", () => {
     expect(screen.getByText("Refresh")).toBeVisible();
   });
 
+  it("collapses the keyboard map into a details element", async () => {
+    renderShell();
+    expect(await screen.findByText("Keyboard shortcuts")).toBeInTheDocument();
+    expect(document.querySelector("details")).not.toBeNull();
+  });
+
   it("labels the header palette control Jump to issue, not Search", async () => {
     renderShell();
     expect(await screen.findByRole("button", { name: /Jump to issue/ })).toBeInTheDocument();

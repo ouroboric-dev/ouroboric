@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Link } from "@tanstack/react-router";
 import { useIssues } from "../api/hooks";
 import { useUiStore } from "../store/ui";
 import { displayStatus, effectiveStatus, needsYou, statusTone, typeLabel } from "../model/model";
@@ -50,7 +51,7 @@ function NeedsYouCard({ issue, byId, onOpen }: { issue: Issue; byId: Map<string,
 function NeedsYouSection({ title, issues, byId, onOpen }: { title: string; issues: Issue[]; byId: Map<string, Issue>; onOpen: (id: string) => void }) {
   return (
     <section>
-      <h2 className="flex items-baseline gap-2">
+      <h2 className="flex items-baseline gap-2 font-heading text-h3 leading-heading">
         {title} <span className="text-small text-text">{issues.length}</span>
       </h2>
       <div className="mt-3 space-y-3">
@@ -82,11 +83,14 @@ export function NeedsYou() {
 
       {!query.isPending && gates.length === 0 && flagged.length === 0 ? (
         <div className="mt-6">
-          <h2>Nothing is waiting on you</h2>
+          <h2 className="font-heading text-h3 leading-heading">Nothing is waiting on you</h2>
           <p className="mt-2 text-text">
             This is where a human decision is needed: a gate that pauses a build, or an issue
-            flagged for a person. Right now, nothing is.
+            flagged for a person. Right now, nothing is. When one appears it
+            shows here with the decision still to make — the decision itself
+            happens in the factory run, not here.
           </p>
+          <p className="mt-3"><Link to="/" className="text-accent-text underline">Browse the board</Link></p>
         </div>
       ) : null}
 
