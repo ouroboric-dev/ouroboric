@@ -282,7 +282,7 @@ export function Graph() {
           <select
             id="graph-scope"
             aria-label="Graph scope"
-            className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-text"
+            className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text"
             value={effectiveScope ?? ""}
             onChange={(event) => changeScope(event.target.value)}
           >
@@ -433,14 +433,14 @@ function Edge({ edge, dimmed }: { edge: GraphEdge; dimmed: boolean }) {
         x1={edge.x1} y1={edge.y1} x2={edge.x2} y2={edge.y2}
         stroke={stroke} strokeWidth={2}
         strokeDasharray={edge.kind === "related" ? "6 4" : undefined}
-        opacity={dimmed ? 0.15 : undefined}
+        opacity={dimmed ? 0.45 : undefined}
       />
       {edge.type === "parent-child" ? (
         <text
           className="graph-edge-label"
           x={(edge.x1 + edge.x2) / 2} y={(edge.y1 + edge.y2) / 2 - 6}
           textAnchor="middle" fill="var(--color-muted)" fontSize={11}
-          opacity={dimmed ? 0.15 : undefined}
+          opacity={dimmed ? 0.45 : undefined}
         >
           Child of
         </text>

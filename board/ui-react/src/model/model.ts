@@ -280,9 +280,13 @@ export interface FilterOptions {
   epic?: string;
 }
 
-export function filterIssues(issues: readonly Issue[] | null | undefined, filters: FilterOptions | undefined | null): Issue[] {
+export function filterIssues(issues: readonly Issue[] | null | undefined, filters: FilterOptions | undefined | null, byId?: ById): Issue[] {
   const list = issues ?? [];
   const f = filters ?? {};
+  // Status matching uses effectiveStatus so a blocked issue shows
+  // under "Blocked" and never under "Ready"; without an explicit map,
+  // derive one from the list itself.
+  const idMap: ById = byId ?? new Map(list.map((issue) => [issue.id, issue]));
   const descendants = present(f.epic) ? descendantsOf(String(f.epic), list) : null;
   return list.filter((issue) => {
     if (present(f.q)) {
@@ -293,7 +297,7 @@ export function filterIssues(issues: readonly Issue[] | null | undefined, filter
       ];
       if (!haystacks.some((value) => typeof value === "string" && value.toLowerCase().includes(needle))) return false;
     }
-    if (present(f.status) && displayStatus(issue.status) !== f.status) return false;
+    if (present(f.status) && displayStatus(effectiveStatus(issue, idMap)) !== f.status) return false;
     if (present(f.type) && (issue.issue_type ?? issue.type) !== f.type) return false;
     if (present(f.priority) && (!present(issue.priority) || String(issue.priority) !== String(f.priority))) return false;
     if (present(f.assignee) && (issue.assignee ?? issue.owner) !== f.assignee) return false;

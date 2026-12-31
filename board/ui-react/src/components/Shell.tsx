@@ -3,7 +3,6 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { Info, Moon, Plus, RefreshCw, Search, Sun } from "lucide-react";
 import { useIssues } from "../api/hooks";
 import { needsYou } from "../model/model";
-import { useUiStore } from "../store/ui";
 import { applyTheme, chooseTheme, savedTheme } from "../theme";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -16,6 +15,7 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 import { CommandPalette } from "./CommandPalette";
+import { NewIssueForm } from "./NewIssueForm";
 import { PendingBanner } from "./PendingBanner";
 
 export const NAV_ITEMS = [
@@ -53,17 +53,15 @@ function isDarkTheme(mode: ReturnType<typeof savedTheme>): boolean {
 }
 
 interface ShellProps {
-  onNewIssue?: () => void;
   children?: ReactNode;
 }
 
-export function Shell({ onNewIssue, children }: ShellProps) {
+export function Shell({ children }: ShellProps) {
   const navigate = useNavigate();
   const issuesQuery = useIssues();
-  const signedIn = useUiStore((state) => state.signedIn);
-  const setSignedIn = useUiStore((state) => state.setSignedIn);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [newIssueOpen, setNewIssueOpen] = useState(false);
   const [themeMode, setThemeMode] = useState<ReturnType<typeof savedTheme>>(() => savedTheme());
 
   const handleToggleTheme = () => {
@@ -92,7 +90,7 @@ export function Shell({ onNewIssue, children }: ShellProps) {
         Skip to content
       </a>
 
-      <header className="flex flex-wrap items-center gap-4 border-b border-border px-4 py-3">
+      <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:gap-4">
         <Link to="/" aria-label="Board home" className="flex shrink-0">
           <img className="logo logo-light" src="/logo/ouroboric-logo-horizontal.svg" alt="Ouroboric" />
           <img
@@ -106,29 +104,21 @@ export function Shell({ onNewIssue, children }: ShellProps) {
         <Button
           type="button"
           variant="outline"
-          className="min-w-56 justify-start text-muted"
+          className="min-w-0 flex-1 justify-start text-muted sm:flex-none sm:min-w-56 sm:max-w-full"
           onClick={() => setPaletteOpen(true)}
           aria-label="Search issues (Ctrl K or slash)"
         >
-          <Search aria-hidden="true" /> Search issues
+          <Search aria-hidden="true" className="shrink-0" /> <span className="min-w-0 truncate">Search issues</span>
         </Button>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted" aria-live="polite">
+        <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <span className="hidden text-sm text-muted min-[960px]:inline" aria-live="polite">
             {issuesQuery.isFetching ? "Updating…" : formatUpdatedAt(issuesQuery.dataUpdatedAt)}
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setSignedIn(!signedIn)}
-            title="Guests can read; signing in with GitHub enables changes"
-          >
-            {signedIn ? "Signed in" : "Sign in"}
-          </Button>
           <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
             <DialogTrigger asChild>
-              <Button type="button" variant="outline">
-                <Info aria-hidden="true" /> About
+              <Button type="button" variant="outline" aria-label="About">
+                <Info aria-hidden="true" /> <span className="hidden min-[480px]:inline">About</span>
               </Button>
             </DialogTrigger>
             <DialogContent aria-label="About this board">
@@ -136,8 +126,9 @@ export function Shell({ onNewIssue, children }: ShellProps) {
                 <DialogTitle>About this board</DialogTitle>
               </DialogHeader>
               <DialogDescription className="text-base leading-relaxed text-text">
-                <p>The company tracker. Guests can read everything; signing in with GitHub enables
-                changes (drag, edit, new, close). Writes are stored and retried after sign-in.</p>
+                <p>The company tracker. Anyone can read everything. Changes need a signed-in
+                browser session: a write made while signed out is stored as a pending change
+                and surfaces through the pending banner, to retry after sign-in.</p>
                 <p><strong>Statuses:</strong> Backlog (deferred), Pinned, Ready (open, not blocked),
                 Blocked (derived from open blockers — never a drop target), In progress, In review,
                 Done (closed). <strong>Priorities:</strong> P0 urgent through P4 lowest.</p>
@@ -148,10 +139,10 @@ export function Shell({ onNewIssue, children }: ShellProps) {
               </DialogDescription>
             </DialogContent>
           </Dialog>
-          <Button type="button" variant="outline" onClick={handleRefresh} disabled={issuesQuery.isFetching}>
-            <RefreshCw aria-hidden="true" /> Refresh
+          <Button type="button" variant="outline" aria-label="Refresh" onClick={handleRefresh} disabled={issuesQuery.isFetching}>
+            <RefreshCw aria-hidden="true" /> <span className="hidden min-[480px]:inline">Refresh</span>
           </Button>
-          <Button type="button" onClick={() => onNewIssue?.()}>
+          <Button type="button" onClick={() => setNewIssueOpen(true)}>
             <Plus aria-hidden="true" /> New
           </Button>
           <Button
@@ -171,17 +162,19 @@ export function Shell({ onNewIssue, children }: ShellProps) {
         </div>
       </header>
 
-      <div className="flex">
-        <aside className="w-48 shrink-0 border-r border-border px-3 py-4">
-          <nav aria-label="Views" className="flex flex-col gap-1">
+      <div className="flex flex-col min-[960px]:flex-row">
+        <aside className="w-full shrink-0 border-b border-border px-3 py-2 min-[960px]:w-48 min-[960px]:border-b-0 min-[960px]:border-r min-[960px]:py-4">
+          <nav aria-label="Views" className="flex flex-row gap-1 overflow-x-auto min-[960px]:flex-col min-[960px]:overflow-visible">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.key}
                 to={item.to}
-                className="flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm text-text hover:bg-surface"
-                activeProps={{ "aria-current": "page", className: "flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-bold bg-surface text-text" }}
+                aria-keyshortcuts={item.shortcut}
+                className="flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm text-text hover:bg-surface"
+                activeProps={{ "aria-current": "page", className: "flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-bold bg-surface text-text" }}
               >
                 {item.label}
+                <kbd className="ml-auto rounded border border-border bg-bg px-1 py-0.5 font-mono text-small text-muted">{item.shortcut}</kbd>
                 {item.key === "needs-you" && needsYouCount > 0 ? (
                   <Badge variant="warning" aria-label={`${needsYouCount} items need you`}>
                     {needsYouCount}
@@ -207,11 +200,13 @@ export function Shell({ onNewIssue, children }: ShellProps) {
         </div>
       </div>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNewIssue={onNewIssue} onRefresh={handleRefresh} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNewIssue={() => setNewIssueOpen(true)} onRefresh={handleRefresh} />
+
+      <NewIssueForm open={newIssueOpen} onOpenChange={setNewIssueOpen} />
 
       <KeyboardShortcuts
         onNavigate={(to) => void navigate({ to })}
-        onNewIssue={() => onNewIssue?.()}
+        onNewIssue={() => setNewIssueOpen(true)}
         onRefresh={handleRefresh}
         onToggleTheme={handleToggleTheme}
         onOpenPalette={() => setPaletteOpen(true)}

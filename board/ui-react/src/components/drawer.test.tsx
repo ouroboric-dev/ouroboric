@@ -53,6 +53,21 @@ describe("Drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirm close ou-1" }));
     expect(closeMutate).toHaveBeenCalledWith({ id: "ou-1", reason: undefined }, expect.any(Object));
   });
+  it("renders description and notes as Markdown sections, not raw text", async () => {
+    renderDrawer({ ...issue, description: "# Heading\n\n- first item\n- second item", notes: "plain *note* text" });
+    expect(await screen.findByRole("heading", { name: "Heading" })).toBeInTheDocument();
+    expect(screen.getByText("first item")).toBeInTheDocument();
+    expect(screen.queryByText(/^\s*# Heading\s*$/)).not.toBeInTheDocument();
+    expect(screen.getByText("Description")).toBeInTheDocument();
+    expect(screen.getByText("Notes")).toBeInTheDocument();
+    expect(screen.getByText("plain *note* text")).toBeInTheDocument();
+  });
+  it("omits Markdown sections when description and notes are absent", async () => {
+    renderDrawer(issue);
+    await screen.findByRole("button", { name: "Move" });
+    expect(screen.queryByText("Description")).not.toBeInTheDocument();
+    expect(screen.queryByText("Notes")).not.toBeInTheDocument();
+  });
   it("shows Reopen for closed issues and no close form", async () => {
     renderDrawer({ ...issue, status: "closed" });
     expect(await screen.findByRole("button", { name: "Reopen issue" })).toBeInTheDocument();
