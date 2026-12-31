@@ -16,7 +16,8 @@
 # (the config of the free phase), the layout `experiment.py run --frozen DIR` and experiment_thaw.py take. Made in order:
 #   1. the source run (skipped with --source-outputs DIR, which is how the folder is rebuilt, at no cost, from the
 #      outputs/ of an earlier source run): `ygg run` of the `software` graph on the brief, with the planner, designer and
-#      reviewer roles on Claude Code (sonnet, the operator's subscription: no per-token bill) and the implementer role
+#      reviewer roles on Claude Code (sonnet at the endpoint claude, by a run file of this script; the operator's
+#      subscription: no per-token bill) and the implementer role
 #      SCRIPTED with no steps, so the run ends at the first task and no model ever writes code. --keep-source DIR copies
 #      the finished run's outputs/ there (the input of step 2, and what the repo keeps to rebuild the task);
 #   2. experiment-freeze.py (--images: the graph may have a UI leaf; --realms: the spec pins the realm versions the store holds now) turns the outputs into DIR/replay.yaml: every upstream step replayed, every task paused;
@@ -125,7 +126,7 @@ new_project() { # new_project DIR
   git -C "$1" add umbrella.yaml
   git -C "$1" -c user.name=ygg -c user.email=ygg@example.invalid commit -q -m "the project of Example Studio"
 }
-config() { # config FILE PLANNER_ROLE IMPLEMENTER_ROLE: the roles are YAML flow maps
+config() { # config FILE PLANNER_ROLE IMPLEMENTER_ROLE [ENDPOINTS]: YAML flow maps; scripted roles need no endpoint
   cat >"$1" <<EOF
 mode: unattended
 privacy: strict
@@ -142,7 +143,8 @@ roles:
 budget:
   per_run: { tokens: 6000000, turns: 600 }
   per_day: { tokens: 12000000, turns: 1200 }
-sandbox:
+${4:+endpoints: $4
+}sandbox:
   engine: $engine
 realms:
   dir: $realms_dir
@@ -156,7 +158,8 @@ run_dir() { find "$1/.factory/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null 
 if [ -z "$source_outputs" ]; then
   printf 'steps: {}\n' >"$work/no-steps.yaml"
   new_project "$work/source/project"
-  config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, options: { script: $work/no-steps.yaml } }"
+  config "$work/source/factory.yaml" "{ agent: claude-code, model: sonnet }" "{ agent: scripted, model: none, options: { script: $work/no-steps.yaml } }" "{ claude: {} }"
+  printf 'default: [claude]\n' >"$work/source/serve.yaml"
   redact() {
     (
       { set +x; } 2>/dev/null
@@ -201,7 +204,7 @@ for line in sys.stdin.buffer:
       { set +x; } 2>/dev/null
       # shellcheck source=/dev/null # the helper is in yggdrasil, an empty folder in a fresh checkout
       YGG_LOAD_ENV_FILE="$envfile" . "$YGG_SCRIPTS/lib/load-env.sh" || { echo "experiment-frozen-task: the credentials file could not be read" >&2; exit 1; }
-      timeout --signal=INT --kill-after=2m "$wall" "$ygg" run --project "$work/source/project" --config "$work/source/factory.yaml" --graph software --brief "$brief" --design "$design" --disposable-clone </dev/null
+      timeout --signal=INT --kill-after=2m "$wall" "$ygg" run --project "$work/source/project" --config "$work/source/factory.yaml" --serve "$work/source/serve.yaml" --graph software --brief "$brief" --design "$design" --disposable-clone </dev/null
     )
   }
   echo "experiment-frozen-task: the source run starts (planner sessions are real); its output is in $work/source/run.txt"
