@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { Epics, groupEpicNodes, sortIndexEpics } from "./Epics";
+import { Epics, EpicsTree, groupEpicNodes, sortIndexEpics } from "./Epics";
 import type { EpicTreeNode } from "../model/model";
 import type { Issue } from "../model/types";
 import { useUiStore } from "../store/ui";
@@ -33,6 +33,31 @@ function renderEpics() {
   const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, epicsRoute]) });
   return render(<RouterProvider router={router} />);
 }
+
+describe("Epics deep link", () => {
+  beforeEach(() => { useUiStore.setState({ epicsId: null }); });
+  it("opening /epics/$id shows the tree and survives a refresh", async () => {
+    issues = [
+      { id: "ou-1", title: "Root epic", status: "open", issue_type: "epic" },
+      { id: "ou-1.1", title: "Finished", status: "closed", issue_type: "task", parent: "ou-1" },
+    ];
+    const rootRoute = createRootRoute({ component: () => null });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    const treeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/epics/$id",
+      component: function TreeRoute() {
+        const { id } = treeRoute.useParams();
+        return <EpicsTree id={id} />;
+      },
+    });
+    const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, treeRoute]) });
+    render(<RouterProvider router={router} />);
+    await router.navigate({ to: "/epics/$id", params: { id: "ou-1" } });
+    expect(useUiStore.getState().epicsId).toBe("ou-1");
+    expect(await screen.findByRole("heading", { level: 1, name: /Root epic/ })).toBeInTheDocument();
+  });
+});
 
 describe("Epics index", () => {
   beforeEach(() => { useUiStore.setState({ epicsId: null }); });

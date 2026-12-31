@@ -1,4 +1,5 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useIssues } from "../api/hooks";
 import {
@@ -162,12 +163,33 @@ function VirtualEpicList({ epics, issues, byId, onOpen }: { epics: IssueType[]; 
   );
 }
 
+/** Deep-link entry: `/epics/$id` seeds the store from the URL, so a
+ * shared link or a refresh lands on the tree, not the index. */
+export function EpicsTree({ id }: { id: string }) {
+  const setEpicsId = useUiStore((s) => s.setEpicsId);
+  useEffect(() => { setEpicsId(id); }, [id, setEpicsId]);
+  return <Epics />;
+}
+
 export function Epics() {
   const query = useIssues();
+  const navigate = useNavigate();
   const epicsId = useUiStore((s) => s.epicsId);
   const setEpicsId = useUiStore((s) => s.setEpicsId);
   const drawerId = useUiStore((s) => s.drawerId);
   const setDrawerId = useUiStore((s) => s.setDrawerId);
+
+  // The store is the source of truth (tests and the drawer read it);
+  // navigation keeps the URL shareable. Where the route is not
+  // registered (unit-test routers) the store update still stands.
+  const openEpic = (id: string) => {
+    setEpicsId(id);
+    try { void navigate({ to: "/epics/$id", params: { id } }); } catch { /* store updated */ }
+  };
+  const backToIndex = () => {
+    setEpicsId(null);
+    try { void navigate({ to: "/epics" }); } catch { /* store updated */ }
+  };
 
   const issues: IssueType[] = query.data ?? [];
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
@@ -204,10 +226,10 @@ export function Epics() {
           {indexEpics.length === 0 ? (
             <h2 className="mt-6">No epics yet</h2>
           ) : indexEpics.length > VIRTUAL_THRESHOLD ? (
-            <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} byId={byId} onOpen={setEpicsId} /></div>
+            <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} byId={byId} onOpen={openEpic} /></div>
           ) : (
             <div className="mt-4 space-y-2">
-              {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} byId={byId} onOpen={setEpicsId} />)}
+              {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} byId={byId} onOpen={openEpic} />)}
             </div>
           )}
           {orphans.length ? (
@@ -222,7 +244,7 @@ export function Epics() {
       {!query.isPending && inTree && root ? (
         <>
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
-            <button type="button" className="min-h-11 py-2 text-accent-text underline" onClick={() => setEpicsId(null)}>Epics</button>
+            <button type="button" className="min-h-11 py-2 text-accent-text underline" onClick={backToIndex}>Epics</button>
             <span aria-hidden="true">/</span>
             <span aria-current="page">{String(root.id)}</span>
           </nav>

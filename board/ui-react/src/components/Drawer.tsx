@@ -53,7 +53,7 @@ export interface DrawerProps {
 export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProps) {
   const update = useUpdateIssue();
   const close = useCloseIssue();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const [moveValue, setMoveValue] = useState("open");
   const [labels, setLabels] = useState("");
   const [assignee, setAssignee] = useState("");
@@ -101,9 +101,9 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);
 
-  // Initial focus on the Close button.
+  // Initial focus on the title, not the destructive Close button.
   useEffect(() => {
-    if (open) closeRef.current?.focus();
+    if (open) titleRef.current?.focus();
   }, [open]);
 
   function handleMutationError(err: unknown, action: PendingRetry) {
@@ -194,12 +194,12 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-label={current.title ?? current.id}
-        onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
+        onOpenAutoFocus={(event) => { event.preventDefault(); titleRef.current?.focus(); }}
         className="right-0 top-0 left-auto h-full max-h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none overflow-y-auto p-6"
       >
         <div className="flex items-start justify-between gap-4">
-          <DialogTitle className="text-h2">{current.title ?? ""}</DialogTitle>
-          <Button ref={closeRef} type="button" variant="ghost" size="icon" aria-label="Close drawer" onClick={() => onOpenChange(false)}>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="text-h2 outline-none">{current.title ?? ""}</DialogTitle>
+          <Button type="button" variant="ghost" size="icon" aria-label="Close drawer" onClick={() => onOpenChange(false)}>
             <X aria-hidden="true" />
           </Button>
         </div>
