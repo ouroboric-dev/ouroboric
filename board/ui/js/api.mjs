@@ -101,22 +101,33 @@ async function readJson(response) {
   }
 }
 
-export function storePendingAction(storage, action) {
-  storage.setItem(PENDING_ACTION_KEY, JSON.stringify(action));
-}
-
-export function takePendingAction(storage) {
+// Pending actions are a queue: a second guest write must not replace
+// the first. `take` peeks at the head without removing it; `clear`
+// drops the head. A legacy single-action value is read as a queue of one.
+function readPendingQueue(storage) {
   const raw = storage.getItem(PENDING_ACTION_KEY);
-  if (raw === null || raw === undefined) return null;
+  if (raw === null || raw === undefined) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.filter((entry) => entry && typeof entry === 'object');
+    return parsed && typeof parsed === 'object' ? [parsed] : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
+export function storePendingAction(storage, action) {
+  storage.setItem(PENDING_ACTION_KEY, JSON.stringify([...readPendingQueue(storage), action]));
+}
+
+export function takePendingAction(storage) {
+  return readPendingQueue(storage)[0] ?? null;
+}
+
 export function clearPendingAction(storage) {
-  storage.removeItem(PENDING_ACTION_KEY);
+  const queue = readPendingQueue(storage).slice(1);
+  if (queue.length) storage.setItem(PENDING_ACTION_KEY, JSON.stringify(queue));
+  else storage.removeItem(PENDING_ACTION_KEY);
 }
 
 export function isSignInNeeded(error) {

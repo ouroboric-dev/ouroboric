@@ -68,6 +68,20 @@ export function displayStatus(status) {
   return DISPLAY_STATUSES[status] ?? String(status);
 }
 
+// Status filter options speak the display vocabulary, disambiguating
+// the raw values that share one (open and ready are both Ready).
+export function statusFilterOptions(statuses) {
+  const counts = new Map();
+  for (const value of statuses ?? []) {
+    const label = displayStatus(value);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...new Set(statuses ?? [])].map((value) => ({
+    value,
+    text: counts.get(displayStatus(value)) > 1 ? `${displayStatus(value)} (${value})` : displayStatus(value),
+  }));
+}
+
 const PRIORITY_LABELS = { 0: 'urgent', 1: 'high', 2: 'medium', 3: 'low', 4: 'lowest' };
 
 export function priorityLabel(priority) {
@@ -197,6 +211,8 @@ function cardElement(issue, byId) {
   if (present(model.id)) card.append(cardIdLine(model.id));
   if (present(model.parent)) card.append(cardParentLine(model.parent));
 
+  // Two lines at most: status + priority, then type, assignee and the
+  // blocked-by count. Labels and waiting counts live in the drawer.
   const meta = document.createElement('p');
   meta.className = 'card-meta';
   const shownStatus = effectiveStatus(issue, byId);
@@ -207,14 +223,15 @@ function cardElement(issue, byId) {
   const status = document.createElement('span');
   status.textContent = displayStatus(shownStatus);
   meta.append(status);
-  if (present(model.type)) meta.append(textSpan(typeLabel(model.type)));
   if (present(model.priority)) meta.append(textSpan(priorityLabel(model.priority)));
-  if (present(model.assignee) && model.assignee !== 'agent') meta.append(textSpan(String(model.assignee)));
-  if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
-  if (model.dependencyCount) meta.append(textSpan(`${model.dependencyCount} blocker${model.dependencyCount === 1 ? '' : 's'}`));
-  if (model.dependentCount) meta.append(textSpan(`${model.dependentCount} waiting`));
-  if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
   card.append(meta);
+  const meta2 = document.createElement('p');
+  meta2.className = 'card-meta';
+  if (present(model.type)) meta2.append(textSpan(typeLabel(model.type)));
+  if (present(model.assignee) && model.assignee !== 'agent') meta2.append(textSpan(String(model.assignee)));
+  if (model.dependencyCount) meta2.append(textSpan(`Blocked by ${model.dependencyCount}`));
+  if (model.epicProgress) meta2.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
+  if (meta2.childNodes.length) card.append(meta2);
   if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
   return card;
 }
@@ -320,8 +337,18 @@ export function renderBoard(container, issues, byId, filters) {
     container.append(empty);
     return;
   }
+  const doneToggle = document.getElementById('done-toggle');
+  if (doneToggle) {
+    const doneCount = groups.get('done')?.length ?? 0;
+    doneToggle.textContent = state.showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`;
+    doneToggle.setAttribute('aria-pressed', String(Boolean(state.showDone)));
+  }
   for (const [key, columnIssues] of mergeEmptyRails(groups)) {
-    container.append(columnElement(key, columnIssues, byId));
+    if (key === 'done' && !state.showDone) continue;
+    // Priority first, then id: a stable scan order within a column.
+    const ordered = [...columnIssues].sort((a, b) =>
+      ((a?.priority ?? 2) - (b?.priority ?? 2)) || String(a?.id).localeCompare(String(b?.id)));
+    container.append(columnElement(key, ordered, byId));
   }
   for (const el of container.querySelectorAll('.column-cards')) {
     const top = scroll.get(el.closest('.column')?.dataset.column);
@@ -586,7 +613,15 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       const text = document.createElement('span');
       text.textContent = labelText;
       label.append(input, text);
-      return label;
+      if (!hint) return label;
+      // Visible hint, not just a hover tooltip: touch has no hover.
+      const wrap = document.createElement('span');
+      wrap.className = 'graph-check-wrap';
+      const hintEl = document.createElement('span');
+      hintEl.className = 'graph-check-hint';
+      hintEl.textContent = hint;
+      wrap.append(label, hintEl);
+      return wrap;
     };
     controlsContainer.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
       state.graph.spotlight = event.target.checked;
@@ -610,6 +645,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     zoomReadout.id = 'graph-zoom';
     zoomReadout.className = 'small';
     zoomReadout.setAttribute('aria-label', 'Graph zoom');
+    zoomReadout.setAttribute('aria-live', 'polite');
     controlsContainer.append(center, zoomReadout);
   }
 
@@ -622,7 +658,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   const subtitle = document.createElement('span');
   subtitle.className = 'graph-subtitle';
   subtitle.textContent = state.graph.spotlight
-    ? 'Select an issue to highlight its blocking and parent-child chains; select it again to open it.'
+    ? 'Select an issue to highlight its blocked-by and parent-child chains; select it again to open it.'
     : 'Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom.';
   if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked issues are hidden.';
   subtitle.append(document.createTextNode(` · ${layout.nodes.length} issues shown`));
@@ -661,7 +697,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     } else {
       const hint = document.createElement('p');
       hint.className = 'graph-spotlight-hint';
-      hint.textContent = 'Choose an issue to highlight its blocking and parent-child chains.';
+      hint.textContent = 'Choose an issue to highlight its blocked-by and parent-child chains.';
       row.append(hint);
     }
     container.append(row);
@@ -810,10 +846,10 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     const bboxW = maxX - minX;
     const bboxH = maxY - minY;
     if (!(bboxW > 0 && bboxH > 0)) return;
-    // Never shrink below 0.5: on a phone the canvas pans instead of
-  // becoming an unreadable strip of sub-44px nodes. Small layouts
-  // fit tighter so the right half does not sit empty.
-  view.k = Math.min(1, Math.max(0.5, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 0.95 : 0.8)));
+    // On a phone the canvas pans instead of becoming an unreadable
+  // strip; narrow canvases may go lower so something is visible.
+  // Small layouts fit tighter so the right half does not sit empty.
+  view.k = Math.min(1, Math.max(w < 480 ? 0.25 : 0.5, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 0.95 : 0.8)));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
@@ -869,9 +905,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   const legend = document.createElement('div');
   legend.className = 'graph-legend';
   legend.setAttribute('role', 'img');
-  legend.setAttribute('aria-label', 'Edge kinds: blocks, parent-child, related');
+  legend.setAttribute('aria-label', 'Edge kinds: blocked by, parent-child, related');
   for (const [swatchClass, label] of [
-    ['graph-legend-swatch-blocking', 'blocks →'],
+    ['graph-legend-swatch-blocking', 'Blocked by →'],
     ['graph-legend-swatch-parent-child', 'parent-child'],
     ['graph-legend-swatch-related', 'related'],
   ]) {
@@ -974,7 +1010,7 @@ function populateFilters() {
   const statuses = [...new Set(state.issues.map((i) => i.status).filter(present))];
   state.filters.status = populateSelect(
     document.getElementById('filter-status'),
-    statuses.map((value) => ({ value, text: statusLabel(value) })),
+    statusFilterOptions(statuses),
     state.filters.status,
   );
   const types = [...new Set(state.issues.map((i) => i.issue_type ?? i.type).filter(present))];
@@ -1023,6 +1059,7 @@ function render() {
   if (count) {
     const n = needsYouCount(state.issues, state.byId);
     count.textContent = String(n);
+    count.classList.toggle('has-items', n > 0);
   }
   if (focusKey) {
     const replacement = document.querySelector(focusKey);
@@ -1358,7 +1395,7 @@ function showPendingBanner(storage) {
   discard.textContent = 'Discard';
   discard.addEventListener('click', () => {
     clearPendingAction(storage ?? pendingStorage(state.api, {}));
-    removeNotice('pending-banner');
+    showPendingBanner(storage);
   });
   el.append(discard);
 }
@@ -1996,6 +2033,10 @@ function wire() {
     });
   }
   document.getElementById('clear-filters')?.addEventListener('click', clearFilters);
+  document.getElementById('done-toggle')?.addEventListener('click', () => {
+    state.showDone = !state.showDone;
+    render();
+  });
   showPendingBanner();
   document.getElementById('signin')?.addEventListener('click', () => {
     const url = document.documentElement?.getAttribute('data-signin-url') ?? '';

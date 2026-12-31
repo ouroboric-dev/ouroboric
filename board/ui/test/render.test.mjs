@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -139,6 +139,16 @@ test('displayStatus speaks one vocabulary on read surfaces', () => {
   assert.equal(displayStatus('deferred'), 'Backlog');
   assert.equal(displayStatus('pinned'), 'Pinned');
   assert.equal(displayStatus('triaged'), 'triaged');
+});
+
+test('statusFilterOptions use display words and disambiguate shared labels', () => {
+  assert.deepEqual(statusFilterOptions(['open', 'ready', 'in_progress', 'closed']), [
+    { value: 'open', text: 'Ready (open)' },
+    { value: 'ready', text: 'Ready (ready)' },
+    { value: 'in_progress', text: 'In progress' },
+    { value: 'closed', text: 'Done' },
+  ]);
+  assert.deepEqual(statusFilterOptions(['open']), [{ value: 'open', text: 'Ready' }]);
 });
 
 test('priorityLabel spells the priority out', () => {

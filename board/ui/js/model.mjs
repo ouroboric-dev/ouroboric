@@ -8,8 +8,8 @@ export const COLUMNS = Object.freeze([
   Object.freeze({ id: 'pinned', name: 'Pinned', droppable: true, dropStatus: 'pinned' }),
   Object.freeze({ id: 'ready', name: 'Ready', droppable: true, dropStatus: 'open' }),
   Object.freeze({ id: 'blocked', name: 'Blocked', droppable: false }),
-  Object.freeze({ id: 'in_progress', name: 'In Progress', droppable: true, dropStatus: 'in_progress' }),
-  Object.freeze({ id: 'review', name: 'Review', droppable: true, dropStatus: 'review' }),
+  Object.freeze({ id: 'in_progress', name: 'In progress', droppable: true, dropStatus: 'in_progress' }),
+  Object.freeze({ id: 'review', name: 'In review', droppable: true, dropStatus: 'review' }),
   Object.freeze({ id: 'unknown', name: 'Unknown', droppable: false }),
   Object.freeze({ id: 'done', name: 'Done', droppable: true }),
 ]);
