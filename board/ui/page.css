@@ -116,6 +116,47 @@ h3 { font-size: var(--text-h3); }
 .panel { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .panel h2 { font: var(--weight-heading) var(--text-h2)/var(--leading-heading) var(--font-heading); }
 
+/* A drop target is the one place orange marks an affordance, not a
+   status: the accent border only, on the column's own surface. */
+.column.drop-target { border-color: var(--color-accent); }
+
+/* Page-level notices from the write path: sign-in prompt, pending
+   change and action errors. All on surface; only the severity colour
+   differs — warn for a pending change, crit for an error. */
+.signin-prompt, .pending-banner, .action-error {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  min-height: var(--target); padding: var(--space-2) var(--space-3);
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); color: var(--color-text);
+  font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body);
+}
+.signin-prompt a { color: var(--color-accent-text); }
+.pending-banner { border-color: var(--color-warn); }
+.pending-banner .btn { min-height: var(--target); }
+.action-error { border-color: var(--color-crit); color: var(--color-crit); }
+@media (pointer: coarse) {
+  .signin-prompt, .pending-banner, .action-error { min-height: var(--target-touch); }
+  .pending-banner .btn { min-height: var(--target-touch); }
+}
+
+/* The dependency graph: layered left-to-right, panned and zoomed.
+   Dots reuse the statusTone mapping through the graph-dot classes;
+   no hex value appears here. */
+.graph-svg { display: block; width: 100%; min-height: 480px; overflow: hidden; touch-action: none; }
+.graph-background { fill: transparent; }
+.graph-viewport { cursor: grab; }
+.graph-viewport:active { cursor: grabbing; }
+.graph-edge { stroke: var(--color-border); stroke-width: 2; }
+.graph-edge-label { font: var(--weight-mono) var(--text-small) var(--font-mono); fill: var(--color-muted); }
+.graph-node { cursor: pointer; outline: none; }
+.graph-node:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+.graph-node-hit { fill: transparent; }
+.graph-dot { fill: var(--color-muted); }
+.graph-dot-ok { fill: var(--color-ok); }
+.graph-dot-warn { fill: var(--color-warn); }
+.graph-dot-accent { fill: var(--color-accent-text); }
+.graph-node-label { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); fill: var(--color-text); }
+
 /* The drawer and the New form float above the page: overlay shadow plus a border. */
 .drawer {
   position: fixed; inset: 0 auto 0 0; width: min(100%, 480px); overflow-y: auto;
