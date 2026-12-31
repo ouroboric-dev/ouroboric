@@ -44,6 +44,12 @@ describe("Shell New issue wiring", () => {
     expect(css).toMatch(/\.logo\s*\{[^}]*height:\s*36px;/);
   });
 
+  it("keeps visible About and Refresh labels at narrow widths", async () => {
+    renderShell();
+    expect(await screen.findByText("About")).toBeVisible();
+    expect(screen.getByText("Refresh")).toBeVisible();
+  });
+
   it("labels the header palette control Jump to issue, not Search", async () => {
     renderShell();
     expect(await screen.findByRole("button", { name: /Jump to issue/ })).toBeInTheDocument();
