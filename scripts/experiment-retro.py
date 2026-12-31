@@ -6,7 +6,8 @@
 #   copy/                 the blind copy (experiment-retro-copy.py), made once
 #   retrolab/             a library of one-node graphs, a git repo with one commit: retro-a runs the step
 #                         jormungandr/experiment-retro-factory, retro-b runs jormungandr/experiment-retro-method
-#   config.yaml           FACTORY.yaml plus `libraries.retrolab`; FACTORY.yaml itself is never changed
+#   config.yaml           FACTORY.yaml plus `libraries.retrolab`, with its endpoints, so mode 600; FACTORY.yaml itself is
+#                         never changed, and is refused where ygg would refuse it, such as in a repository
 #   a/ and b/             proj/ (a copy of copy/ with an umbrella.yaml and a git commit, the step's `project`), brief.md (its `brief`: for A the report, for B the
 #                         report and the diagnostics), run.txt (what ygg printed) and retro-a.json or retro-b.json (the output)
 # FACTORY.yaml is the operator's, and stays out of every repo: it needs `roles.retrospective`, the libraries `jormungandr`
@@ -25,6 +26,9 @@ from pathlib import Path
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import experiment_engine as ee  # noqa: E402
+
 STEPS = {"a": "experiment-retro-factory", "b": "experiment-retro-method"}
 GIT = ["git", "-c", "user.name=experiment-retro", "-c", "user.email=experiment-retro@example.invalid"]
 
@@ -96,7 +100,9 @@ def main() -> int:
     a = ap.parse_args()
     exp, out = Path(a.experiment), Path(a.out)
     try:
-        cfg = yaml.safe_load(Path(a.config).read_text())
+        cfg = ee.operator_config(a.config)
+    except ee.ConfigRefused as e:
+        return refuse(str(e))
     except (OSError, yaml.YAMLError) as e:
         return refuse(f"cannot read {a.config}: {e}")
     why = check_config(cfg)
@@ -114,7 +120,7 @@ def main() -> int:
         return made.returncode
     make_library(out / "retrolab", kinds, a.serves)
     cfg.setdefault("libraries", {})["retrolab"] = {"dir": str((out / "retrolab").resolve())}
-    (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
+    ee.write_config(out / "config.yaml", cfg)
     rc_all = 0
     for k in kinds:
         d = out / k

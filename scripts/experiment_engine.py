@@ -95,9 +95,8 @@ def operator_config(path) -> dict:
     return yaml.safe_load(Path(path).read_text())
 
 
-def write_config(folder: Path, cfg: dict) -> Path:
-    """FOLDER/factory.yaml, for the operator alone: it holds what their config does, such as addresses and commands."""
-    config = folder / "factory.yaml"
+def write_config(config: Path, cfg: dict) -> Path:
+    """Writes a config for the operator alone: it holds what theirs does, such as addresses and commands."""
     config.touch(mode=0o600)
     config.chmod(0o600)  # one that was there
     config.write_text(yaml.safe_dump(cfg, sort_keys=False))
@@ -288,7 +287,7 @@ class ExperimentEngine:
         of_graph = [w for s in state.get("set") or [] for w in ("--set", s)]
         of_graph += [w for name, folder in (state.get("local_libraries") or {}).items() for w in ("--library", f"{name}={folder}")]
         with tempfile.TemporaryDirectory() as tmp:
-            config = write_config(Path(tmp), cfg)
+            config = write_config(Path(tmp) / "factory.yaml", cfg)
             rc, out, _ = self._ygg("run", "--dry-run", "--json", "--disposable-clone", "--project", str(project), "--config", str(config),
                                    "--graph", graph, *of_graph, *serve_args(Path(tmp), serve), timeout=120)
         lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
@@ -309,7 +308,7 @@ class ExperimentEngine:
         base, serve = operator_config(self.ygg_config), self.arm_place(arm)  # before the cell has a folder
         run_id = self._frozen_run()
         proj = thaw.thaw(self.frozen, cell_dir)
-        write_config(cell_dir, cell_config(base, arm))
+        write_config(cell_dir / "factory.yaml", cell_config(base, arm))
         ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
         task_id = self.task_id()
         frozen_seq = self._last_seq(ledger)  # the lines up to here are the frozen run's: not the cell's causes

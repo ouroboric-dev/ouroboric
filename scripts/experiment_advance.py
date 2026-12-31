@@ -100,7 +100,7 @@ def advance(frozen, out, ygg_config, model, until, serve=None, ygg="ygg", time_c
         return 2
     last = tasks[tasks.index(until) - 1]
     cfg = ee.cell_config(base, Arm("setup", {}, model=model))
-    ee.write_config(out, cfg)
+    ee.write_config(out / "factory.yaml", cfg)
     eng = ee.ExperimentEngine(frozen=out, ygg_config=ygg_config, ygg=ygg, time_cap_s=time_cap_s)
     run_id = eng._frozen_run()
     ledger = proj / ".factory" / "runs" / run_id / "ledger.jsonl"
