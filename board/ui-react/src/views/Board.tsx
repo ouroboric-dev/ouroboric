@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
 import { useDroppable } from "@dnd-kit/core";
 import { useCloseIssue, useIssues, useUpdateIssue } from "../api/hooks";
@@ -79,9 +79,12 @@ export function Board() {
   const [overId, setOverId] = useState<string | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const [canScrollRight, setCanScrollRight] = useState(false);
-  function onRailScroll() {
+  const updateScrollHint = useCallback(() => {
     const rail = railRef.current;
     if (rail) setCanScrollRight(rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 1);
+  }, []);
+  function onRailScroll() {
+    updateScrollHint();
   }
   // Drag-to-Done Undo banner. Clearing rule: only on Undo, on Dismiss, or
   // when the list shows the closed issue as non-closed after having shown
@@ -111,6 +114,18 @@ export function Board() {
     return map;
   }, [visible, byId]);
   const merged = useMemo(() => mergeEmptyRails(groups), [groups]);
+
+  // The hint must show on first paint, not only after the user has
+  // already scrolled: recompute on mount, on content change and on
+  // rail resize.
+  useEffect(() => {
+    updateScrollHint();
+    const rail = railRef.current;
+    if (!rail || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateScrollHint);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [updateScrollHint, visible.length, showDone]);
 
   const drawerIssue = drawerId ? byId.get(drawerId) : undefined;
   const active = hasActiveFilters(filters);
