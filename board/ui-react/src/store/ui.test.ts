@@ -87,6 +87,14 @@ describe("graph prefs keying", () => {
     });
   });
 
+  it("setGraphPrefs without partial preserves a previously stored spotlight", () => {
+    useUiStore.getState().setGraphPrefs("ou-1", true, nodes, { spotlight: true });
+    useUiStore.getState().setGraphPrefs("ou-1", true, nodes);
+    expect(
+      useUiStore.getState().getGraphPrefs(graphViewKey("ou-1", true, nodes)).spotlight,
+    ).toBe(true);
+  });
+
   it("persists graph prefs to sessionStorage under board-graph-prefs", () => {
     useUiStore.getState().setGraphPrefs("ou-1", true, nodes, { spotlight: true });
     const raw = sessionStorage.getItem("board-graph-prefs");
