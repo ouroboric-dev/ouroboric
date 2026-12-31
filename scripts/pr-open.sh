@@ -51,7 +51,7 @@ default="$("$HERE/as-bot.sh" "$repo" gh repo view "$ORG/$repo" --json defaultBra
 # stacked, and stacks off is the old way.
 if [ -z "$base" ] || [ "$base" = "$default" ]; then
   if check_out="$("$HERE/pr-stack.sh" check "$repo" 2>&1)"; then
-    open="$("$HERE/as-bot.sh" --read "$repo" gh pr list --repo "$ORG/$repo" --state open --json number,headRefName,isCrossRepository)" \
+    open="$("$HERE/as-bot.sh" --read "$repo" gh pr list --repo "$ORG/$repo" --state open --limit 1000 --json number,headRefName,isCrossRepository)" \
       || die "cannot read the open pull requests of $repo"
     # A fork's pull request is no part of a stack, and its branch is not on origin.
     others="$(printf '%s' "$open" | jq -r --arg h "$head" '.[] | select((.isCrossRepository | not) and .headRefName != $h) | "\(.number) \(.headRefName)"')" \
