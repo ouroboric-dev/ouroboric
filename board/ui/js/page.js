@@ -1914,6 +1914,60 @@ function renderDrawer(issue) {
   head.append(heading, close);
   drawer.append(head);
 
+  // Actions first: moving the issue is the drawer's main action, so the
+  // Move-to control sits above the gate banner and the details, not
+  // buried in the edit form below. `closed` is not an option here —
+  // closing goes through Close issue, below.
+  if (present(issue?.id)) {
+    const actionBar = document.createElement('form');
+    actionBar.className = 'form';
+    const statusSelect = document.createElement('select');
+    statusSelect.id = 'drawer-status';
+    for (const entry of drawerStatusOptions(issue?.status)) {
+      const option = document.createElement('option');
+      option.value = entry.value;
+      option.textContent = entry.label ?? displayStatus(entry.value);
+      if (entry.displayOnly) option.disabled = true;
+      statusSelect.append(option);
+    }
+    statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
+    const move = document.createElement('button');
+    move.type = 'submit';
+    move.className = 'btn btn-primary';
+    move.textContent = 'Move';
+    const openFull = document.createElement('button');
+    openFull.type = 'button';
+    openFull.className = 'btn';
+    openFull.textContent = 'Open full task';
+    openFull.addEventListener('click', () => {
+      location.hash = `#/issue/${issue.id}`;
+    });
+    const moveHint = document.createElement('p');
+    moveHint.className = 'graph-check-hint';
+    moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
+    actionBar.append(field('Move to', statusSelect), move, openFull, moveHint);
+    actionBar.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const body = patchBody({ status: statusSelect.value }, { status: issue?.status });
+      if (!Object.keys(body).length) {
+        showActionError('No changes to save.', drawer, 'note');
+        return;
+      }
+      move.disabled = true;
+      try {
+        const previous = {};
+        if ('status' in body) previous.status = issue?.status;
+        const undo = Object.keys(previous).length
+          ? { apply: () => performAction({ kind: 'update', id: issue.id, body: previous }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
+          : undefined;
+        await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer, undo });
+      } finally {
+        move.disabled = false;
+      }
+    });
+    drawer.append(actionBar);
+  }
+
   const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
     || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
   if (isGate) {
@@ -1951,30 +2005,16 @@ function renderDrawer(issue) {
     }
   }
 
-  // Edit controls: only what PATCH accepts. `closed` is not an option.
+  // Edit controls: only what PATCH accepts besides status, which the
+  // action bar above owns. `closed` is not an option.
   const editForm = document.createElement('form');
   editForm.className = 'form';
-  const statusSelect = document.createElement('select');
-  statusSelect.id = 'drawer-status';
-  for (const entry of drawerStatusOptions(issue?.status)) {
-    const option = document.createElement('option');
-    option.value = entry.value;
-    option.textContent = entry.label ?? displayStatus(entry.value);
-    if (entry.displayOnly) option.disabled = true;
-    statusSelect.append(option);
-  }
-  statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
-  editForm.append(field('Move to', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
   labelsInput.setAttribute('list', 'drawer-label-suggestions');
   editForm.append(field('Labels', labelsInput), suggestionList('drawer-label-suggestions', labelSuggestions()));
   const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
   assigneeInput.setAttribute('list', 'drawer-assignee-suggestions');
   editForm.append(field('Assignee', assigneeInput), suggestionList('drawer-assignee-suggestions', assigneeSuggestions()));
-  const moveHint = document.createElement('p');
-  moveHint.className = 'graph-check-hint';
-  moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
-  editForm.append(moveHint);
   const save = document.createElement('button');
   save.type = 'submit';
   save.className = 'btn btn-primary';
@@ -1984,8 +2024,8 @@ function renderDrawer(issue) {
     event.preventDefault();
     const labels = labelsInput.value.split(',').map((label) => label.trim()).filter(Boolean);
     const body = patchBody(
-      { status: statusSelect.value, labels, assignee: assigneeInput.value },
-      { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
+      { labels, assignee: assigneeInput.value },
+      { labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
     );
     if (!Object.keys(body).length) {
       showActionError('No changes to save.', drawer, 'note');
@@ -1994,7 +2034,6 @@ function renderDrawer(issue) {
     save.disabled = true;
     try {
       const previous = {};
-      if ('status' in body) previous.status = issue?.status;
       if ('labels' in body) previous.labels = Array.isArray(issue?.labels) ? [...issue.labels] : [];
       if ('assignee' in body) previous.assignee = issue?.assignee ?? issue?.owner ?? '';
       const undo = Object.keys(previous).length
