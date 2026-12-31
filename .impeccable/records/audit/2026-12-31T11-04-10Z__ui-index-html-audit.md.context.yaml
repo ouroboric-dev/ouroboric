@@ -1,0 +1,8 @@
+schema: impeccable.record-context/v1
+build:
+  tree: acbcda2791f3ce70138b8e66dd108f9f797dcc0f
+  commit: 1fabb3ad442f71f15bdc792e2f39ea03f9a08132
+scope: "board-ui/1"
+impeccable: 4.13.20
+judge_saw: [unknown]
+note: "Design-only record deferred from ou-9s6.1; judged on the first rendered build with a stubbed /api."
