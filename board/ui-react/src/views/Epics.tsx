@@ -1,0 +1,233 @@
+import { useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useIssues } from "../api/hooks";
+import {
+  displayStatus, effectiveStatus, epicDescendantProgress, epicTree,
+  isOrphan, priorityLabel,
+} from "../model/model";
+import type { ById, Issue as IssueType } from "../model/types";
+import type { EpicTreeNode } from "../model/model";
+import { useUiStore } from "../store/ui";
+import { Drawer } from "../components/Drawer";
+import { Button } from "../components/ui/button";
+
+export const EPIC_GROUP_ORDER: readonly string[] = ["Backlog", "Pinned", "Ready", "Blocked", "In progress", "In review", "Done"];
+
+export function groupEpicNodes(
+  nodes: readonly EpicTreeNode[] | null | undefined,
+  byId: ById | undefined | null,
+): Array<[string, EpicTreeNode[]]> {
+  const buckets = new Map<string, EpicTreeNode[]>();
+  const unknownOrder: string[] = [];
+  for (const node of nodes ?? []) {
+    if (!node?.issue) continue;
+    const key = displayStatus(effectiveStatus(node.issue, byId));
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      if (!EPIC_GROUP_ORDER.includes(key)) unknownOrder.push(key);
+    }
+    buckets.get(key)!.push(node);
+  }
+  return [...EPIC_GROUP_ORDER.filter((key) => buckets.has(key)), ...unknownOrder]
+    .map((key) => [key, buckets.get(key)!] as [string, EpicTreeNode[]]);
+}
+
+const VIRTUAL_THRESHOLD = 30;
+
+type FlatRow =
+  | { type: "heading"; name: string; count: number; depth: number }
+  | { type: "issue"; issue: IssueType; depth: number };
+
+function flattenNodes(nodes: readonly EpicTreeNode[], byId: ById, depth: number, out: FlatRow[] = []): FlatRow[] {
+  for (const [name, group] of groupEpicNodes(nodes, byId)) {
+    out.push({ type: "heading", name, count: group.length, depth });
+    for (const node of group) {
+      if (!node.issue) continue;
+      out.push({ type: "issue", issue: node.issue, depth: depth + 1 });
+      if (node.children?.length) flattenNodes(node.children, byId, depth + 1, out);
+    }
+  }
+  return out;
+}
+
+function present(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function ProgressBar({ closed, total }: { closed: number; total: number }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-border" aria-hidden="true">
+      <div className="h-full bg-accent" style={{ width: `${total ? Math.round((closed / total) * 100) : 0}%` }} />
+    </div>
+  );
+}
+
+function EpicRow({ epic, issues, onOpen }: { epic: IssueType; issues: IssueType[]; onOpen: (id: string) => void }) {
+  const progress = epicDescendantProgress(epic.id, issues);
+  return (
+    <button
+      type="button"
+      className="block w-full min-h-11 rounded-md border border-border bg-surface px-4 py-3 text-left"
+      data-id={epic.id}
+      aria-label={`Open epic ${epic.title ?? epic.id} — ${progress.closed} of ${progress.total} descendants closed`}
+      onClick={() => onOpen(epic.id)}
+    >
+      <span className="block font-medium text-text">{epic.title ?? ""}</span>
+      {present(epic.id) ? <span className="mt-1 block font-mono text-small text-text">{epic.id}</span> : null}
+      <span className="mt-1 block text-small text-text">{progress.closed}/{progress.total} closed</span>
+      <span className="mt-2 block"><ProgressBar closed={progress.closed} total={progress.total} /></span>
+    </button>
+  );
+}
+
+function TaskRow({ issue, byId, onOpen, depth = 0 }: { issue: IssueType; byId: ById; onOpen: (id: string) => void; depth?: number }) {
+  const closed = issue.status === "closed";
+  const parts = [String(issue.id), displayStatus(effectiveStatus(issue, byId)), priorityLabel(issue.priority)].filter(present);
+  return (
+    <button
+      type="button"
+      className="task-row flex min-h-11 w-full items-baseline justify-between gap-4 rounded-md border border-border bg-surface px-4 py-2 text-left"
+      data-id={issue.id}
+      aria-label={`Open ${issue.title ?? issue.id} — ${displayStatus(effectiveStatus(issue, byId))}${present(issue.priority) ? `, ${priorityLabel(issue.priority)}` : ""}`}
+      onClick={() => onOpen(issue.id)}
+      style={{ marginLeft: depth * 16 }}
+    >
+      <span className={`task-row-title ${closed ? "text-muted" : "text-text"}`}>{issue.title ?? ""}</span>
+      {parts.length ? <span className="task-row-meta shrink-0 text-small text-text">{parts.join(" · ")}</span> : null}
+    </button>
+  );
+}
+
+function VirtualRowList({ rows, byId, onOpen }: { rows: FlatRow[]; byId: ById; onOpen: (id: string) => void }) {
+  const parentRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => parentRef.current, estimateSize: () => 56, overscan: 5 });
+  return (
+    <div ref={parentRef} className="h-[600px] overflow-y-auto" data-virtual="true">
+      <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+        {virtualizer.getVirtualItems().map((virtualRow) => {
+          const row = rows[virtualRow.index];
+          return (
+            <div key={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${virtualRow.start}px)` }} className="pb-2">
+              {row.type === "heading" ? (
+                <h3 className="flex items-baseline gap-2 px-1 py-1" style={{ paddingLeft: row.depth * 16 + 4 }}>
+                  {row.name} <span className="text-small text-text">{row.count}</span>
+                </h3>
+              ) : (
+                <TaskRow issue={row.issue} byId={byId} onOpen={onOpen} depth={row.depth} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RowList({ rows, byId, onOpen }: { rows: FlatRow[]; byId: ById; onOpen: (id: string) => void }) {
+  if (rows.length > VIRTUAL_THRESHOLD) return <VirtualRowList rows={rows} byId={byId} onOpen={onOpen} />;
+  return (
+    <div className="space-y-2">
+      {rows.map((row, i) => row.type === "heading" ? (
+        <h3 key={`h${i}`} className="flex items-baseline gap-2 px-1 pt-3" style={{ paddingLeft: row.depth * 16 + 4 }}>
+          {row.name} <span className="text-small text-text">{row.count}</span>
+        </h3>
+      ) : (
+        <TaskRow key={`r${i}`} issue={row.issue} byId={byId} onOpen={onOpen} depth={row.depth} />
+      ))}
+    </div>
+  );
+}
+
+function VirtualEpicList({ epics, issues, onOpen }: { epics: IssueType[]; issues: IssueType[]; onOpen: (id: string) => void }) {
+  const parentRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({ count: epics.length, getScrollElement: () => parentRef.current, estimateSize: () => 128, overscan: 5 });
+  return (
+    <div ref={parentRef} className="h-[600px] overflow-y-auto" data-virtual="true">
+      <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+        {virtualizer.getVirtualItems().map((virtualRow) => (
+          <div key={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${virtualRow.start}px)` }} className="pb-2">
+            <EpicRow epic={epics[virtualRow.index]} issues={issues} onOpen={onOpen} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Epics() {
+  const query = useIssues();
+  const epicsId = useUiStore((s) => s.epicsId);
+  const setEpicsId = useUiStore((s) => s.setEpicsId);
+  const [drawerId, setDrawerId] = useState<string | null>(null);
+
+  const issues: IssueType[] = query.data ?? [];
+  const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
+  const root = epicsId ? byId.get(epicsId) : undefined;
+  const inTree = Boolean(root && (root.issue_type ?? root.type) === "epic");
+
+  const treeRows = useMemo(() => {
+    if (!inTree || !root) return [];
+    return flattenNodes(epicTree(root.id, issues).children, byId, 0);
+  }, [inTree, root, issues, byId]);
+
+  const orphans = useMemo(
+    () => (inTree ? issues.filter((issue) => issue && isOrphan(issue, byId)) : []),
+    [inTree, issues, byId],
+  );
+  const orphanRows = useMemo(
+    () => flattenNodes(orphans.map((issue) => ({ issue, children: [] })), byId, 0),
+    [orphans, byId],
+  );
+
+  const indexEpics = useMemo(
+    () => issues.filter((issue) => issue && (issue.issue_type ?? issue.type) === "epic")
+      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+    [issues],
+  );
+
+  return (
+    <main className="mx-auto max-w-4xl px-4 py-6">
+      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+      {query.isError && !query.data ? (
+        <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
+          <p>Could not load issues. Check your connection and try again.</p>
+          <Button type="button" variant="outline" className="mt-3" onClick={() => void query.refetch()}>Retry</Button>
+        </div>
+      ) : null}
+
+      {!query.isPending && !inTree ? (
+        <>
+          <h1 className="font-heading text-h1 leading-heading">Epics</h1>
+          {indexEpics.length === 0 ? (
+            <h2 className="mt-6">No epics yet</h2>
+          ) : indexEpics.length > VIRTUAL_THRESHOLD ? (
+            <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} onOpen={setEpicsId} /></div>
+          ) : (
+            <div className="mt-4 space-y-2">
+              {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} onOpen={setEpicsId} />)}
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {!query.isPending && inTree && root ? (
+        <>
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
+            <button type="button" className="min-h-11 py-2 text-accent-text underline" onClick={() => setEpicsId(null)}>Epics</button>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{root.title ?? String(root.id)}</span>
+          </nav>
+          {treeRows.length === 0 ? <p className="mt-4 text-muted">No issues under this epic yet.</p> : <RowList rows={treeRows} byId={byId} onOpen={setDrawerId} />}
+          {orphans.length ? (
+            <section className="mt-6">
+              <h3 className="flex items-baseline gap-2">No epic <span className="text-small text-text">{orphans.length}</span></h3>
+              <RowList rows={orphanRows} byId={byId} onOpen={setDrawerId} />
+            </section>
+          ) : null}
+        </>
+      ) : null}
+
+      <Drawer issue={drawerId ? byId.get(drawerId) : undefined} open={Boolean(drawerId)} onOpenChange={(open) => { if (!open) setDrawerId(null); }} allIssues={issues} />
+    </main>
+  );
+}
