@@ -9,8 +9,10 @@ style: procedure
 # Use the company's task tracker
 
 The company's tasks are in [Beads](https://github.com/gastownhall/beads) (`bd` 1.4.2). `scripts/beads.sh` runs `bd` and a
-dashboard in containers, on a database on your machine. The database syncs with one shared remote: a GitHub repository
-by SSH, or a DoltHub database, or an S3-compatible bucket (Cloudflare R2).
+dashboard in containers, on a database on your machine. The database syncs with the DoltHub database, the canonical
+shared copy. The GitHub repository `ouroboric-dev/task-tracker`, the old `refs/dolt/data` store, is a retained
+record: it is kept, not deleted, but no sync depends on it. The script also still speaks to a GitHub repository by
+SSH, or to an S3-compatible bucket (Cloudflare R2).
 
 `bifrost-beads`, Bifrost's adapter for beads, runs `bd` and the syncs for the script. It checks the database folder, holds
 the lock and keeps the mark of an unsent change.
@@ -92,6 +94,9 @@ them can miss a change that another made. `git worktree list` names the worktree
     holds or releases the mark of the dashboard.
 
 ## Set up a machine for DoltHub
+
+This is the canonical shared copy. The GitHub repository `ouroboric-dev/task-tracker` is a retained record, as in
+the opening note: kept, not deleted, and no sync depends on it.
 
 A `dolthub` remote has no key and no agent. The credential is the folder that `dolt login` writes, mounted read-only
 into the syncing containers. `setup` checks that the folder exists, builds the image when it is missing, and clones
