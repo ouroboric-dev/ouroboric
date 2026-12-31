@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue, viewControls } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusLabel, statusTone, syncFilterValue, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -69,6 +69,23 @@ test('cardModel passes the parent id through when present', () => {
 
 test('the periodic refresh interval is 60 seconds', () => {
   assert.equal(REFRESH_INTERVAL_MS, 60_000);
+});
+
+test('statusLabel renders human status words and falls back to the raw value', () => {
+  assert.equal(statusLabel('in_progress'), 'In progress');
+  assert.equal(statusLabel('open'), 'Open');
+  assert.equal(statusLabel('closed'), 'Closed');
+  assert.equal(statusLabel('weird-status'), 'weird-status');
+  assert.equal(statusLabel(undefined), '');
+});
+
+test('graphViewKey changes with scope, liveOnly or the node bounds, not with node order', () => {
+  const nodes = [{ x: 0, y: 0, width: 170, height: 100 }, { x: 270, y: 0, width: 170, height: 100 }];
+  const base = graphViewKey(nodes, { scope: '', liveOnly: false });
+  assert.equal(graphViewKey([...nodes].reverse(), { scope: '', liveOnly: false }), base);
+  assert.notEqual(graphViewKey(nodes, { scope: 'ou-1', liveOnly: false }), base);
+  assert.notEqual(graphViewKey(nodes, { scope: '', liveOnly: true }), base);
+  assert.notEqual(graphViewKey(nodes.slice(0, 1), { scope: '', liveOnly: false }), base);
 });
 
 test('viewControls shows only the current view controls in the top bar', () => {

@@ -57,6 +57,7 @@ h3 { font-size: var(--text-h3); }
 .search { display: flex; align-items: center; gap: var(--space-1); min-height: var(--target); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-button); background: var(--color-surface); }
 .search input { border: 0; background: transparent; color: var(--color-text); font: inherit; min-height: var(--target); min-width: 0; width: 12ch; }
 .search input:focus { outline: none; }
+.search input::placeholder { color: var(--color-muted); opacity: 1; }
 .search:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .select {
   display: flex; align-items: center; gap: var(--space-1);
@@ -154,7 +155,7 @@ h3 { font-size: var(--text-h3); }
 /* Page-level notices from the write path: sign-in prompt, pending
    change and action errors. All on surface; only the severity colour
    differs — warn for a pending change, crit for an error. */
-.signin-prompt, .pending-banner, .action-error {
+.signin-prompt, .pending-banner, .action-error, .fetch-error {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
   min-height: var(--target); padding: var(--space-2) var(--space-3);
   background: var(--color-surface); border: 1px solid var(--color-border);
@@ -162,6 +163,7 @@ h3 { font-size: var(--text-h3); }
   font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body);
 }
 .signin-prompt a { color: var(--color-accent-text); }
+.fetch-error { border-color: var(--color-crit); color: var(--color-crit); }
 .pending-banner { border-color: var(--color-warn); }
 .pending-banner .btn { min-height: var(--target); }
 .action-error { border-color: var(--color-crit); color: var(--color-crit); }
@@ -190,10 +192,11 @@ h3 { font-size: var(--text-h3); }
 .graph-node:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .graph-node-card {
   width: 100%; height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-1);
-  padding: 9px 11px; background: var(--color-bg); border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2); background: var(--color-bg); border: 1px solid var(--color-border);
   border-radius: var(--radius-md); box-shadow: var(--shadow-card); cursor: pointer;
 }
-.graph-node.is-selected .graph-node-card { outline: var(--focus-width) solid var(--color-accent); outline-offset: 3px; }
+.graph-node.is-selected .graph-node-card { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-offset); }
+.graph-node:focus-visible .graph-node-card { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .graph-node-top { display: flex; align-items: center; gap: var(--space-1); }
 .graph-node-id { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .graph-node-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); color: var(--color-text); overflow-wrap: anywhere; }
@@ -221,6 +224,9 @@ h3 { font-size: var(--text-h3); }
 .graph-legend-swatch-related { border-top: 2px dashed var(--color-accent); }
 
 /* The drawer and the New form float above the page: overlay shadow plus a border. */
+.drawer-head { display: flex; align-items: flex-start; gap: var(--space-2); }
+.drawer-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.drawer-head .btn { flex: none; }
 .drawer {
   position: fixed; inset: 0 auto 0 0; width: min(100%, 480px); overflow-y: auto;
   background: var(--color-bg); border-right: 1px solid var(--color-border); box-shadow: var(--shadow-overlay);
@@ -246,5 +252,5 @@ h3 { font-size: var(--text-h3); }
   background: var(--color-surface); color: var(--color-text); font: inherit;
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition-duration: 0ms; }
+  * { transition-duration: 0ms; animation: none; }
 }

@@ -24,6 +24,24 @@ export function statusTone(status) {
   return 'muted';
 }
 
+const STATUS_LABELS = {
+  open: 'Open',
+  ready: 'Ready',
+  in_progress: 'In progress',
+  hooked: 'Claimed',
+  blocked: 'Blocked',
+  deferred: 'Deferred',
+  pinned: 'Pinned',
+  review: 'In review',
+  closed: 'Closed',
+};
+
+// Human words for the machine status values; unknown values show as-is.
+export function statusLabel(status) {
+  if (!present(status)) return '';
+  return STATUS_LABELS[status] ?? String(status);
+}
+
 // The status a card shows: a derived Blocked issue (raw `open` with an
 // open blocker) is `blocked` for both its dot tone and its text, so a
 // card in the Blocked column never renders a `muted` dot beside `open`.
@@ -135,14 +153,14 @@ function cardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = shownStatus ?? '';
+  status.textContent = statusLabel(shownStatus);
   meta.append(status);
   if (present(model.type)) meta.append(textSpan(String(model.type)));
   if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
   if (present(model.assignee)) meta.append(textSpan(String(model.assignee)));
   if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
-  if (model.dependencyCount !== undefined) meta.append(textSpan(`${model.dependencyCount} dep`));
-  if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} dependent`));
+  if (model.dependencyCount !== undefined) meta.append(textSpan(`${model.dependencyCount} deps`));
+  if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} dependents`));
   if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
   card.append(meta);
   if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
@@ -213,6 +231,25 @@ export function renderBoard(container, issues, byId, filters) {
   // children still place their issues correctly.
   const groups = groupByColumn(visible, byId);
   container.replaceChildren();
+  if (visible.length === 0 && (issues ?? []).length > 0
+    && (present(filters?.q) || present(filters?.status) || present(filters?.type) || present(filters?.epic))) {
+    const empty = emptyState('No issues match these filters');
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'btn';
+    clear.textContent = 'Clear filters';
+    clear.addEventListener('click', () => {
+      state.filters = { q: '', status: '', type: '', epic: '' };
+      for (const id of ['search', 'filter-status', 'filter-type', 'filter-epic']) {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      }
+      render();
+    });
+    empty.append(clear);
+    container.append(empty);
+    return;
+  }
   for (const [key, columnIssues] of groups) {
     container.append(columnElement(key, columnIssues, byId));
   }
@@ -255,7 +292,7 @@ function needsYouCardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = effectiveStatus(issue, byId) ?? '';
+  status.textContent = statusLabel(effectiveStatus(issue, byId));
   meta.append(status);
   const type = issue?.issue_type ?? issue?.type;
   if (present(type)) meta.append(textSpan(String(type)));
@@ -352,6 +389,22 @@ const GRAPH_TYPE_ICONS = {
   gate: 'clock',
 };
 
+// What a saved pan/zoom belongs to: the scope and liveOnly flag plus
+// the node bounds and count. A refresh that leaves these alone keeps
+// the user's pan and zoom; a scope or layout change re-fits.
+export function graphViewKey(nodes, options = {}) {
+  const list = nodes ?? [];
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const node of list) {
+    minX = Math.min(minX, node.x);
+    minY = Math.min(minY, node.y);
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + node.height);
+  }
+  const bounds = list.length ? `${minX},${minY},${maxX},${maxY}` : 'empty';
+  return `${options.scope ?? ''}|${options.liveOnly ? 1 : 0}|${list.length}|${bounds}`;
+}
+
 export function renderGraph(container, issues, byId, controlsContainer) {
   state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null };
   const list = issues ?? [];
@@ -376,7 +429,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     scope.setAttribute('aria-label', 'Graph scope');
     const allOption = document.createElement('option');
     allOption.value = '';
-    allOption.textContent = 'All beads';
+    allOption.textContent = 'All issues';
     scope.append(allOption);
     const epics = list
       .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
@@ -436,10 +489,10 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   const subtitle = document.createElement('span');
   subtitle.className = 'graph-subtitle';
   subtitle.textContent = state.graph.spotlight
-    ? 'Click a bead to highlight its blocking and parent-child chains.'
-    : 'Click a bead to open it.';
+    ? 'Select an issue to highlight its blocking and parent-child chains; select it again to open it.'
+    : 'Select an issue to open it. Drag to pan, scroll to zoom.';
   if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked beads are hidden.';
-  subtitle.append(document.createTextNode(` · ${layout.nodes.length} beads shown`));
+  subtitle.append(document.createTextNode(` · ${layout.nodes.length} issues shown`));
   if (layout.hidden > 0) {
     const hidden = document.createElement('span');
     hidden.textContent = ` · ${layout.hidden} hidden by filter`;
@@ -466,7 +519,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     } else {
       const hint = document.createElement('p');
       hint.className = 'graph-spotlight-hint';
-      hint.textContent = 'Choose a bead to highlight its blocking chains.';
+      hint.textContent = 'Choose an issue to highlight its blocking and parent-child chains.';
       row.append(hint);
     }
     container.append(row);
@@ -479,7 +532,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   if (layout.nodes.length === 0) {
     const empty = emptyState(state.graph.liveOnly && layout.considered > 0
       ? 'No live dependencies'
-      : 'No beads to show');
+      : 'No issues to show');
     if (state.graph.liveOnly && layout.considered > 0) {
       const showAll = document.createElement('button');
       showAll.type = 'button';
@@ -497,7 +550,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
 
   const svg = svgElement('svg', { class: 'graph-svg', role: 'group', 'aria-label': 'Dependency graph' });
   svg.setAttribute('tabindex', '0');
-  const view = { x: 0, y: 0, k: 1 };
+  const viewKey = graphViewKey(layout.nodes, { scope: state.graph.scope, liveOnly: state.graph.liveOnly });
+  const view = state.graphView && state.graphViewKey === viewKey ? { ...state.graphView } : { x: 0, y: 0, k: 1 };
+  const saveView = () => { state.graphView = { ...view }; state.graphViewKey = viewKey; };
   const viewport = svgElement('g', { class: 'graph-viewport' });
   svg.append(viewport);
 
@@ -516,7 +571,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
 
   for (const node of layout.nodes) {
     const issue = node.issue;
-    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(issue.title ?? node.id)}` });
+    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': state.graph.spotlight ? `Spotlight ${String(issue.title ?? node.id)}` : `Open ${String(issue.title ?? node.id)}` });
     if (spotlightActive && node.id === state.graph.focusId) group.classList.add('is-selected');
     if (active && !active.has(node.id)) group.style.opacity = '0.2';
     const title = svgElement('title');
@@ -556,8 +611,13 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     group.append(foreign);
     const activate = () => {
       if (state.graph.spotlight) {
-        state.graph.focusId = node.id;
-        rerender();
+        // First selection spotlights; selecting the focused bead again
+        // (click or Enter/Space) opens it, so the drawer needs no mouse.
+        if (state.graph.focusId === node.id) void openDrawer(node.id);
+        else {
+          state.graph.focusId = node.id;
+          rerender();
+        }
       } else {
         void openDrawer(node.id);
       }
@@ -576,11 +636,16 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     view.x += dx;
     view.y += dy;
     graphApplyTransform(viewport, view);
+    saveView();
   };
-  const fit = () => {
+  const fit = (force = false) => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!(w > 0 && h > 0) || layout.nodes.length === 0) return;
+    if (!force && state.graphView && state.graphViewKey === viewKey) {
+      graphApplyTransform(viewport, view);
+      return;
+    }
     let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
     for (const node of layout.nodes) {
       minX = Math.min(minX, node.x);
@@ -595,8 +660,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
+    saveView();
   };
-  fitRef.fn = fit;
+  fitRef.fn = () => fit(true);
 
   let drag = null;
   let dragged = false;
@@ -627,6 +693,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     event.preventDefault();
     const rect = svg.getBoundingClientRect();
     graphZoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
+    saveView();
   }, { passive: false });
   svg.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 96 : 24;
@@ -635,9 +702,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       case 'ArrowRight': event.preventDefault(); panBy(-step, 0); break;
       case 'ArrowUp': event.preventDefault(); panBy(0, step); break;
       case 'ArrowDown': event.preventDefault(); panBy(0, -step); break;
-      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, 0, 0); break;
-      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, 0, 0); break;
-      case '0': event.preventDefault(); view.x = 0; view.y = 0; view.k = 1; graphApplyTransform(viewport, view); break;
+      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); saveView(); break;
+      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); saveView(); break;
+      case '0': event.preventDefault(); fit(true); break;
       default: break;
     }
   });
@@ -645,7 +712,8 @@ export function renderGraph(container, issues, byId, controlsContainer) {
 
   const legend = document.createElement('div');
   legend.className = 'graph-legend';
-  legend.setAttribute('aria-hidden', 'true');
+  legend.setAttribute('role', 'img');
+  legend.setAttribute('aria-label', 'Edge kinds: blocks, parent-child, related');
   for (const [swatchClass, label] of [
     ['graph-legend-swatch-blocking', 'blocks'],
     ['graph-legend-swatch-parent-child', 'parent-child'],
@@ -664,25 +732,37 @@ export function renderGraph(container, issues, byId, controlsContainer) {
 }
 
 function showFetchError(container, error) {
-  let banner = container.querySelector('.fetch-error');
+  // The banner goes above the columns in the view's flex column, not
+  // inside `.board`, where it would squeeze the columns as a flex item.
+  const host = container.closest?.('.view') ?? container;
+  let banner = host.querySelector('.fetch-error');
   if (!banner) {
     banner = document.createElement('p');
     banner.className = 'fetch-error';
     banner.setAttribute('role', 'alert');
-    container.prepend(banner);
+    host.prepend(banner);
   }
-  banner.textContent = error?.status === 502
-    ? 'The tracker could not be reached.'
-    : 'Could not load issues.';
+  banner.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = error?.status === 502
+    ? 'The tracker could not be reached. Showing the last loaded issues.'
+    : 'Could not load issues. Showing the last loaded issues.';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn';
+  retry.textContent = 'Retry';
+  retry.addEventListener('click', () => { void load(); });
+  banner.append(message, retry);
 }
 
 function clearFetchError(container) {
-  container.querySelector('.fetch-error')?.remove();
+  (container.closest?.('.view') ?? container).querySelector('.fetch-error')?.remove();
 }
 
 const state = {
   api: new BoardApi(),
   issues: [],
+  loaded: false,
   byId: new Map(),
   filters: { q: '', status: '', type: '', epic: '' },
   graph: { scope: '', liveOnly: false, spotlight: false, focusId: null },
@@ -753,14 +833,22 @@ function render() {
   const container = document.getElementById('board');
   if (container) {
     clearFetchError(container);
-    renderBoard(container, state.issues, state.byId, state.filters);
+    if (!state.loaded) {
+      container.replaceChildren(emptyState('Loading issues…'));
+    } else {
+      renderBoard(container, state.issues, state.byId, state.filters);
+    }
   }
   const graphContainer = document.getElementById('graph');
   if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
   const count = document.getElementById('needs-you-count');
-  if (count) count.textContent = String(needsYouCount(state.issues, state.byId));
+  if (count) {
+    const n = needsYouCount(state.issues, state.byId);
+    count.textContent = String(n);
+    count.hidden = n === 0;
+  }
 }
 
 async function load() {
@@ -769,6 +857,9 @@ async function load() {
     const issues = Array.isArray(result) ? result : result?.issues ?? [];
     state.issues = issues;
     state.byId = new Map(issues.map((issue) => [issue.id, issue]));
+    state.loaded = true;
+    const updated = document.getElementById('last-updated');
+    if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     render();
     return true;
   } catch (error) {
@@ -1109,8 +1200,10 @@ async function refreshDrawerAndBoard() {
 
 async function fetchDrawer(id) {
   try {
-    const issue = await state.api.show(id);
-    renderDrawer(issue);
+    const result = await state.api.show(id);
+    // `bd show --json` returns an array of one issue; the Worker may
+    // return the object directly. Render the issue, never the array.
+    renderDrawer(Array.isArray(result) ? result[0] : result?.issues?.[0] ?? result);
     return true;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -1159,7 +1252,7 @@ function renderDrawer(issue) {
   const type = issue?.issue_type ?? issue?.type;
   if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
   if (present(type)) drawer.append(drawerRow('Type', type));
-  if (present(issue?.status)) drawer.append(drawerRow('Status', issue.status));
+  if (present(issue?.status)) drawer.append(drawerRow('Status', statusLabel(issue.status)));
   if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
   if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
   if (present(issue?.created_by)) drawer.append(drawerRow('Created by', issue.created_by));
@@ -1219,24 +1312,47 @@ function renderDrawer(issue) {
   });
   drawer.append(editForm);
 
-  const closeSection = document.createElement('form');
-  closeSection.className = 'form';
-  const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
-  closeSection.append(field('Close reason', reasonInput));
-  const closeButton = document.createElement('button');
-  closeButton.type = 'submit';
-  closeButton.className = 'btn';
-  closeButton.textContent = 'Close issue';
-  closeSection.append(closeButton);
-  closeSection.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const reason = reasonInput.value.trim();
-    await performAction(
-      { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
-      { refresh: async () => { closeOverlays(); await load(); } },
-    );
-  });
-  drawer.append(closeSection);
+  if (issue?.status === 'closed') {
+    const reopen = document.createElement('button');
+    reopen.type = 'button';
+    reopen.className = 'btn';
+    reopen.textContent = 'Reopen issue';
+    reopen.addEventListener('click', async () => {
+      await performAction(
+        { kind: 'update', id: issue.id, body: { status: 'open' } },
+        { refresh: refreshDrawerAndBoard },
+      );
+    });
+    drawer.append(reopen);
+  } else {
+    const closeSection = document.createElement('form');
+    closeSection.className = 'form';
+    const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
+    closeSection.append(field('Close reason', reasonInput));
+    const closeButton = document.createElement('button');
+    closeButton.type = 'submit';
+    closeButton.className = 'btn';
+    closeButton.textContent = 'Close issue';
+    closeSection.append(closeButton);
+    let armed = false;
+    closeSection.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      // Closing is one-way without a reopen, so the first submit only
+      // arms the confirmation; the reason field doubles as the check.
+      if (!armed) {
+        armed = true;
+        closeButton.textContent = 'Confirm close';
+        reasonInput.focus();
+        return;
+      }
+      const reason = reasonInput.value.trim();
+      await performAction(
+        { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
+        { refresh: async () => { closeOverlays(); await load(); } },
+      );
+    });
+    drawer.append(closeSection);
+  }
   if (wasHidden && typeof close.focus === 'function') close.focus();
 }
 
@@ -1254,9 +1370,17 @@ function renderNewForm() {
   const description = document.createElement('textarea');
   description.id = 'new-description';
   body.append(field('Description', description));
-  const type = textInput('new-type', '', 'Type');
+  const type = document.createElement('select');
+  type.id = 'new-type';
+  type.append(new Option('', ''));
+  for (const value of ['task', 'bug', 'feature', 'epic', 'chore', 'decision', 'spike', 'gate']) {
+    type.append(new Option(value, value));
+  }
   body.append(field('Type', type));
-  const priority = textInput('new-priority', '', 'Priority');
+  const priority = document.createElement('select');
+  priority.id = 'new-priority';
+  priority.append(new Option('', ''));
+  for (const value of [0, 1, 2, 3, 4]) priority.append(new Option(`P${value}`, String(value)));
   body.append(field('Priority', priority));
   const labels = textInput('new-labels', '', 'Comma-separated labels');
   body.append(field('Labels', labels));
@@ -1284,6 +1408,7 @@ function renderNewForm() {
     const payload = createBody(values);
     if (!payload.title) {
       showActionError('A title is required.');
+      title.focus();
       return;
     }
     // The refresh runs only on success, so clearing here keeps the
@@ -1363,6 +1488,18 @@ function closeOverlays() {
   state.invoker = undefined;
 }
 
+// The toggle shows the mode it will switch to: moon while light (or
+// system-light), sun while dark.
+function syncThemeIcon() {
+  if (typeof BoardMode === 'undefined') return;
+  const saved = BoardMode.saved();
+  const dark = saved === 'dark' || (saved === 'system' && (globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false));
+  const use = document.querySelector('#theme-toggle use');
+  if (use) use.setAttribute('href', dark ? '#icon-sun' : '#icon-moon');
+  const button = document.getElementById('theme-toggle');
+  if (button) button.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`);
+}
+
 function toggleTheme() {
   if (typeof BoardMode === 'undefined') return;
   const saved = BoardMode.saved();
@@ -1372,6 +1509,7 @@ function toggleTheme() {
     const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     BoardMode.choose(systemDark ? 'light' : 'dark');
   }
+  syncThemeIcon();
 }
 
 function wire() {
@@ -1439,6 +1577,7 @@ function wire() {
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === '/') {
+      if (document.getElementById('board-controls')?.hidden) return;
       event.preventDefault();
       document.getElementById('search')?.focus();
     } else if (event.key === 'n') {
@@ -1453,6 +1592,8 @@ function wire() {
 
 function init() {
   wire();
+  syncThemeIcon();
+  render();
   void load();
   setInterval(() => { void load(); }, REFRESH_INTERVAL_MS);
 }
