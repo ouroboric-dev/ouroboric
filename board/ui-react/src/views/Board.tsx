@@ -237,7 +237,22 @@ export function Board() {
       ) : null}
       {!query.isPending ? <p aria-live="polite" className="mt-2 text-small text-muted">{active ? `${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} active · ${visible.length} of ${issues.length} issues` : `${issues.length} issues`}</p> : null}
 
-      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+      {query.isPending ? (
+        <div className="mt-6" aria-busy="true">
+          <p className="text-muted">Loading issues…</p>
+          <div data-testid="board-skeleton" aria-hidden="true" className="mt-4 flex gap-3 overflow-hidden">
+            {[0, 1, 2].map((column) => (
+              <div key={column} className="w-72 shrink-0 animate-pulse rounded-lg border border-border bg-surface p-3">
+                <div className="h-5 w-24 rounded bg-border" />
+                <div className="mt-4 space-y-2">
+                  <div className="h-20 rounded-md bg-border/60" />
+                  <div className="h-20 rounded-md bg-border/60" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {!query.isPending && !(query.isError && query.data === undefined) && visible.length === 0 && issues.length > 0 && active ? (
         <div className="mt-6">

@@ -166,6 +166,7 @@ describe("Board layout polish (Batch 4)", () => {
     queryState = { data: undefined, isPending: true, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
     renderBoard();
     expect(await screen.findByText("Loading issues…")).toBeInTheDocument();
+    expect(await screen.findByTestId("board-skeleton")).toBeInTheDocument();
     expect(screen.queryByText(/^\d+ issues$/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Show Done \(\d+\)/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show Done" })).toBeInTheDocument();
