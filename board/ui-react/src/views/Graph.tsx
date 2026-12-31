@@ -282,7 +282,7 @@ export function Graph() {
           <select
             id="graph-scope"
             aria-label="Graph scope"
-            className="min-h-11 rounded-md border border-border bg-surface px-3 py-2 text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text"
+            className="min-h-11 rounded-md border border-control-border bg-surface px-3 py-2 text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text"
             value={effectiveScope ?? ""}
             onChange={(event) => changeScope(event.target.value)}
           >
@@ -361,7 +361,7 @@ export function Graph() {
       ) : null}
 
       {!query.isPending ? (
-        <div ref={canvasRef} className="graph-canvas mt-4 h-[560px] w-full overflow-hidden rounded-md border border-border bg-surface" data-testid="graph-canvas">
+        <div ref={canvasRef} className="graph-canvas mt-4 h-[560px] w-full overflow-hidden rounded-md border border-control-border bg-surface" data-testid="graph-canvas">
           {layout.nodes.length === 0 ? (
             <div className="flex h-full flex-col items-start justify-center gap-3 px-6">
               <h2>{liveOnly && layout.considered > 0 ? "No live dependencies" : "No issues to show"}</h2>
@@ -438,7 +438,7 @@ function Edge({ edge, dimmed }: { edge: GraphEdge; dimmed: boolean }) {
       {edge.type === "parent-child" ? (
         <text
           className="graph-edge-label"
-          x={(edge.x1 + edge.x2) / 2} y={(edge.y1 + edge.y2) / 2 - 6}
+          x={(edge.x1 + edge.x2) / 2} y={(edge.y1 + edge.y2) / 2 - 10}
           textAnchor="middle" fill="var(--color-muted)" fontSize={11}
           opacity={dimmed ? 0.45 : undefined}
         >
@@ -469,8 +469,9 @@ function Node({ node, byId, spotlight, selected, dimmed, onActivate, onOpen }: {
       data-id={node.id}
       tabIndex={0}
       role="button"
+      aria-pressed={selected}
       aria-label={spotlight ? `Spotlight ${issue.title ?? node.id}` : `Open ${issue.title ?? node.id}`}
-      opacity={dimmed ? 0.2 : undefined}
+      opacity={dimmed ? 0.45 : undefined}
       onClick={onActivate}
       onDoubleClick={() => { if (spotlight) onOpen(); }}
       onKeyDown={(event) => {
