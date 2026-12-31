@@ -15,6 +15,7 @@ export const COLUMNS = Object.freeze([
 ]);
 
 const BLOCKING_TYPES = new Set(['blocks', 'conditional-blocks', 'waits-for']);
+const LAYERING_TYPES = new Set([...BLOCKING_TYPES, 'parent-child']);
 
 export function blockingDeps(issue, byId) {
   if (!issue || !Array.isArray(issue.dependencies)) return [];
@@ -132,6 +133,111 @@ function dependencyEdges(issue) {
   return edges;
 }
 
+// Normalised dependency records for one issue: `{ dependsOnId, type }`
+// from either record shape (`depends_on_id` / `type` or `id` /
+// `dependency_type`), skipping records without an id.
+function depRecords(issue) {
+  if (!issue || !Array.isArray(issue.dependencies)) return [];
+  const records = [];
+  for (const dep of issue.dependencies) {
+    if (!dep || typeof dep !== 'object') continue;
+    const dependsOnId = dep.depends_on_id ?? dep.id;
+    if (dependsOnId === undefined || dependsOnId === null || dependsOnId === '') continue;
+    records.push({ dependsOnId, type: dep.type ?? dep.dependency_type });
+  }
+  return records;
+}
+
+function isEpic(issue) {
+  return (issue?.issue_type ?? issue?.type) === 'epic';
+}
+
+export function graphDisplayTitle(title) {
+  // Strip parentheticals only, leaving surrounding whitespace untouched.
+  return String(title ?? '').replace(/\([^)]*\)/g, '');
+}
+
+export function graphNodeSize(issue, outside = false) {
+  const lines = Math.max(1, Math.ceil(graphDisplayTitle(issue?.title).length / 16));
+  return { width: 170, height: 82 + 18 * lines + (outside ? 24 : 0) };
+}
+
+export function graphChildren(parentId, issues) {
+  return (issues ?? []).filter((issue) => issue
+    && depRecords(issue).some((dep) => dep.dependsOnId === parentId && dep.type === 'parent-child'));
+}
+
+export function liveOnlyBeads(issues, alwaysVisible = new Set()) {
+  const list = (issues ?? []).filter(Boolean);
+  const always = alwaysVisible instanceof Set ? alwaysVisible : new Set(alwaysVisible ?? []);
+  // Closed beads drop out unless always-visible; epics stay (the
+  // scoped-epic case is covered by alwaysVisible, but a closed epic
+  // is kept on its own in the unscoped view too). The kept set is
+  // the reference for "live" when linking other beads.
+  const live = list.filter((issue) => issue.status !== 'closed' || always.has(issue.id) || isEpic(issue));
+  const liveIds = new Set(live.map((issue) => issue.id));
+  const linkedByNonParentChild = (issue, other) => depRecords(other)
+    .some((dep) => dep.type !== 'parent-child' && dep.dependsOnId === issue.id && liveIds.has(other.id));
+  return live.filter((issue) => {
+    if (always.has(issue.id) || isEpic(issue)) return true;
+    if (depRecords(issue).some((dep) => dep.type !== 'parent-child' && liveIds.has(dep.dependsOnId))) return true;
+    if (depRecords(issue).some((dep) => dep.type === 'parent-child' && liveIds.has(dep.dependsOnId))) return true;
+    if (live.some((other) => other.id !== issue.id && linkedByNonParentChild(issue, other))) return true;
+    return false;
+  });
+}
+
+export function graphNeighborhood(issues, visibleIds, focusId) {
+  const list = (issues ?? []).filter(Boolean);
+  const visible = visibleIds instanceof Set ? visibleIds : new Set(visibleIds ?? []);
+  const byId = new Map(list.map((issue) => [issue.id, issue]));
+  const focus = byId.get(focusId);
+  const all = new Set();
+  const edgeIds = new Set();
+  const upSet = new Set();
+  const downSet = new Set();
+  if (!focus || !visible.has(focusId) || focus.status === 'closed') {
+    return { all, up: 0, down: 0, edgeIds };
+  }
+  const eligible = (issue) => issue && visible.has(issue.id) && issue.status !== 'closed';
+  all.add(focusId);
+  // Upstream: follow flow-type records from a node to its prerequisites.
+  const upstreamQueue = [focusId];
+  const upstreamSeen = new Set([focusId]);
+  for (let head = 0; head < upstreamQueue.length; head += 1) {
+    const current = byId.get(upstreamQueue[head]);
+    for (const dep of depRecords(current)) {
+      if (!BLOCKING_TYPES.has(dep.type)) continue;
+      const target = byId.get(dep.dependsOnId);
+      if (!eligible(target) || upstreamSeen.has(dep.dependsOnId)) continue;
+      upstreamSeen.add(dep.dependsOnId);
+      upSet.add(dep.dependsOnId);
+      all.add(dep.dependsOnId);
+      edgeIds.add(`${current.id}->${dep.dependsOnId}:${dep.type}`);
+      upstreamQueue.push(dep.dependsOnId);
+    }
+  }
+  // Downstream: walk issues holding a flow-type record to the node.
+  const downstreamQueue = [focusId];
+  const downstreamSeen = new Set([focusId]);
+  for (let head = 0; head < downstreamQueue.length; head += 1) {
+    const currentId = downstreamQueue[head];
+    for (const issue of list) {
+      if (!eligible(issue) || downstreamSeen.has(issue.id)) continue;
+      for (const dep of depRecords(issue)) {
+        if (!BLOCKING_TYPES.has(dep.type) || dep.dependsOnId !== currentId) continue;
+        downstreamSeen.add(issue.id);
+        downSet.add(issue.id);
+        all.add(issue.id);
+        edgeIds.add(`${issue.id}->${dep.dependsOnId}:${dep.type}`);
+        downstreamQueue.push(issue.id);
+        break;
+      }
+    }
+  }
+  return { all, up: upSet.size, down: downSet.size, edgeIds };
+}
+
 // The read-only graph scope. With no `epicId` every issue is a node
 // and every dependency record an edge. With `epicId` the nodes are the
 // epic, its descendants and one hop of outside context — issues
@@ -164,8 +270,8 @@ export function graphScope(issues, epicId) {
   return { nodes, edges };
 }
 
-// Layer of each node by longest path from a source, counting only
-// blocking edges. Kahn's algorithm: nodes still in a cycle never reach
+// Layer of each node by longest path from a source, counting
+// blocking and parent-child edges. Kahn's algorithm: nodes still in a cycle never reach
 // indegree zero, so they keep the layer their processed prerequisites
 // gave them (0 when none did) and the walk always terminates.
 export function graphLayers(nodes, edges) {
@@ -181,7 +287,7 @@ export function graphLayers(nodes, edges) {
   const dependents = new Map(ids.map((id) => [id, []]));
   for (const edge of edges ?? []) {
     if (!edge || !seen.has(edge.from) || !seen.has(edge.to)) continue;
-    if (edge.type !== undefined && edge.type !== null && !BLOCKING_TYPES.has(edge.type)) continue;
+    if (edge.type !== undefined && edge.type !== null && !LAYERING_TYPES.has(edge.type)) continue;
     indegree.set(edge.to, indegree.get(edge.to) + 1);
     dependents.get(edge.from).push(edge.to);
   }

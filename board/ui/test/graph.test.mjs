@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphScope, graphLayers } from '../js/model.mjs';
+import { graphScope, graphLayers, liveOnlyBeads, graphNeighborhood, graphDisplayTitle, graphNodeSize, graphChildren } from '../js/model.mjs';
 import { graphLayout } from '../js/page.js';
 
 function issue(overrides = {}) {
@@ -114,6 +114,66 @@ test('graphLayout places prerequisites left of dependents, deterministically', (
   assert.deepEqual(first.edges, [
     { from: 'prereq', to: 'dependent', type: 'blocks', x1: byId.get('prereq').x, y1: byId.get('prereq').y, x2: byId.get('dependent').x, y2: byId.get('dependent').y },
   ]);
+});
+
+test('graphLayers counts parent-child edges for layering', () => {
+  const layers = graphLayers(['parent', 'child'], [{ from: 'parent', to: 'child', type: 'parent-child' }]);
+  assert.equal(layers.get('parent'), 0);
+  assert.equal(layers.get('child'), 1);
+});
+
+test('graphDisplayTitle strips parentheticals', () => {
+  assert.equal(graphDisplayTitle('Fix the thing (see ou-1) now'), 'Fix the thing  now');
+  assert.equal(graphDisplayTitle('Plain title'), 'Plain title');
+  assert.equal(graphDisplayTitle(undefined), '');
+});
+
+test('graphNodeSize reserves height per title line and for the outside chip', () => {
+  assert.deepEqual(graphNodeSize({ title: 'Short' }, false), { width: 170, height: 100 });
+  assert.equal(graphNodeSize({ title: 'x'.repeat(33) }, false).height, 82 + 18 * 3);
+  assert.equal(graphNodeSize({ title: 'Short' }, true).height, 100 + 24);
+});
+
+test('graphChildren returns parent-child children in input order', () => {
+  const issues = [
+    issue({ id: 'c2', dependencies: [{ depends_on_id: 'p', type: 'parent-child' }] }),
+    issue({ id: 'other', dependencies: [{ depends_on_id: 'p', type: 'blocks' }] }),
+    issue({ id: 'c1', dependencies: [{ depends_on_id: 'p', type: 'parent-child' }] }),
+  ];
+  assert.deepEqual(graphChildren('p', issues).map((i) => i.id), ['c2', 'c1']);
+});
+
+test('liveOnlyBeads drops closed and unlinked beads, keeps epics and linked work', () => {
+  const issues = [
+    issue({ id: 'done', status: 'closed' }),
+    issue({ id: 'lonely', status: 'open' }),
+    issue({ id: 'epic', issue_type: 'epic', status: 'closed' }),
+    issue({ id: 'work', status: 'open', dependencies: [{ depends_on_id: 'prereq', type: 'blocks' }] }),
+    issue({ id: 'prereq', status: 'open' }),
+    issue({ id: 'kid', status: 'open', dependencies: [{ depends_on_id: 'epic', type: 'parent-child' }] }),
+  ];
+  assert.deepEqual(liveOnlyBeads(issues).map((i) => i.id), ['epic', 'work', 'prereq', 'kid']);
+});
+
+test('liveOnlyBeads keeps an always-visible closed bead', () => {
+  const issues = [issue({ id: 'epic', issue_type: 'epic', status: 'closed' })];
+  assert.deepEqual(liveOnlyBeads(issues, new Set(['epic'])).map((i) => i.id), ['epic']);
+});
+
+test('graphNeighborhood walks flow types only and excludes closed beads', () => {
+  const issues = [
+    issue({ id: 'a', status: 'open' }),
+    issue({ id: 'b', status: 'open', dependencies: [{ depends_on_id: 'a', type: 'blocks' }] }),
+    issue({ id: 'c', status: 'open', dependencies: [{ depends_on_id: 'b', type: 'parent-child' }] }),
+    issue({ id: 'd', status: 'closed', dependencies: [{ depends_on_id: 'b', type: 'blocks' }] }),
+    issue({ id: 'e', status: 'open', dependencies: [{ depends_on_id: 'b', type: 'blocks' }] }),
+  ];
+  const visible = new Set(issues.map((i) => i.id));
+  const focus = graphNeighborhood(issues, visible, 'b');
+  assert.deepEqual([...focus.all].sort(), ['a', 'b', 'e']);
+  assert.equal(focus.up, 1);
+  assert.equal(focus.down, 1);
+  assert.deepEqual([...focus.edgeIds].sort(), ['b->a:blocks', 'e->b:blocks']);
 });
 
 test('graphLayers terminates on a two-node cycle', () => {
