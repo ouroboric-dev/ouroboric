@@ -62,7 +62,11 @@ export function Issue({ id }: { id: string }) {
   const issue = query.data;
 
   function goBack() {
-    if (typeof window !== "undefined" && window.history.length > 1) window.history.back();
+    // Only walk history when it came from inside the board: a deep
+    // link opened from elsewhere must not send the guest away.
+    const sameOrigin = typeof window !== "undefined" && typeof document !== "undefined"
+      && document.referrer.startsWith(window.location.origin);
+    if (typeof window !== "undefined" && window.history.length > 1 && sameOrigin) window.history.back();
     else void navigate({ to: "/" });
   }
 
@@ -77,8 +81,11 @@ export function Issue({ id }: { id: string }) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-6">
         <h1 className="font-heading text-h1 leading-heading">Task</h1>
-        <p className="mt-4">{message}</p>
-        <Button type="button" variant="outline" className="mt-4" onClick={goBack}>Back</Button>
+        <p role="alert" className="mt-4">{message}</p>
+        <div className="mt-4 flex gap-2">
+          <Button type="button" variant="outline" onClick={() => { void query.refetch(); void listQuery.refetch(); }}>Retry</Button>
+          <Button type="button" variant="outline" onClick={goBack}>Back</Button>
+        </div>
       </main>
     );
   }

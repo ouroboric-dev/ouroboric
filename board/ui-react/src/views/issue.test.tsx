@@ -70,6 +70,7 @@ describe("Issue record page", () => {
     second.unmount();
     issueState = { data: undefined, isPending: false, isError: true, error: new ApiError(500) };
     renderIssue("nope");
-    expect(await screen.findByText("Could not load this issue")).toBeInTheDocument();
+    expect(await screen.findByText(/The tracker returned an error \(500\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });
