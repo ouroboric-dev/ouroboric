@@ -159,7 +159,8 @@ export function graphDisplayTitle(title) {
 
 export function graphNodeSize(issue, outside = false) {
   const lines = Math.max(1, Math.ceil(graphDisplayTitle(issue?.title).length / 16));
-  return { width: 170, height: 82 + 18 * lines + (outside ? 24 : 0) };
+  // +18 for the status · type meta line under the title.
+  return { width: 170, height: 100 + 18 * lines + (outside ? 24 : 0) };
 }
 
 export function graphChildren(parentId, issues) {
@@ -469,6 +470,9 @@ export function filterIssues(issues, filters) {
         issue.title,
         issue.id,
         issue.assignee ?? issue.owner,
+        issue.description,
+        issue.notes,
+        issue.parent,
         ...(Array.isArray(issue.labels) ? issue.labels : []),
       ];
       if (!haystacks.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle))) return false;
