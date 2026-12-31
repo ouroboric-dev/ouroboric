@@ -40,7 +40,7 @@ describe("Shell New issue wiring", () => {
     renderShell();
     const logo = await screen.findByAltText("Ouroboric");
     expect(logo).toHaveClass("logo");
-    const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+    const css = readFileSync(`${process.cwd()}/src/index.css`, "utf8");
     expect(css).toMatch(/\.logo\s*\{[^}]*height:\s*36px;/);
   });
 
