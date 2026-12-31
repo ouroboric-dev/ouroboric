@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, parseIssueHash, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -236,6 +236,16 @@ test('a derived-blocked card resolves to the blocked tone, not its raw status to
   assert.equal(effectiveStatus(issue({ status: 'blocked' }), byId), 'blocked');
   assert.equal(effectiveStatus(blocker, byId), 'open');
   assert.equal(effectiveStatus(issue({ status: 'closed' }), byId), 'closed');
+});
+
+test('parseIssueHash extracts the issue id from an issue hash only', () => {
+  assert.equal(parseIssueHash('#/issue/ou-9s6.6'), 'ou-9s6.6');
+  assert.equal(parseIssueHash('#/issue/ou-1'), 'ou-1');
+  assert.equal(parseIssueHash('#/issue/'), null);
+  assert.equal(parseIssueHash('#'), null);
+  assert.equal(parseIssueHash(''), null);
+  assert.equal(parseIssueHash('#/graph'), null);
+  assert.equal(parseIssueHash(undefined), null);
 });
 
 test('statusTone uses the pinned mapping and never crit', () => {

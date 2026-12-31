@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, blockingDeps, columnOf, displayStatus, epicDescendantProgress, epicProgress, epicTree, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, isOrphan, needsYou } from './model.mjs';
+import { COLUMNS, ancestorChain, blockingDeps, childrenOf, columnOf, displayStatus, epicDescendantProgress, epicProgress, epicTree, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, isOrphan, issueDependencies, needsYou } from './model.mjs';
 
 export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
@@ -594,6 +594,174 @@ export function renderEpics(container, issues, byId) {
   else renderEpicsIndex(container, list);
 }
 
+// The deep link for one issue: `#/issue/<id>`. Anything else — an
+// empty id, a bare `#`, another view — is not an issue hash.
+export function parseIssueHash(hash) {
+  if (typeof hash !== 'string') return null;
+  const match = /^#\/issue\/([^/]+)$/.exec(hash);
+  return match && match[1] ? match[1] : null;
+}
+
+function issueSection(title) {
+  const section = document.createElement('section');
+  section.className = 'issue-section';
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  section.append(heading);
+  return section;
+}
+
+function issueLink(entry, extra) {
+  const link = document.createElement('a');
+  link.className = 'issue-link';
+  link.href = `#/issue/${entry.id}`;
+  link.textContent = present(entry.title) ? `${entry.title} (${entry.id})` : String(entry.id);
+  if (extra) link.append(document.createTextNode(` · ${extra}`));
+  return link;
+}
+
+export function renderIssuePage(container, issue, issues, byId) {
+  container.replaceChildren();
+  if (!issue) return;
+  const page = document.createElement('div');
+  page.className = 'issue-page';
+
+  const crumbs = document.createElement('nav');
+  crumbs.className = 'breadcrumb';
+  crumbs.setAttribute('aria-label', 'Breadcrumb');
+  const ancestors = [...ancestorChain(issue, byId)].reverse();
+  ancestors.forEach((ancestor, index) => {
+    const link = document.createElement('a');
+    link.className = 'breadcrumb-link';
+    link.href = `#/issue/${ancestor.id}`;
+    link.textContent = ancestor.title ?? String(ancestor.id);
+    crumbs.append(link);
+    if (index < ancestors.length - 1) {
+      const separator = document.createElement('span');
+      separator.setAttribute('aria-hidden', 'true');
+      separator.textContent = '/';
+      crumbs.append(separator);
+    }
+  });
+  if (ancestors.length) {
+    const separator = document.createElement('span');
+    separator.setAttribute('aria-hidden', 'true');
+    separator.textContent = '/';
+    crumbs.append(separator);
+  }
+  const current = document.createElement('span');
+  current.setAttribute('aria-current', 'page');
+  current.textContent = issue.title ?? String(issue.id);
+  crumbs.append(current);
+  page.append(crumbs);
+
+  const title = document.createElement('h2');
+  title.className = 'issue-title';
+  title.textContent = issue.title ?? String(issue.id);
+  page.append(title);
+
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'btn';
+  edit.textContent = 'Edit';
+  edit.addEventListener('click', () => { void openDrawer(issue.id); });
+  page.append(edit);
+
+  const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
+    || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
+  if (isGate) {
+    const banner = document.createElement('p');
+    banner.className = 'drawer-gate-note';
+    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it. Ask the operator to decide it in the factory run; flagging it here does not pause the build.';
+    page.append(banner);
+  }
+
+  const type = issue?.issue_type ?? issue?.type;
+  const facts = document.createElement('div');
+  facts.className = 'issue-facts';
+  if (present(issue?.id)) facts.append(drawerRow('ID', issue.id));
+  if (present(type)) facts.append(drawerRow('Type', typeLabel(type)));
+  if (present(issue?.status)) facts.append(drawerRow('Status', displayStatus(effectiveStatus(issue, byId))));
+  if (present(issue?.priority)) facts.append(drawerRow('Priority', priorityLabel(issue.priority)));
+  if (present(issue?.assignee ?? issue?.owner)) facts.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
+  if (present(issue?.created_at)) facts.append(drawerRow('Created', relativeTime(issue.created_at)));
+  if (present(issue?.updated_at)) facts.append(drawerRow('Updated', relativeTime(issue.updated_at)));
+  if (present(issue?.started_at)) facts.append(drawerRow('Started', relativeTime(issue.started_at)));
+  if (present(issue?.closed_at)) facts.append(drawerRow('Closed', relativeTime(issue.closed_at)));
+  if (facts.childNodes.length) page.append(facts);
+
+  if (type === 'epic') {
+    const progress = epicDescendantProgress(issue.id, issues ?? []);
+    const line = document.createElement('p');
+    line.className = 'issue-progress';
+    line.textContent = `${progress.closed}/${progress.total} descendants closed`;
+    page.append(line);
+    if (progress.total > 0) page.append(epicProgressBar(progress));
+  }
+
+  if (present(issue?.description)) {
+    const section = issueSection('Description');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(issue.description);
+    section.append(prose);
+    page.append(section);
+  }
+  if (present(issue?.notes)) {
+    const section = issueSection('Notes');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(issue.notes);
+    section.append(prose);
+    page.append(section);
+  }
+
+  const { blockers, dependents } = issueDependencies(issue, issues ?? []);
+  if (blockers.length) {
+    const section = issueSection('Blockers');
+    const list = document.createElement('ul');
+    list.className = 'issue-dep-list';
+    for (const blocker of blockers) {
+      const item = document.createElement('li');
+      item.append(issueLink(blocker, depKindLabel(blocker.kind)));
+      list.append(item);
+    }
+    section.append(list);
+    page.append(section);
+  }
+  if (dependents.length) {
+    const section = issueSection('Dependents');
+    const list = document.createElement('ul');
+    list.className = 'issue-dep-list';
+    for (const dependent of dependents) {
+      const item = document.createElement('li');
+      item.append(issueLink(dependent, present(dependent.status) ? displayStatus(dependent.status) : depKindLabel(dependent.kind)));
+      list.append(item);
+    }
+    section.append(list);
+    page.append(section);
+  }
+
+  const children = childrenOf(issue.id, issues ?? []);
+  if (children.length) {
+    const section = issueSection('Children');
+    for (const child of children) section.append(taskRowElement(child, byId));
+    page.append(section);
+  }
+
+  const { closeReason } = drawerFields(issue);
+  if (present(closeReason)) {
+    const section = issueSection('Close reason');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(closeReason);
+    section.append(prose);
+    page.append(section);
+  }
+
+  container.append(page);
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function svgElement(tag, attrs = {}) {
@@ -1170,7 +1338,13 @@ const state = {
   filters: { q: '', status: '', type: '', priority: '', epic: '' },
   graph: { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false },
   view: 'board',
+  lastView: 'board',
   epicsId: undefined,
+  issueId: undefined,
+  issueShowAttemptedFor: undefined,
+  issueShowInFlightFor: undefined,
+  issueShowFailedFor: undefined,
+  issueShowFailure: undefined,
   drawerId: undefined,
 };
 
@@ -1269,6 +1443,29 @@ function render() {
       renderEpics(epicsContainer, state.issues, state.byId);
     }
   }
+  const issueContainer = document.getElementById('issue-page');
+  if (issueContainer && present(state.issueId)) {
+    const known = state.byId instanceof Map ? state.byId.get(state.issueId)
+      : state.issues.find((entry) => entry && String(entry.id) === String(state.issueId));
+    const heading = document.querySelector('.page-head h1');
+    if (known) {
+      if (heading) heading.textContent = known.title ?? 'Task';
+      state.issueShowAttemptedFor = undefined;
+      state.issueShowFailedFor = undefined;
+      renderIssuePage(issueContainer, known, state.issues, state.byId);
+    } else if (!state.loaded) {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState(state.loadFailed ? 'Could not load issues' : 'Loading issues…'));
+    } else if (state.issueShowFailedFor === state.issueId) {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState(
+        state.issueShowFailure === 404 ? `Issue not found: ${state.issueId}` : 'Could not load this issue'));
+    } else {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState('Loading issue…'));
+      void fetchIssuePage(state.issueId);
+    }
+  }
   const count = document.getElementById('needs-you-count');
   if (count) {
     const n = needsYouCount(state.issues, state.byId);
@@ -1278,6 +1475,37 @@ function render() {
   if (focusKey) {
     const replacement = document.querySelector(focusKey);
     if (replacement && replacement !== active) replacement.focus({ preventScroll: true });
+  }
+}
+
+// The dedicated page falls back to `api.show` only when the id is
+// absent from the loaded list, and only once per id: the loading
+// state is shown first, then not-found on 404, an error otherwise.
+async function fetchIssuePage(id) {
+  if (state.issueShowAttemptedFor === id || state.issueShowInFlightFor === id) return;
+  state.issueShowAttemptedFor = id;
+  state.issueShowInFlightFor = id;
+  try {
+    const result = await state.api.show(id);
+    if (state.issueId !== id) return;
+    const issue = Array.isArray(result) ? result[0] : result?.issues?.[0] ?? result;
+    if (!issue) {
+      state.issueShowFailedFor = id;
+      state.issueShowFailure = 404;
+      render();
+      return;
+    }
+    const container = document.getElementById('issue-page');
+    const heading = document.querySelector('.page-head h1');
+    if (heading) heading.textContent = issue?.title ?? 'Task';
+    if (container) renderIssuePage(container, issue, state.issues, state.byId);
+  } catch (error) {
+    if (state.issueId !== id) return;
+    state.issueShowFailedFor = id;
+    state.issueShowFailure = error instanceof ApiError ? error.status : undefined;
+    render();
+  } finally {
+    if (state.issueShowInFlightFor === id) state.issueShowInFlightFor = undefined;
   }
 }
 
@@ -2224,7 +2452,7 @@ function renderNewForm() {
 // graph, and neither on Needs You (it is built unfiltered).
 export function viewControls(view) {
   if (view === 'graph') return { board: false, graph: true };
-  if (view === 'needs-you' || view === 'epics') return { board: false, graph: false };
+  if (view === 'needs-you' || view === 'epics' || view === 'issue') return { board: false, graph: false };
   return { board: true, graph: false };
 }
 
@@ -2233,15 +2461,34 @@ const VIEW_SUBTITLES = {
   graph: 'How issues depend on each other. Read-only: scope to an epic to read the layers.',
   'needs-you': 'Gates and flags waiting on a human decision. The board shows them; decisions happen in the factory run.',
   epics: 'Epics and everything under them. Open an epic to see its tree, grouped by status.',
+  issue: 'One issue, in full.',
 };
 
 function showView(view) {
+  if (view !== 'issue') {
+    state.lastView = view;
+    if (present(state.issueId)) {
+      state.issueId = undefined;
+      state.issueShowAttemptedFor = undefined;
+      state.issueShowFailedFor = undefined;
+      if (typeof location !== 'undefined' && parseIssueHash(location.hash)) location.hash = '';
+    }
+  }
   state.view = view;
   const heading = document.querySelector('.page-head h1');
-  if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : view === 'epics' ? 'Epics' : 'Board';
+  if (heading) {
+    if (view === 'issue') {
+      const known = present(state.issueId)
+        && (state.byId instanceof Map ? state.byId.get(state.issueId)
+          : state.issues.find((entry) => entry && String(entry.id) === String(state.issueId)));
+      heading.textContent = known?.title ?? 'Task';
+    } else {
+      heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : view === 'epics' ? 'Epics' : 'Board';
+    }
+  }
   const sub = document.getElementById('page-head-sub');
   if (sub) sub.textContent = VIEW_SUBTITLES[view] ?? VIEW_SUBTITLES.board;
-  for (const name of ['board', 'graph', 'needs-you', 'epics']) {
+  for (const name of ['board', 'graph', 'needs-you', 'epics', 'issue']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
   }
@@ -2496,8 +2743,32 @@ function wire() {
   }
 }
 
+// Hash routing for the dedicated task page. The drawer is untouched:
+// render() rebuilds only the view panels, never the drawer.
+function applyIssueHash() {
+  const id = typeof location !== 'undefined' ? parseIssueHash(location.hash) : null;
+  if (id) {
+    state.issueId = id;
+    state.issueShowAttemptedFor = undefined;
+    state.issueShowFailedFor = undefined;
+    showView('issue');
+    render();
+  } else if (present(state.issueId)) {
+    state.issueId = undefined;
+    showView(state.lastView ?? 'board');
+    render();
+  }
+}
+
 function init() {
   wire();
+  if (typeof window !== 'undefined') window.addEventListener('hashchange', applyIssueHash);
+  else if (typeof globalThis !== 'undefined' && typeof globalThis.addEventListener === 'function') globalThis.addEventListener('hashchange', applyIssueHash);
+  const initialIssueId = typeof location !== 'undefined' ? parseIssueHash(location.hash) : null;
+  if (initialIssueId) {
+    state.issueId = initialIssueId;
+    showView('issue');
+  }
   syncThemeIcon();
   render();
   void load();

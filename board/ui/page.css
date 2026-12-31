@@ -239,6 +239,18 @@ h3 { font-size: var(--text-h3); }
 .task-row-meta { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .dimmed { opacity: 0.65; }
 
+/* The dedicated task page at #/issue/<id>, on the panel surface. */
+#view-issue { overflow-y: auto; }
+#issue-page { flex: 1; min-height: 0; }
+.issue-page { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.breadcrumb a.breadcrumb-link { color: var(--color-accent-text); text-decoration: none; }
+.issue-title { overflow-wrap: anywhere; }
+.issue-facts { display: grid; gap: var(--space-1); }
+.issue-section { display: grid; gap: var(--space-1); align-content: start; }
+.issue-prose { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.issue-dep-list { display: grid; gap: var(--space-1); list-style: none; padding: 0; }
+.issue-dep-list a { color: var(--color-accent-text); overflow-wrap: anywhere; }
+
 /* A drop target is the one place orange marks an affordance, not a
    status: the accent border only, on the column's own surface. */
 .column.drop-target { border-color: var(--color-accent); }
