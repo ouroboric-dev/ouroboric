@@ -102,8 +102,8 @@ the file and line. It only notes, and does not fail, each Docker Hub image of a 
 its scope: one record covers every Docker Hub job image of such a repo, not one image. The check reads no other
 exceptions file. It is not a default check and reports until every repo passes. Still to build: `scripts/check-repos.sh --check services` will read every
 `compose.yaml` against the runtime realm's pack (today it compares three copies of the services' versions); for a
-product outside Ouroboric's organisation, `check-standards` will check the rule, and Odin will check it when a
-pointer moves. The runtime realm's service images (postgres and seaweedfs) are on `docker.io` today; moving them to
+product outside Ouroboric's organisation, a check in the product's own `lint`, beside `check-layers`, will check the
+rule, and Odin will check it when a pointer moves. The runtime realm's service images (postgres and seaweedfs) are on `docker.io` today; moving them to
 the AWS copy is a separate change in that realm, once the registry is checked to carry both digests.
 
 ## OU-WI-06 (MUST) make check runs every check the factory judges the repo by

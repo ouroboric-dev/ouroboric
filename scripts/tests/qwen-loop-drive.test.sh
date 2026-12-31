@@ -126,8 +126,8 @@ check "fake implementer commits landed (2 tasks + 1 fix)" eval '[ "$(git -C "$R1
 check "criteria.txt includes indented plan criteria" eval 'grep -q "indented criterion works" "$T/run1/criteria.txt"'
 check "precheck.log stamps the reviewed HEAD, not the base" eval \
   'head -1 "$T/run1/precheck.log" | grep -qE "^HEAD [0-9a-f]{40}$" && ! head -1 "$T/run1/precheck.log" | grep -q "$BASE1"'
-check "implementer prompt carries the check-standards env fact" eval 'grep -q "check-standards" "$T/run1/task-01-prompt.txt" && grep -q "pre-commit run --files" "$T/run1/task-01-prompt.txt"'
-check "env facts slug is well-formed for a local origin" eval 'grep -q -- "--repo local/r1" "$T/run1/env-facts.md" && ! grep -q "unknown-local" "$T/run1/env-facts.md"'
+check "implementer prompt carries the check-layers env fact" eval 'grep -q "check-layers fails on a local-path origin" "$T/run1/task-01-prompt.txt" && grep -q "SKIP=check-layers pre-commit run --files" "$T/run1/task-01-prompt.txt"'
+check "env facts say that check-layers did not run, and name no unknown flag" eval 'grep -q "say in your report that check-layers did not run" "$T/run1/env-facts.md" && ! grep -qe "--repo" "$T/run1/env-facts.md"'
 check "precheck log records per-check durations" eval 'grep -qE "fast-check dur=[0-9]+s" "$T/run1/precheck.log" && grep -qE "tools-check dur=[0-9]+s" "$T/run1/precheck.log"'
 check "implementer prompt forbids the full suite inside the dispatch" eval 'grep -q "Do NOT run the full suite" "$T/run1/task-01-prompt.txt"'
 check "review prompts state the shell boundary" eval 'grep -q "Shell is denied" "$T/run1/stage4-spec-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage4-quality-prompt.txt" && grep -q "Shell is denied" "$T/run1/stage7-prompt.txt"'

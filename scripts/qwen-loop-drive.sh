@@ -252,11 +252,8 @@ else
   IN_FILES="$out/packet.txt" OUT_FILES="$out/packet.txt" \
     manifest_add "0-packet" "driver" "-" "-" "$(( $(now) - stage0_start ))" "attempts=1" "packet copied; base $base_sha"
 fi
-origin_url="$(git remote get-url origin 2>/dev/null || true)"
-repo_slug="$(printf '%s' "$origin_url" | sed -nE 's#.*github\.com[:/]([^/]+/[^/]+?)(\.git)?$#\1#p')"
-[ -n "$repo_slug" ] || repo_slug="local/$(basename "$PWD")"
-printf '%s\n' "Environment facts: pre-commit's check-standards hook fails on local-path origins ('cannot tell which repo . is') — environmental, not your change; verify with: pre-commit run --files <changed-files> --repo $repo_slug (when the hook fails that way) and say so in your report." > "$out/env-facts.md"
-ENV_LINE="Environment facts: read $out/env-facts.md first; if check-standards fails on a local-path origin, verify with: pre-commit run --files <changed-files> --repo $repo_slug."
+printf '%s\n' "Environment facts: pre-commit's check-layers hook exits 2 when origin is a local path, because it cannot tell which repository this is. That is the environment, not your change. Verify with: SKIP=check-layers pre-commit run --files <changed-files>, and say in your report that check-layers did not run." > "$out/env-facts.md"
+ENV_LINE="Environment facts: read $out/env-facts.md first; if check-layers fails on a local-path origin, verify with: SKIP=check-layers pre-commit run --files <changed-files>."
 [ -n "$fast_check" ] || { echo "--fast-check is required (the targeted shard command, e.g. 'SHARD=dm bash scripts/tests/brand.test.sh')" >&2; exit 2; }
 
 # ---------- Stages 1-2: plan + plan review (full mode) ----------

@@ -36,8 +36,10 @@ level that owns the rule and approved by its owner (see [OU-UR-01](urd/README.md
 A change to a standard stops for a person. In a factory run, `standards/**` is in every baseline, so the run stops
 at `guardrail-change`. On GitHub, the pull request template asks: "Does this loosen any rule above?"
 
-`check-standards` checks these rules in every repo's `lint`: rule headings, data files that merge one way,
-exceptions and the chain. In an umbrella, it also checks each child it lists, at its pinned commit.
+Each repo names the level above it in `.ygg/guardrails/hierarchy.yaml`, and that level lists the repo as a child.
+The hook `check-layers` checks in every repo's `lint` the rule headings, the data files that merge one way, the
+exceptions and that link. In the two umbrellas' `lint`, and each day from the company, it also checks every repo
+below, at its `main`, and each of the umbrella's own submodules at its pinned commit too.
 
 ## Rules have stable IDs
 

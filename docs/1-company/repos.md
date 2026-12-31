@@ -31,7 +31,7 @@ ouroboric/                                L0  company umbrella = instance umbrel
 │  ├─ docs.md                             the docs standard
 │  └─ writing.md                          the writing styles
 ├─ docs/                                  company docs: charter, journal [U], research, branding
-├─ scripts/                               operator scripts, check-standards among them
+├─ scripts/                               operator scripts; lint runs check-layers
 └─ products/
    └─ yggdrasil/                          L1  the factory
       ├─ umbrella.yaml                    its children: the paths below

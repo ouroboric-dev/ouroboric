@@ -403,6 +403,10 @@ exception at a lower level can't excuse a rule from a higher one.
 
 ### 9.5 Where the checks run
 
+> **Note (2026-12-31):** the chain now comes from each repo's `.ygg/guardrails/hierarchy.yaml`, not from the
+> "Standards" list of its `AGENTS.md`. Gungnir's hook `check-layers` checks it, in place of `check-standards`
+> ([the layers design](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/1-product/design/2026-12-23-layers-design.md)).
+
 - **In every repo's CI:** one `check-standards` script in `ouroboric/scripts`, with its test, runs in the `lint`
   job of the base CI (`scripts/templates/ci/`). It reads the chain above the repo.
 - **In factory runs:** the same checks join the check ladder, beside the docs rung that already runs the docs

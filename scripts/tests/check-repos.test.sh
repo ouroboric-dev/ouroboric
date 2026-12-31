@@ -551,7 +551,7 @@ check "images, a CRLF workflow with public.ecr.aws: PASS" pass_ "$(wcheck images
 check "images, localhost:5000/x is a registry host: PASS" pass_ "$(wcheck images img-localhost)"
 out="$(wcheck images img-dstep)"
 check "images, uses: docker://docker.io/... is a NOTE, ghcr is not: PASS" bash -c "[ \"\${1%% *}\" = PASS ] && grep -q 'NOTE' <<<\"\$1\" && grep -q 'ci.yml:7' <<<\"\$1\" && ! grep -q 'ci.yml:8' <<<\"\$1\"" _ "$out"
-# exceptions: Ouroboric's file only; expires is the last day covered; the shapes check_standards.py reads
+# exceptions: Ouroboric's file only; expires is the last day covered; the shape of an exception (OU-UR-01)
 exc() { # <id> <scope text> <expires text>
   printf -- '- id: %s\n  rule: OU-WI-05\n  scope: %s\n  expires: %s\n' "$1" "$2" "$3"; }
 TODAY="$(date +%F)"; YDAY="$(date -d yesterday +%F)"

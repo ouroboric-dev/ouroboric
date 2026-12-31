@@ -177,37 +177,36 @@ caseup6() { [ "$cu" = 0 ]; }
 check "--check --upgrade writes nothing and passes" caseup6
 
 # --add: append pieces to an existing config, and touch nothing else.
-cat > "$T/standards.yaml" <<'PIECE'
-  - repo: https://github.com/ouroboric-dev/ouroboric
-    rev: v0.1.0
+cat > "$T/actions.yaml" <<'PIECE'
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
     hooks:
-      - id: check-standards
-        args: [--root, ouroboric-dev/ouroboric]
+      - id: actionlint
 PIECE
-check "the standards piece is the one the brief gives" cmp -s "$T/standards.yaml" "$PIECES/standards.yaml"
+check "the actions piece is the one the brief gives" cmp -s "$T/actions.yaml" "$PIECES/actions.yaml"
 mkdir "$T/ad1" "$T/ad2" "$T/ad3" "$T/ad4" "$T/ad5"
 "$S" --org ouroboric-dev --ci reuse "$T/ad1"
 cp "$T/ad1/.pre-commit-config.yaml" "$T/ad1.before"
 cp "$T/ad1/.pre-commit-config.yaml" "$T/ad2/.pre-commit-config.yaml"
-"$S" --org ouroboric-dev --add standards "$T/ad2"; rca1=$?
+"$S" --org ouroboric-dev --add actions "$T/ad2"; rca1=$?
 caseadd1() {
   [ "$rca1" = 0 ] && [ "$(files "$T/ad2")" = "./.pre-commit-config.yaml " ] &&
-    cmp -s <(cat "$T/ad1.before" "$PIECES/standards.yaml") "$T/ad2/.pre-commit-config.yaml"
+    cmp -s <(cat "$T/ad1.before" "$PIECES/actions.yaml") "$T/ad2/.pre-commit-config.yaml"
 }
-check "--add standards appends exactly the piece's lines, and writes nothing else" caseadd1
+check "--add actions appends exactly the piece's lines, and writes nothing else" caseadd1
 cp "$T/ad2/.pre-commit-config.yaml" "$T/ad2.before"
-"$S" --org ouroboric-dev --add standards "$T/ad2" 2>/dev/null; rca2=$?
+"$S" --org ouroboric-dev --add actions "$T/ad2" 2>/dev/null; rca2=$?
 caseadd2() { [ "$rca2" = 2 ] && cmp -s "$T/ad2.before" "$T/ad2/.pre-commit-config.yaml"; }
-check "a second --add standards: exit 2, the file byte for byte" caseadd2
-"$S" --org ouroboric-dev --add standards "$T/ad3" 2>/dev/null; rca3=$?
+check "a second --add actions: exit 2, the file byte for byte" caseadd2
+"$S" --org ouroboric-dev --add actions "$T/ad3" 2>/dev/null; rca3=$?
 caseadd3() { [ "$rca3" = 2 ] && empty "$T/ad3"; }
 check "--add on a folder without the config: exit 2, nothing written" caseadd3
-"$S" --org ouroboric-dev --add standards --upgrade "$T/ad2" 2>/dev/null; rca4=$?
-"$S" --org ouroboric-dev --add standards --ci reuse "$T/ad2" 2>/dev/null; rca5=$?
+"$S" --org ouroboric-dev --add actions --upgrade "$T/ad2" 2>/dev/null; rca4=$?
+"$S" --org ouroboric-dev --add actions --ci reuse "$T/ad2" 2>/dev/null; rca5=$?
 caseadd4() { [ "$rca4$rca5" = 22 ] && cmp -s "$T/ad2.before" "$T/ad2/.pre-commit-config.yaml"; }
 check "--add refuses --upgrade and --ci" caseadd4
 "$S" --org ouroboric-dev --add nope "$T/ad1" 2>/dev/null; rca6=$?
-"$S" --org ouroboric-dev --add standards,,reuse "$T/ad1" 2>/dev/null; rca7=$?
+"$S" --org ouroboric-dev --add actions,,reuse "$T/ad1" 2>/dev/null; rca7=$?
 caseadd5() { [ "$rca6$rca7" = 22 ] && cmp -s "$T/ad1.before" "$T/ad1/.pre-commit-config.yaml"; }
 check "--add with an unknown piece or an empty item: exit 2, nothing written" caseadd5
 # A piece's file that already exists blocks the append; a piece file is copied when free.
@@ -225,8 +224,12 @@ cp "$T/ad4.before" "$T/ad5/.pre-commit-config.yaml"
 ADD_CI_PIECES="$T/addf" "$S" --org ouroboric-dev --add fl "$T/ad5"; rca9=$?
 caseadd7() { [ "$rca9" = 0 ] && [ "$(cat "$T/ad5/x.cfg")" = shipped ] && [ "$(repos "$T/ad5")" = "other a " ]; }
 check "--add copies the piece's files" caseadd7
-"$S" --org ouroboric-dev --add standards --check; rca10=$?
+"$S" --org ouroboric-dev --add actions --check; rca10=$?
 check "--check validates --add's pieces" [ "$rca10" = 0 ]
+# The piece of the script that check-layers replaced is gone.
+"$S" --org ouroboric-dev --add standards "$T/ad1" 2>"$T/gone.err"; rca11=$?
+casegone() { [ "$rca11" = 2 ] && grep -qw standards "$T/gone.err" && [ ! -e "$PIECES/standards.yaml" ] && cmp -s "$T/ad1.before" "$T/ad1/.pre-commit-config.yaml"; }
+check "no piece named standards" casegone
 
 # The layers piece: check-layers with the repository's own parent in place of the piece's one mark.
 cat > "$T/layers.yaml" <<'PIECE'
