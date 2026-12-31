@@ -88,6 +88,7 @@
 <div class="shell">
   <aside class="sidebar">
     <nav class="views" aria-label="Views">
+      <button type="button" class="view-btn" data-view="epics">Epics</button>
       <button type="button" class="view-btn" data-view="board" aria-current="page">Board</button>
       <button type="button" class="view-btn" data-view="graph">Graph</button>
       <button type="button" class="view-btn" data-view="needs-you">Needs You <span class="view-count" id="needs-you-count"></span></button>
@@ -113,14 +114,20 @@
       </div>
       <div class="board" id="board"></div>
     </section>
+    <section class="view" id="view-epics" aria-label="Epics" hidden>
+      <div id="epics" class="panel"></div>
+    </section>
     <section class="view" id="view-graph" aria-label="Graph" hidden>
       <div class="panel" id="graph"></div>
     </section>
     <section class="view" id="view-needs-you" aria-label="Needs You" hidden>
       <div class="panel" id="needs-you"></div>
     </section>
+    <section class="view" id="view-issue" aria-label="Issue" hidden>
+      <div id="issue-page"></div>
+    </section>
     <footer class="page-foot">
-      <p>Keyboard: <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> Board / Graph / Needs You · <kbd>/</kbd> search (try an ID) · <kbd>n</kbd> new issue · <kbd>r</kbd> refresh · <kbd>t</kbd> theme · <kbd>Esc</kbd> close. Drag cards, or press Enter on a card to move or edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
+      <p>Keyboard: <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>4</kbd> Board / Graph / Needs You / Epics · <kbd>/</kbd> search (try an ID) · <kbd>n</kbd> new issue · <kbd>r</kbd> refresh · <kbd>t</kbd> theme · <kbd>Esc</kbd> close. Drag cards, or press Enter on a card to move or edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
       <details class="about" id="about">
         <summary>About this board</summary>
         <p>The company tracker. Guests can read everything; signing in with GitHub enables changes (drag, edit, new, close). Writes are stored and retried after sign-in.</p>

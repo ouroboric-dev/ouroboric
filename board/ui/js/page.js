@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, blockingDeps, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, ancestorChain, blockingDeps, childrenOf, columnOf, displayStatus, epicDescendantProgress, epicProgress, epicTree, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, isOrphan, issueDependencies, needsYou } from './model.mjs';
 
 export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
@@ -243,7 +243,7 @@ function epicProgressBar(progress) {
   bar.setAttribute('aria-hidden', 'true');
   const fill = document.createElement('div');
   fill.className = 'progress-fill';
-  fill.style.width = `${Math.round((progress.closed / progress.total) * 100)}%`;
+  fill.style.width = `${progress.total ? Math.round((progress.closed / progress.total) * 100) : 0}%`;
   bar.append(fill);
   return bar;
 }
@@ -440,6 +440,336 @@ export function renderNeedsYou(container, issues, byId) {
   container.append(note);
   if (gates.length) container.append(needsYouSection('Gates', gates, byId));
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
+}
+
+// The Epics front door: an index of epics with descendant progress, and
+// a recursive tree for the open epic. Children are grouped by their
+// display status in column order, then unknown words; closed rows are
+// dimmed. Rows open the drawer; the epic row opens its tree.
+const EPIC_GROUP_ORDER = ['Backlog', 'Pinned', 'Ready', 'Blocked', 'In progress', 'In review', 'Done'];
+
+function epicRowElement(epic, issues) {
+  const progress = epicDescendantProgress(epic.id, issues);
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'epic-row';
+  row.dataset.id = String(epic.id);
+  row.setAttribute('aria-label', `Open epic ${String(epic.title ?? epic.id)} — ${progress.closed} of ${progress.total} descendants closed`);
+  row.addEventListener('click', () => {
+    state.epicsId = epic.id;
+    render();
+  });
+  const title = document.createElement('span');
+  title.className = 'epic-row-title';
+  title.textContent = epic.title ?? '';
+  row.append(title);
+  if (present(epic.id)) row.append(cardIdLine(epic.id));
+  const meta = document.createElement('p');
+  meta.className = 'card-meta';
+  meta.append(textSpan(`${progress.closed}/${progress.total} closed`));
+  row.append(meta);
+  row.append(epicProgressBar(progress));
+  return row;
+}
+
+function taskRowElement(issue, byId) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = issue?.status === 'closed' ? 'task-row dimmed' : 'task-row';
+  row.dataset.id = String(issue?.id);
+  row.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)} — ${displayStatus(effectiveStatus(issue, byId))}${present(issue?.priority) ? `, ${priorityLabel(issue.priority)}` : ''}`);
+  row.addEventListener('click', () => { void openDrawer(issue?.id); });
+  const title = document.createElement('span');
+  title.className = 'task-row-title';
+  title.textContent = issue?.title ?? '';
+  row.append(title);
+  const meta = document.createElement('span');
+  meta.className = 'task-row-meta';
+  const parts = [String(issue?.id), displayStatus(effectiveStatus(issue, byId)), priorityLabel(issue?.priority)].filter(present);
+  meta.textContent = parts.join(' · ');
+  if (parts.length) row.append(meta);
+  return row;
+}
+
+function groupEpicNodes(nodes, byId) {
+  const buckets = new Map();
+  const unknownOrder = [];
+  for (const node of nodes ?? []) {
+    const key = displayStatus(effectiveStatus(node.issue, byId));
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      if (!EPIC_GROUP_ORDER.includes(key)) unknownOrder.push(key);
+    }
+    buckets.get(key).push(node);
+  }
+  return [...EPIC_GROUP_ORDER.filter((key) => buckets.has(key)), ...unknownOrder]
+    .map((key) => [key, buckets.get(key)]);
+}
+
+function epicNodesElement(nodes, byId) {
+  const tree = document.createElement('div');
+  tree.className = 'epic-tree';
+  for (const [groupName, groupNodes] of groupEpicNodes(nodes, byId)) {
+    const group = document.createElement('section');
+    group.className = 'epic-group';
+    const heading = document.createElement('h3');
+    heading.textContent = groupName;
+    const count = document.createElement('span');
+    count.className = 'column-count';
+    count.textContent = String(groupNodes.length);
+    heading.append(count);
+    group.append(heading);
+    for (const node of groupNodes) {
+      group.append(taskRowElement(node.issue, byId));
+      if (node.children?.length) group.append(epicNodesElement(node.children, byId));
+    }
+    tree.append(group);
+  }
+  return tree;
+}
+
+function renderEpicsIndex(container, issues) {
+  const epics = (issues ?? [])
+    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic')
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  container.replaceChildren();
+  if (epics.length === 0) {
+    container.append(emptyState('No epics yet'));
+    return;
+  }
+  for (const epic of epics) container.append(epicRowElement(epic, issues));
+}
+
+function renderEpicsTree(container, epic, issues, byId) {
+  container.replaceChildren();
+  const crumbs = document.createElement('nav');
+  crumbs.className = 'breadcrumb';
+  crumbs.setAttribute('aria-label', 'Breadcrumb');
+  const home = document.createElement('button');
+  home.type = 'button';
+  home.className = 'breadcrumb-link';
+  home.textContent = 'Epics';
+  home.addEventListener('click', () => {
+    state.epicsId = undefined;
+    render();
+  });
+  const separator = document.createElement('span');
+  separator.setAttribute('aria-hidden', 'true');
+  separator.textContent = '/';
+  const current = document.createElement('span');
+  current.setAttribute('aria-current', 'page');
+  current.textContent = epic.title ?? String(epic.id);
+  crumbs.append(home, separator, current);
+  container.append(crumbs);
+  const tree = epicTree(epic.id, issues);
+  if (tree.children.length) container.append(epicNodesElement(tree.children, byId));
+  else {
+    const empty = document.createElement('p');
+    empty.className = 'small';
+    empty.textContent = 'No issues under this epic yet.';
+    container.append(empty);
+  }
+  const orphans = (issues ?? []).filter((issue) => issue && isOrphan(issue, byId));
+  if (orphans.length) {
+    const section = document.createElement('section');
+    section.className = 'epic-group';
+    const heading = document.createElement('h3');
+    heading.textContent = 'No epic';
+    const count = document.createElement('span');
+    count.className = 'column-count';
+    count.textContent = String(orphans.length);
+    heading.append(count);
+    section.append(heading);
+    section.append(epicNodesElement(orphans.map((issue) => ({ issue, children: [] })), byId));
+    container.append(section);
+  }
+}
+
+export function renderEpics(container, issues, byId) {
+  const list = issues ?? [];
+  const root = present(state.epicsId)
+    ? (byId instanceof Map ? byId.get(state.epicsId) : list.find((issue) => issue && String(issue.id) === String(state.epicsId)))
+    : undefined;
+  if (root && (root.issue_type ?? root.type) === 'epic') renderEpicsTree(container, root, list, byId);
+  else renderEpicsIndex(container, list);
+}
+
+// The deep link for one issue: `#/issue/<id>`. Anything else — an
+// empty id, a bare `#`, another view — is not an issue hash.
+export function parseIssueHash(hash) {
+  if (typeof hash !== 'string') return null;
+  const match = /^#\/issue\/([^/?#]+)$/.exec(hash);
+  return match && match[1] ? match[1] : null;
+}
+
+// The `api.show` fallback only runs when the list already loaded, so
+// the backend is reachable: a failed show for an id the list lacks
+// means no such issue. The contract promises 404 only for unknown
+// paths, and the bridge answers a failed `bd show` with 422, so both
+// read as not-found here.
+export function issueShowFailureMessage(failure, id) {
+  if (failure === 404 || failure === 422) return `Issue not found: ${id}`;
+  return 'Could not load this issue';
+}
+
+function issueSection(title) {
+  const section = document.createElement('section');
+  section.className = 'issue-section';
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  section.append(heading);
+  return section;
+}
+
+function issueLink(entry, extra) {
+  const link = document.createElement('a');
+  link.className = 'issue-link';
+  link.href = `#/issue/${entry.id}`;
+  link.textContent = present(entry.title) ? `${entry.title} (${entry.id})` : String(entry.id);
+  if (extra) link.append(document.createTextNode(` · ${extra}`));
+  return link;
+}
+
+export function renderIssuePage(container, issue, issues, byId) {
+  container.replaceChildren();
+  if (!issue) return;
+  const page = document.createElement('div');
+  page.className = 'issue-page';
+
+  const crumbs = document.createElement('nav');
+  crumbs.className = 'breadcrumb';
+  crumbs.setAttribute('aria-label', 'Breadcrumb');
+  const ancestors = [...ancestorChain(issue, byId)].reverse();
+  ancestors.forEach((ancestor, index) => {
+    const link = document.createElement('a');
+    link.className = 'breadcrumb-link';
+    link.href = `#/issue/${ancestor.id}`;
+    link.textContent = ancestor.title ?? String(ancestor.id);
+    crumbs.append(link);
+    if (index < ancestors.length - 1) {
+      const separator = document.createElement('span');
+      separator.setAttribute('aria-hidden', 'true');
+      separator.textContent = '/';
+      crumbs.append(separator);
+    }
+  });
+  if (ancestors.length) {
+    const separator = document.createElement('span');
+    separator.setAttribute('aria-hidden', 'true');
+    separator.textContent = '/';
+    crumbs.append(separator);
+  }
+  const current = document.createElement('span');
+  current.setAttribute('aria-current', 'page');
+  current.textContent = issue.title ?? String(issue.id);
+  crumbs.append(current);
+  page.append(crumbs);
+
+  const title = document.createElement('h2');
+  title.className = 'issue-title';
+  title.textContent = issue.title ?? String(issue.id);
+  page.append(title);
+
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'btn';
+  edit.textContent = 'Edit';
+  edit.addEventListener('click', () => { void openDrawer(issue.id); });
+  page.append(edit);
+
+  const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
+    || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
+  if (isGate) {
+    const banner = document.createElement('p');
+    banner.className = 'drawer-gate-note';
+    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it. Ask the operator to decide it in the factory run; flagging it here does not pause the build.';
+    page.append(banner);
+  }
+
+  const type = issue?.issue_type ?? issue?.type;
+  const facts = document.createElement('div');
+  facts.className = 'issue-facts';
+  if (present(issue?.id)) facts.append(drawerRow('ID', issue.id));
+  if (present(type)) facts.append(drawerRow('Type', typeLabel(type)));
+  if (present(issue?.status)) facts.append(drawerRow('Status', displayStatus(effectiveStatus(issue, byId))));
+  if (present(issue?.priority)) facts.append(drawerRow('Priority', priorityLabel(issue.priority)));
+  if (present(issue?.assignee ?? issue?.owner)) facts.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
+  if (present(issue?.created_at)) facts.append(drawerRow('Created', relativeTime(issue.created_at)));
+  if (present(issue?.updated_at)) facts.append(drawerRow('Updated', relativeTime(issue.updated_at)));
+  if (present(issue?.started_at)) facts.append(drawerRow('Started', relativeTime(issue.started_at)));
+  if (present(issue?.closed_at)) facts.append(drawerRow('Closed', relativeTime(issue.closed_at)));
+  if (facts.childNodes.length) page.append(facts);
+
+  if (type === 'epic') {
+    const progress = epicDescendantProgress(issue.id, issues ?? []);
+    const line = document.createElement('p');
+    line.className = 'issue-progress';
+    line.textContent = `${progress.closed}/${progress.total} descendants closed`;
+    page.append(line);
+    if (progress.total > 0) page.append(epicProgressBar(progress));
+  }
+
+  if (present(issue?.description)) {
+    const section = issueSection('Description');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(issue.description);
+    section.append(prose);
+    page.append(section);
+  }
+  if (present(issue?.notes)) {
+    const section = issueSection('Notes');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(issue.notes);
+    section.append(prose);
+    page.append(section);
+  }
+
+  const { blockers, dependents } = issueDependencies(issue, issues ?? []);
+  if (blockers.length) {
+    const section = issueSection('Blockers');
+    const list = document.createElement('ul');
+    list.className = 'issue-dep-list';
+    for (const blocker of blockers) {
+      const item = document.createElement('li');
+      item.append(issueLink(blocker, depKindLabel(blocker.kind)));
+      list.append(item);
+    }
+    section.append(list);
+    page.append(section);
+  }
+  if (dependents.length) {
+    const section = issueSection('Dependents');
+    const list = document.createElement('ul');
+    list.className = 'issue-dep-list';
+    for (const dependent of dependents) {
+      const item = document.createElement('li');
+      item.append(issueLink(dependent, present(dependent.status) ? displayStatus(dependent.status) : depKindLabel(dependent.kind)));
+      list.append(item);
+    }
+    section.append(list);
+    page.append(section);
+  }
+
+  const children = childrenOf(issue.id, issues ?? []);
+  if (children.length) {
+    const section = issueSection('Children');
+    for (const child of children) section.append(taskRowElement(child, byId));
+    page.append(section);
+  }
+
+  const { closeReason } = drawerFields(issue);
+  if (present(closeReason)) {
+    const section = issueSection('Close reason');
+    const prose = document.createElement('p');
+    prose.className = 'issue-prose';
+    prose.textContent = String(closeReason);
+    section.append(prose);
+    page.append(section);
+  }
+
+  container.append(page);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1018,6 +1348,14 @@ const state = {
   filters: { q: '', status: '', type: '', priority: '', epic: '' },
   graph: { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false },
   view: 'board',
+  lastView: 'board',
+  epicsId: undefined,
+  issueId: undefined,
+  issueShowAttemptedFor: undefined,
+  issueShowInFlightFor: undefined,
+  issueShowFailedFor: undefined,
+  issueShowFailure: undefined,
+  issueShowCache: new Map(),
   drawerId: undefined,
 };
 
@@ -1085,13 +1423,22 @@ function populateFilters() {
   );
 }
 
+// An issue known from the loaded list wins; a successful api.show
+// fallback is cached so a re-render does not lose it to the loading
+// state (the once-per-id attempt guard would block a refetch).
+function lookupKnownIssue(id) {
+  const fromList = state.byId instanceof Map ? state.byId.get(id)
+    : state.issues.find((entry) => entry && String(entry.id) === String(id));
+  return fromList ?? state.issueShowCache?.get(id);
+}
+
 function render() {
   // Preserve keyboard focus across the full rebuild: remember the
   // focused control/card, then focus its replacement.
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   const focusKey = active instanceof Element
     ? (active.id ? `#${CSS.escape(active.id)}`
-      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"]`
+      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"], .task-row[data-id="${CSS.escape(active.dataset.id)}"], .epic-row[data-id="${CSS.escape(active.dataset.id)}"]`
       : null)
     : null;
   populateFilters();
@@ -1108,6 +1455,36 @@ function render() {
   if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
+  const epicsContainer = document.getElementById('epics');
+  if (epicsContainer) {
+    if (!state.loaded) {
+      epicsContainer.replaceChildren(emptyState(state.loadFailed ? 'Could not load issues' : 'Loading issues…'));
+    } else {
+      renderEpics(epicsContainer, state.issues, state.byId);
+    }
+  }
+  const issueContainer = document.getElementById('issue-page');
+  if (issueContainer && present(state.issueId)) {
+    const known = lookupKnownIssue(state.issueId);
+    const heading = document.querySelector('.page-head h1');
+    if (known) {
+      if (heading) heading.textContent = known.title ?? 'Task';
+      state.issueShowAttemptedFor = undefined;
+      state.issueShowFailedFor = undefined;
+      renderIssuePage(issueContainer, known, state.issues, state.byId);
+    } else if (!state.loaded) {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState(state.loadFailed ? 'Could not load issues' : 'Loading issues…'));
+    } else if (state.issueShowFailedFor === state.issueId) {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState(
+        issueShowFailureMessage(state.issueShowFailure, state.issueId)));
+    } else {
+      if (heading) heading.textContent = 'Task';
+      issueContainer.replaceChildren(emptyState('Loading issue…'));
+      void fetchIssuePage(state.issueId);
+    }
+  }
   const count = document.getElementById('needs-you-count');
   if (count) {
     const n = needsYouCount(state.issues, state.byId);
@@ -1117,6 +1494,39 @@ function render() {
   if (focusKey) {
     const replacement = document.querySelector(focusKey);
     if (replacement && replacement !== active) replacement.focus({ preventScroll: true });
+  }
+}
+
+// The dedicated page falls back to `api.show` only when the id is
+// absent from the loaded list, and only once per id: the loading
+// state is shown first, then not-found on 404/422, an error otherwise
+// (see issueShowFailureMessage).
+async function fetchIssuePage(id) {
+  if (state.issueShowAttemptedFor === id || state.issueShowInFlightFor === id) return;
+  state.issueShowAttemptedFor = id;
+  state.issueShowInFlightFor = id;
+  try {
+    const result = await state.api.show(id);
+    if (state.issueId !== id) return;
+    const issue = Array.isArray(result) ? result[0] : result?.issues?.[0] ?? result;
+    if (!issue) {
+      state.issueShowFailedFor = id;
+      state.issueShowFailure = 404;
+      render();
+      return;
+    }
+    state.issueShowCache.set(id, issue);
+    const container = document.getElementById('issue-page');
+    const heading = document.querySelector('.page-head h1');
+    if (heading) heading.textContent = issue?.title ?? 'Task';
+    if (container) renderIssuePage(container, issue, state.issues, state.byId);
+  } catch (error) {
+    if (state.issueId !== id) return;
+    state.issueShowFailedFor = id;
+    state.issueShowFailure = error instanceof ApiError ? error.status : undefined;
+    render();
+  } finally {
+    if (state.issueShowInFlightFor === id) state.issueShowInFlightFor = undefined;
   }
 }
 
@@ -1753,6 +2163,60 @@ function renderDrawer(issue) {
   head.append(heading, close);
   drawer.append(head);
 
+  // Actions first: moving the issue is the drawer's main action, so the
+  // Move-to control sits above the gate banner and the details, not
+  // buried in the edit form below. `closed` is not an option here —
+  // closing goes through Close issue, below.
+  if (present(issue?.id)) {
+    const actionBar = document.createElement('form');
+    actionBar.className = 'form';
+    const statusSelect = document.createElement('select');
+    statusSelect.id = 'drawer-status';
+    for (const entry of drawerStatusOptions(issue?.status)) {
+      const option = document.createElement('option');
+      option.value = entry.value;
+      option.textContent = entry.label ?? displayStatus(entry.value);
+      if (entry.displayOnly) option.disabled = true;
+      statusSelect.append(option);
+    }
+    statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
+    const move = document.createElement('button');
+    move.type = 'submit';
+    move.className = 'btn btn-primary';
+    move.textContent = 'Move';
+    const openFull = document.createElement('button');
+    openFull.type = 'button';
+    openFull.className = 'btn';
+    openFull.textContent = 'Open full task';
+    openFull.addEventListener('click', () => {
+      location.hash = `#/issue/${issue.id}`;
+    });
+    const moveHint = document.createElement('p');
+    moveHint.className = 'graph-check-hint';
+    moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
+    actionBar.append(field('Move to', statusSelect), move, openFull, moveHint);
+    actionBar.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const body = patchBody({ status: statusSelect.value }, { status: issue?.status });
+      if (!Object.keys(body).length) {
+        showActionError('No changes to save.', drawer, 'note');
+        return;
+      }
+      move.disabled = true;
+      try {
+        const previous = {};
+        if ('status' in body) previous.status = issue?.status;
+        const undo = Object.keys(previous).length
+          ? { apply: () => performAction({ kind: 'update', id: issue.id, body: previous }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
+          : undefined;
+        await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer, undo });
+      } finally {
+        move.disabled = false;
+      }
+    });
+    drawer.append(actionBar);
+  }
+
   const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
     || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
   if (isGate) {
@@ -1790,30 +2254,16 @@ function renderDrawer(issue) {
     }
   }
 
-  // Edit controls: only what PATCH accepts. `closed` is not an option.
+  // Edit controls: only what PATCH accepts besides status, which the
+  // action bar above owns. `closed` is not an option.
   const editForm = document.createElement('form');
   editForm.className = 'form';
-  const statusSelect = document.createElement('select');
-  statusSelect.id = 'drawer-status';
-  for (const entry of drawerStatusOptions(issue?.status)) {
-    const option = document.createElement('option');
-    option.value = entry.value;
-    option.textContent = entry.label ?? displayStatus(entry.value);
-    if (entry.displayOnly) option.disabled = true;
-    statusSelect.append(option);
-  }
-  statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
-  editForm.append(field('Move to', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
   labelsInput.setAttribute('list', 'drawer-label-suggestions');
   editForm.append(field('Labels', labelsInput), suggestionList('drawer-label-suggestions', labelSuggestions()));
   const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
   assigneeInput.setAttribute('list', 'drawer-assignee-suggestions');
   editForm.append(field('Assignee', assigneeInput), suggestionList('drawer-assignee-suggestions', assigneeSuggestions()));
-  const moveHint = document.createElement('p');
-  moveHint.className = 'graph-check-hint';
-  moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
-  editForm.append(moveHint);
   const save = document.createElement('button');
   save.type = 'submit';
   save.className = 'btn btn-primary';
@@ -1823,8 +2273,8 @@ function renderDrawer(issue) {
     event.preventDefault();
     const labels = labelsInput.value.split(',').map((label) => label.trim()).filter(Boolean);
     const body = patchBody(
-      { status: statusSelect.value, labels, assignee: assigneeInput.value },
-      { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
+      { labels, assignee: assigneeInput.value },
+      { labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
     );
     if (!Object.keys(body).length) {
       showActionError('No changes to save.', drawer, 'note');
@@ -1833,7 +2283,6 @@ function renderDrawer(issue) {
     save.disabled = true;
     try {
       const previous = {};
-      if ('status' in body) previous.status = issue?.status;
       if ('labels' in body) previous.labels = Array.isArray(issue?.labels) ? [...issue.labels] : [];
       if ('assignee' in body) previous.assignee = issue?.assignee ?? issue?.owner ?? '';
       const undo = Object.keys(previous).length
@@ -2024,7 +2473,7 @@ function renderNewForm() {
 // graph, and neither on Needs You (it is built unfiltered).
 export function viewControls(view) {
   if (view === 'graph') return { board: false, graph: true };
-  if (view === 'needs-you') return { board: false, graph: false };
+  if (view === 'needs-you' || view === 'epics' || view === 'issue') return { board: false, graph: false };
   return { board: true, graph: false };
 }
 
@@ -2032,15 +2481,33 @@ const VIEW_SUBTITLES = {
   board: 'The company tracker. Guests read freely; sign in with GitHub to change anything.',
   graph: 'How issues depend on each other. Read-only: scope to an epic to read the layers.',
   'needs-you': 'Gates and flags waiting on a human decision. The board shows them; decisions happen in the factory run.',
+  epics: 'Epics and everything under them. Open an epic to see its tree, grouped by status.',
+  issue: 'One issue, in full.',
 };
 
 function showView(view) {
+  if (view !== 'issue') {
+    state.lastView = view;
+    if (present(state.issueId)) {
+      state.issueId = undefined;
+      state.issueShowAttemptedFor = undefined;
+      state.issueShowFailedFor = undefined;
+      if (typeof location !== 'undefined' && parseIssueHash(location.hash)) location.hash = '';
+    }
+  }
   state.view = view;
   const heading = document.querySelector('.page-head h1');
-  if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : 'Board';
+  if (heading) {
+    if (view === 'issue') {
+      const known = present(state.issueId) ? lookupKnownIssue(state.issueId) : undefined;
+      heading.textContent = known?.title ?? 'Task';
+    } else {
+      heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : view === 'epics' ? 'Epics' : 'Board';
+    }
+  }
   const sub = document.getElementById('page-head-sub');
   if (sub) sub.textContent = VIEW_SUBTITLES[view] ?? VIEW_SUBTITLES.board;
-  for (const name of ['board', 'graph', 'needs-you']) {
+  for (const name of ['board', 'graph', 'needs-you', 'epics', 'issue']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
   }
@@ -2281,6 +2748,8 @@ function wire() {
       showView('graph');
     } else if (event.key === '3') {
       showView('needs-you');
+    } else if (event.key === '4') {
+      showView('epics');
     } else if (event.key === 'r') {
       void load();
     } else if (event.key === 't') {
@@ -2293,8 +2762,32 @@ function wire() {
   }
 }
 
+// Hash routing for the dedicated task page. The drawer is untouched:
+// render() rebuilds only the view panels, never the drawer.
+function applyIssueHash() {
+  const id = typeof location !== 'undefined' ? parseIssueHash(location.hash) : null;
+  if (id) {
+    state.issueId = id;
+    state.issueShowAttemptedFor = undefined;
+    state.issueShowFailedFor = undefined;
+    showView('issue');
+    render();
+  } else if (present(state.issueId)) {
+    state.issueId = undefined;
+    showView(state.lastView ?? 'board');
+    render();
+  }
+}
+
 function init() {
   wire();
+  if (typeof window !== 'undefined') window.addEventListener('hashchange', applyIssueHash);
+  else if (typeof globalThis !== 'undefined' && typeof globalThis.addEventListener === 'function') globalThis.addEventListener('hashchange', applyIssueHash);
+  const initialIssueId = typeof location !== 'undefined' ? parseIssueHash(location.hash) : null;
+  if (initialIssueId) {
+    state.issueId = initialIssueId;
+    showView('issue');
+  }
   syncThemeIcon();
   render();
   void load();

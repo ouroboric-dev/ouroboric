@@ -98,6 +98,114 @@ export function epicProgress(epicId, issues) {
   return { closed, total };
 }
 
+export function epicDescendantProgress(epicId, issues) {
+  const list = (issues ?? []).filter(Boolean);
+  const descendants = descendantsOf(epicId, list);
+  let closed = 0;
+  let total = 0;
+  for (const issue of list) {
+    if (!descendants.has(issue.id)) continue;
+    total += 1;
+    if (issue.status === 'closed') closed += 1;
+  }
+  return { closed, total };
+}
+
+function byPriorityThenIdMissingLast(a, b) {
+  const aMissing = a.priority === undefined || a.priority === null;
+  const bMissing = b.priority === undefined || b.priority === null;
+  if (aMissing !== bMissing) return aMissing ? 1 : -1;
+  if (!aMissing) {
+    const priority = a.priority - b.priority;
+    if (priority !== 0) return priority;
+  }
+  const aId = String(a.id);
+  const bId = String(b.id);
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
+export function childrenOf(parentId, issues) {
+  return (issues ?? []).filter((issue) => issue && issue.parent === parentId)
+    .sort(byPriorityThenIdMissingLast);
+}
+
+export function epicTree(epicId, issues) {
+  const list = (issues ?? []).filter(Boolean);
+  const root = list.find((issue) => issue.id === epicId);
+  const visited = new Set([epicId]);
+  const build = (id) => {
+    const children = [];
+    for (const child of childrenOf(id, list)) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      children.push({ issue: child, children: build(child.id) });
+    }
+    return children;
+  };
+  return { issue: root, children: root ? build(epicId) : [] };
+}
+
+function lookupById(byId, id) {
+  if (!byId) return undefined;
+  if (byId instanceof Map) return byId.get(id);
+  if (typeof byId === 'object') return byId[id];
+  return undefined;
+}
+
+export function ancestorChain(issue, byId) {
+  const chain = [];
+  if (!issue) return chain;
+  const visited = new Set([issue.id]);
+  let current = issue;
+  while (current && current.parent !== undefined && current.parent !== null) {
+    if (visited.has(current.parent)) break;
+    const parent = lookupById(byId, current.parent);
+    if (!parent) break;
+    visited.add(parent.id);
+    chain.push(parent);
+    current = parent;
+  }
+  return chain;
+}
+
+export function isOrphan(issue, byId) {
+  if (!issue || isEpic(issue)) return false;
+  return !ancestorChain(issue, byId).some(isEpic);
+}
+
+export function issueDependencies(issue, issues) {
+  const list = (issues ?? []).filter(Boolean);
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const byIdAndKind = (a, b) => {
+    if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+    return a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0;
+  };
+  const blockers = [];
+  const blockerSeen = new Set();
+  for (const dep of depRecords(issue)) {
+    if (!BLOCKING_TYPES.has(dep.type)) continue;
+    const key = `${dep.dependsOnId}\0${String(dep.type)}`;
+    if (blockerSeen.has(key)) continue;
+    blockerSeen.add(key);
+    blockers.push({ id: dep.dependsOnId, title: byId.get(dep.dependsOnId)?.title, kind: dep.type });
+  }
+  blockers.sort(byIdAndKind);
+  const dependents = [];
+  const dependentSeen = new Set();
+  for (const other of list) {
+    if (!issue || other.id === issue.id) continue;
+    for (const dep of depRecords(other)) {
+      if (dep.dependsOnId !== issue.id || dep.type === 'parent-child') continue;
+      const key = `${other.id}\0${String(dep.type)}`;
+      if (dependentSeen.has(key)) continue;
+      dependentSeen.add(key);
+      dependents.push({ id: other.id, title: other.title, kind: dep.type, status: other.status });
+    }
+  }
+  dependents.sort(byIdAndKind);
+  return { blockers, dependents };
+}
+
 // The Needs You inbox, derived from the unfiltered list: human gates
 // first, then flagged items. Blocked derivation goes through `isBlocked`
 // against `byId`, so a missing or cyclic dependency graph never crashes

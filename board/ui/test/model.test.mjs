@@ -7,6 +7,12 @@ import {
   columnOf,
   descendantsOf,
   epicProgress,
+  epicDescendantProgress,
+  childrenOf,
+  epicTree,
+  ancestorChain,
+  isOrphan,
+  issueDependencies,
   filterIssues,
 } from '../js/model.mjs';
 
@@ -251,4 +257,134 @@ test('filtering does not change derivation: a filtered-out blocker still blocks'
   assert.deepEqual(filtered.map((i) => i.id), ['ou-1']);
   assert.equal(isBlocked(blockedIssue, byIdOf(issues)), true);
   assert.equal(columnOf(blockedIssue, byIdOf(issues)), 'blocked');
+});
+
+test('epicDescendantProgress counts grandchildren, not just direct children', () => {
+  const issues = [
+    issue({ id: 'epic', status: 'open' }),
+    issue({ id: 'child-1', parent: 'epic', status: 'closed' }),
+    issue({ id: 'child-2', parent: 'epic', status: 'open' }),
+    issue({ id: 'grandchild', parent: 'child-1', status: 'closed' }),
+    issue({ id: 'great-grandchild', parent: 'grandchild', status: 'open' }),
+    issue({ id: 'other', parent: 'elsewhere', status: 'closed' }),
+  ];
+  assert.deepEqual(epicDescendantProgress('epic', issues), { closed: 2, total: 4 });
+  assert.deepEqual(epicDescendantProgress('missing', issues), { closed: 0, total: 0 });
+});
+
+test('childrenOf returns direct children sorted by priority then id, missing priority last', () => {
+  const issues = [
+    issue({ id: 'epic' }),
+    issue({ id: 'child-p2', parent: 'epic', priority: 2 }),
+    issue({ id: 'child-no-priority', parent: 'epic' }),
+    issue({ id: 'child-p0', parent: 'epic', priority: 0 }),
+    issue({ id: 'child-p2-b', parent: 'epic', priority: 2 }),
+    issue({ id: 'child-p2-a', parent: 'epic', priority: 2 }),
+    issue({ id: 'grandchild', parent: 'child-p0', priority: 0 }),
+    issue({ id: 'unrelated', parent: 'other', priority: 0 }),
+  ];
+  assert.deepEqual(
+    childrenOf('epic', issues).map((i) => i.id),
+    ['child-p0', 'child-p2', 'child-p2-a', 'child-p2-b', 'child-no-priority'],
+  );
+  assert.deepEqual(childrenOf('missing', issues), []);
+});
+
+test('epicTree nests two levels and terminates on a parent cycle', () => {
+  const issues = [
+    issue({ id: 'epic', title: 'Epic' }),
+    issue({ id: 'child-1', parent: 'epic', title: 'Child 1' }),
+    issue({ id: 'grandchild', parent: 'child-1', title: 'Grandchild' }),
+    issue({ id: 'child-2', parent: 'epic', title: 'Child 2' }),
+  ];
+  const tree = epicTree('epic', issues);
+  assert.equal(tree.issue.id, 'epic');
+  assert.deepEqual(tree.children.map((c) => c.issue.id), ['child-1', 'child-2']);
+  assert.deepEqual(tree.children[0].children.map((c) => c.issue.id), ['grandchild']);
+  assert.deepEqual(tree.children[0].children[0].children, []);
+  assert.deepEqual(tree.children[1].children, []);
+
+  const cyclic = [
+    issue({ id: 'a', parent: 'c' }),
+    issue({ id: 'b', parent: 'a' }),
+    issue({ id: 'c', parent: 'b' }),
+  ];
+  const cyclicTree = epicTree('a', cyclic);
+  assert.equal(cyclicTree.issue.id, 'a');
+  assert.deepEqual(cyclicTree.children.map((c) => c.issue.id), ['b']);
+  assert.deepEqual(cyclicTree.children[0].children.map((c) => c.issue.id), ['c']);
+  assert.deepEqual(cyclicTree.children[0].children[0].children, []);
+});
+
+test('ancestorChain walks to the root and stops at a missing parent or on a cycle', () => {
+  const issues = [
+    issue({ id: 'epic', issue_type: 'epic' }),
+    issue({ id: 'child', parent: 'epic' }),
+    issue({ id: 'grandchild', parent: 'child' }),
+    issue({ id: 'orphan-child', parent: 'missing' }),
+    issue({ id: 'parentless' }),
+  ];
+  const byId = byIdOf(issues);
+  assert.deepEqual(ancestorChain(byId.get('grandchild'), byId).map((i) => i.id), ['child', 'epic']);
+  assert.deepEqual(ancestorChain(byId.get('orphan-child'), byId), []);
+  assert.deepEqual(ancestorChain(byId.get('parentless'), byId), []);
+  assert.deepEqual(ancestorChain(byId.get('epic'), byId), []);
+
+  const cyclic = [
+    issue({ id: 'a', parent: 'c' }),
+    issue({ id: 'b', parent: 'a' }),
+    issue({ id: 'c', parent: 'b' }),
+  ];
+  const cyclicById = byIdOf(cyclic);
+  assert.deepEqual(ancestorChain(cyclicById.get('a'), cyclicById).map((i) => i.id), ['c', 'b']);
+});
+
+test('isOrphan is true only for non-epics with no epic ancestor', () => {
+  const issues = [
+    issue({ id: 'epic', issue_type: 'epic' }),
+    issue({ id: 'child', parent: 'epic' }),
+    issue({ id: 'plain-parent' }),
+    issue({ id: 'under-plain', parent: 'plain-parent' }),
+    issue({ id: 'parentless' }),
+    issue({ id: 'missing-parent', parent: 'missing' }),
+  ];
+  const byId = byIdOf(issues);
+  assert.equal(isOrphan(byId.get('child'), byId), false);
+  assert.equal(isOrphan(byId.get('epic'), byId), false);
+  assert.equal(isOrphan(byId.get('under-plain'), byId), true);
+  assert.equal(isOrphan(byId.get('parentless'), byId), true);
+  assert.equal(isOrphan(byId.get('missing-parent'), byId), true);
+});
+
+test('issueDependencies separates blockers from dependents, excludes parent-child dependents, includes closed blockers', () => {
+  const target = issue({
+    id: 'ou-1', title: 'Target task', status: 'open',
+    dependencies: [
+      { issue_id: 'ou-1', depends_on_id: 'ou-blocker', type: 'blocks' },
+      { issue_id: 'ou-1', depends_on_id: 'ou-closed', type: 'waits-for' },
+      { issue_id: 'ou-1', depends_on_id: 'ou-parent', type: 'parent-child' },
+      { issue_id: 'ou-1', depends_on_id: 'ou-related', type: 'related' },
+    ],
+  });
+  const blocker = issue({ id: 'ou-blocker', title: 'Open blocker', status: 'open' });
+  const closed = issue({ id: 'ou-closed', title: 'Closed blocker', status: 'closed' });
+  const parent = issue({ id: 'ou-parent', title: 'Parent', status: 'open' });
+  const related = issue({ id: 'ou-related', title: 'Related', status: 'open' });
+  const dependent = issue({
+    id: 'ou-2', title: 'Dependent task', status: 'in_progress',
+    dependencies: [{ issue_id: 'ou-2', depends_on_id: 'ou-1', type: 'blocks' }],
+  });
+  const child = issue({
+    id: 'ou-3', title: 'Child task', status: 'open',
+    dependencies: [{ issue_id: 'ou-3', depends_on_id: 'ou-1', type: 'parent-child' }],
+  });
+  const issues = [target, blocker, closed, parent, related, dependent, child];
+  const { blockers, dependents } = issueDependencies(target, issues);
+  assert.deepEqual(blockers, [
+    { id: 'ou-blocker', title: 'Open blocker', kind: 'blocks' },
+    { id: 'ou-closed', title: 'Closed blocker', kind: 'waits-for' },
+  ]);
+  assert.deepEqual(dependents, [
+    { id: 'ou-2', title: 'Dependent task', kind: 'blocks', status: 'in_progress' },
+  ]);
 });

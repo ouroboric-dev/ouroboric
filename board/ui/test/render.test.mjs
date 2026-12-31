@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, issueShowFailureMessage, mergeEmptyRails, parseIssueHash, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -161,6 +161,7 @@ test('viewControls shows only the current view controls in the top bar', () => {
   assert.deepEqual(viewControls('board'), { board: true, graph: false });
   assert.deepEqual(viewControls('graph'), { board: false, graph: true });
   assert.deepEqual(viewControls('needs-you'), { board: false, graph: false });
+  assert.deepEqual(viewControls('epics'), { board: false, graph: false });
   assert.deepEqual(viewControls('unknown'), { board: true, graph: false });
 });
 
@@ -235,6 +236,25 @@ test('a derived-blocked card resolves to the blocked tone, not its raw status to
   assert.equal(effectiveStatus(issue({ status: 'blocked' }), byId), 'blocked');
   assert.equal(effectiveStatus(blocker, byId), 'open');
   assert.equal(effectiveStatus(issue({ status: 'closed' }), byId), 'closed');
+});
+
+test('parseIssueHash extracts the issue id from an issue hash only', () => {
+  assert.equal(parseIssueHash('#/issue/ou-9s6.6'), 'ou-9s6.6');
+  assert.equal(parseIssueHash('#/issue/ou-1'), 'ou-1');
+  assert.equal(parseIssueHash('#/issue/'), null);
+  assert.equal(parseIssueHash('#'), null);
+  assert.equal(parseIssueHash(''), null);
+  assert.equal(parseIssueHash('#/graph'), null);
+  assert.equal(parseIssueHash('#/issue/ou-1?x=1'), null);
+  assert.equal(parseIssueHash('#/issue/ou-1#extra'), null);
+  assert.equal(parseIssueHash(undefined), null);
+});
+
+test('issueShowFailureMessage reads 404 and 422 as not-found', () => {
+  assert.equal(issueShowFailureMessage(404, 'ou-1'), 'Issue not found: ou-1');
+  assert.equal(issueShowFailureMessage(422, 'ou-1'), 'Issue not found: ou-1');
+  assert.equal(issueShowFailureMessage(500, 'ou-1'), 'Could not load this issue');
+  assert.equal(issueShowFailureMessage(undefined, 'ou-1'), 'Could not load this issue');
 });
 
 test('statusTone uses the pinned mapping and never crit', () => {

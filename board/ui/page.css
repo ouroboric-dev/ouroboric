@@ -221,6 +221,37 @@ h3 { font-size: var(--text-h3); }
 .panel h2 { font: var(--weight-heading) var(--text-h2)/var(--leading-heading) var(--font-heading); }
 #view-needs-you .panel { flex: 1; min-height: 0; overflow-y: auto; }
 
+/* Epics: index rows and the recursive tree, on the panel surface. */
+#view-epics .panel { flex: 1; min-height: 0; overflow-y: auto; }
+#epics { display: grid; gap: var(--space-2); align-content: start; }
+.breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.breadcrumb-link { min-height: var(--target); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-button); background: transparent; color: var(--color-accent-text); font: inherit; cursor: pointer; }
+.epic-row { display: grid; gap: var(--space-1); min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-text); font: inherit; text-align: start; cursor: pointer; }
+.epic-row:hover { border-color: var(--color-accent-text); }
+.epic-row-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); overflow-wrap: anywhere; }
+.epic-tree { display: grid; gap: var(--space-3); align-content: start; }
+.epic-tree .epic-tree { margin-left: var(--space-4); padding-left: var(--space-2); border-left: 1px solid var(--color-border); }
+.epic-group { display: grid; gap: var(--space-1); align-content: start; }
+.epic-group h3 { display: flex; align-items: baseline; gap: var(--space-1); font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
+.task-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-height: var(--target); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-text); font: inherit; text-align: start; cursor: pointer; }
+.task-row:hover { border-color: var(--color-accent-text); }
+.task-row-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); overflow-wrap: anywhere; }
+.task-row-meta { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+.dimmed { opacity: 0.65; }
+
+/* The dedicated task page at #/issue/<id>, on the panel surface. */
+#view-issue { overflow-y: auto; }
+#issue-page { flex: 1; min-height: 0; }
+.issue-page { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.breadcrumb a.breadcrumb-link { color: var(--color-accent-text); text-decoration: none; }
+.issue-title { overflow-wrap: anywhere; }
+.issue-facts { display: grid; gap: var(--space-1); }
+.issue-section { display: grid; gap: var(--space-1); align-content: start; }
+.issue-prose { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.issue-progress { color: var(--color-muted); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.issue-dep-list { display: grid; gap: var(--space-1); list-style: none; padding: 0; }
+.issue-dep-list a { color: var(--color-accent-text); overflow-wrap: anywhere; }
+
 /* A drop target is the one place orange marks an affordance, not a
    status: the accent border only, on the column's own surface. */
 .column.drop-target { border-color: var(--color-accent); }
