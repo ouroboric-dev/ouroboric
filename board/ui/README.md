@@ -9,7 +9,7 @@ folder as static assets, with `/api/*` routed to the Worker first (see
 Node 22 or later, standard library only:
 
 ```bash
-node --test board/ui/test/
+node --test "board/ui/test/*.test.mjs"
 ```
 
 ## Brand checks
