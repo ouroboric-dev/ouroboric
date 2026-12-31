@@ -196,18 +196,23 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
   const edgeIds = new Set();
   const upSet = new Set();
   const downSet = new Set();
-  if (!focus || !visible.has(focusId) || focus.status === 'closed') {
+  if (!focus || !visible.has(focusId)) {
     return { all, up: 0, down: 0, edgeIds };
   }
-  const eligible = (issue) => issue && visible.has(issue.id) && issue.status !== 'closed';
+  // Spotlight follows blocking and parent-child chains over the visible
+  // beads, closed ones included: a closed epic's children and an open
+  // bead's closed prerequisite are part of the chain the user clicked.
+  // Related and discovered-from links stay visible context, not chains.
+  const chainTypes = new Set([...BLOCKING_TYPES, 'parent-child']);
+  const eligible = (issue) => issue && visible.has(issue.id);
   all.add(focusId);
-  // Upstream: follow flow-type records from a node to its prerequisites.
+  // Upstream: follow chain records from a node to its prerequisites.
   const upstreamQueue = [focusId];
   const upstreamSeen = new Set([focusId]);
   for (let head = 0; head < upstreamQueue.length; head += 1) {
     const current = byId.get(upstreamQueue[head]);
     for (const dep of depRecords(current)) {
-      if (!BLOCKING_TYPES.has(dep.type)) continue;
+      if (!chainTypes.has(dep.type)) continue;
       const target = byId.get(dep.dependsOnId);
       if (!eligible(target) || upstreamSeen.has(dep.dependsOnId)) continue;
       upstreamSeen.add(dep.dependsOnId);
@@ -217,7 +222,7 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
       upstreamQueue.push(dep.dependsOnId);
     }
   }
-  // Downstream: walk issues holding a flow-type record to the node.
+  // Downstream: walk issues holding a chain record to the node.
   const downstreamQueue = [focusId];
   const downstreamSeen = new Set([focusId]);
   for (let head = 0; head < downstreamQueue.length; head += 1) {
@@ -225,7 +230,7 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
     for (const issue of list) {
       if (!eligible(issue) || downstreamSeen.has(issue.id)) continue;
       for (const dep of depRecords(issue)) {
-        if (!BLOCKING_TYPES.has(dep.type) || dep.dependsOnId !== currentId) continue;
+        if (!chainTypes.has(dep.type) || dep.dependsOnId !== currentId) continue;
         downstreamSeen.add(issue.id);
         downSet.add(issue.id);
         all.add(issue.id);

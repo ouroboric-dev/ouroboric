@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue, viewControls } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -69,6 +69,13 @@ test('cardModel passes the parent id through when present', () => {
 
 test('the periodic refresh interval is 60 seconds', () => {
   assert.equal(REFRESH_INTERVAL_MS, 60_000);
+});
+
+test('viewControls shows only the current view controls in the top bar', () => {
+  assert.deepEqual(viewControls('board'), { board: true, graph: false });
+  assert.deepEqual(viewControls('graph'), { board: false, graph: true });
+  assert.deepEqual(viewControls('needs-you'), { board: false, graph: false });
+  assert.deepEqual(viewControls('unknown'), { board: true, graph: false });
 });
 
 test('syncFilterValue keeps a current value still present and clears a stale one', () => {

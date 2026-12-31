@@ -335,8 +335,9 @@ function graphZoom(viewport, view, factor, cx, cy) {
 
 // The graph is read-only against `GET /api/issues`. Nodes are cards
 // in `<foreignObject>` elements inside the pan/zoom SVG viewport; the
-// header (scope select, Spotlight and Live checkboxes, Center) is
-// built here. Pan by dragging the background or the arrow keys, zoom
+// scope select, Spotlight and Live checkboxes and Center live in the
+// top bar (`#graph-controls`), the panel keeps only its heading,
+// subtitle and canvas. Pan by dragging the background or the arrow keys, zoom
 // by wheel or `+`/`-`; with Spotlight off, selecting a node opens the
 // drawer; with it on, selecting spotlights and double-clicking opens
 // the drawer.
@@ -351,7 +352,7 @@ const GRAPH_TYPE_ICONS = {
   gate: 'clock',
 };
 
-export function renderGraph(container, issues, byId) {
+export function renderGraph(container, issues, byId, controlsContainer) {
   state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null };
   const list = issues ?? [];
   const layout = graphLayout(list, { epicId: state.graph.scope || undefined, liveOnly: state.graph.liveOnly });
@@ -363,20 +364,79 @@ export function renderGraph(container, issues, byId) {
   const active = spotlightActive
     ? (focus.all.size ? focus.all : new Set([state.graph.focusId]))
     : null;
-  const rerender = () => renderGraph(container, list, byId);
+  const rerender = () => renderGraph(container, list, byId, controlsContainer);
+  // The fit is defined once the SVG exists, below; the Center button in
+  // the top-bar controls calls through this ref so it can be built first.
+  const fitRef = { fn: () => {} };
+
+  if (controlsContainer) {
+    controlsContainer.replaceChildren();
+    const scope = document.createElement('select');
+    scope.id = 'graph-scope';
+    scope.setAttribute('aria-label', 'Graph scope');
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = 'All beads';
+    scope.append(allOption);
+    const epics = list
+      .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
+        && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
+      .sort((a, b) => ((a.priority ?? 2) - (b.priority ?? 2))
+        || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    for (const epic of epics) {
+      const option = document.createElement('option');
+      option.value = String(epic.id);
+      option.textContent = `${epic.id} · ${epic.title ?? epic.id}`;
+      scope.append(option);
+    }
+    scope.value = state.graph.scope ?? '';
+    scope.addEventListener('change', () => {
+      state.graph.scope = scope.value;
+      state.graph.focusId = null;
+      rerender();
+    });
+    controlsContainer.append(scope);
+    const checkbox = (id, labelText, checked, onChange) => {
+      const label = document.createElement('label');
+      label.className = 'graph-check';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = id;
+      input.checked = checked;
+      input.addEventListener('change', onChange);
+      const text = document.createElement('span');
+      text.textContent = labelText;
+      label.append(input, text);
+      return label;
+    };
+    controlsContainer.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
+      state.graph.spotlight = event.target.checked;
+      state.graph.focusId = null;
+      rerender();
+    }));
+    controlsContainer.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
+      state.graph.liveOnly = event.target.checked;
+      state.graph.focusId = null;
+      rerender();
+    }));
+    const center = document.createElement('button');
+    center.type = 'button';
+    center.className = 'btn';
+    center.textContent = 'Center';
+    center.addEventListener('click', () => fitRef.fn());
+    controlsContainer.append(center);
+  }
 
   container.replaceChildren();
-
   const header = document.createElement('div');
   header.className = 'graph-header';
   const heading = document.createElement('h2');
   heading.textContent = 'Dependency graph';
   header.append(heading);
-
   const subtitle = document.createElement('span');
   subtitle.className = 'graph-subtitle';
   subtitle.textContent = state.graph.spotlight
-    ? 'Click a bead to highlight its blocking chains.'
+    ? 'Click a bead to highlight its blocking and parent-child chains.'
     : 'Click a bead to open it.';
   if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked beads are hidden.';
   subtitle.append(document.createTextNode(` · ${layout.nodes.length} beads shown`));
@@ -387,62 +447,6 @@ export function renderGraph(container, issues, byId) {
     subtitle.append(hidden);
   }
   header.append(subtitle);
-
-  const scope = document.createElement('select');
-  scope.id = 'graph-scope';
-  scope.setAttribute('aria-label', 'Graph scope');
-  const allOption = document.createElement('option');
-  allOption.value = '';
-  allOption.textContent = 'All beads';
-  scope.append(allOption);
-  const epics = list
-    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
-      && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
-    .sort((a, b) => ((a.priority ?? 2) - (b.priority ?? 2))
-      || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
-  for (const epic of epics) {
-    const option = document.createElement('option');
-    option.value = String(epic.id);
-    option.textContent = `${epic.id} · ${epic.title ?? epic.id}`;
-    scope.append(option);
-  }
-  scope.value = state.graph.scope ?? '';
-  scope.addEventListener('change', () => {
-    state.graph.scope = scope.value;
-    state.graph.focusId = null;
-    rerender();
-  });
-  header.append(scope);
-
-  const checkbox = (id, labelText, checked, onChange) => {
-    const label = document.createElement('label');
-    label.className = 'graph-check';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.id = id;
-    input.checked = checked;
-    input.addEventListener('change', onChange);
-    const text = document.createElement('span');
-    text.textContent = labelText;
-    label.append(input, text);
-    return label;
-  };
-  header.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
-    state.graph.spotlight = event.target.checked;
-    state.graph.focusId = null;
-    rerender();
-  }));
-  header.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
-    state.graph.liveOnly = event.target.checked;
-    state.graph.focusId = null;
-    rerender();
-  }));
-
-  const center = document.createElement('button');
-  center.type = 'button';
-  center.className = 'btn';
-  center.textContent = 'Center';
-  header.append(center);
   container.append(header);
 
   if (state.graph.spotlight) {
@@ -592,7 +596,7 @@ export function renderGraph(container, issues, byId) {
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
   };
-  center.addEventListener('click', fit);
+  fitRef.fn = fit;
 
   let drag = null;
   let dragged = false;
@@ -752,7 +756,7 @@ function render() {
     renderBoard(container, state.issues, state.byId, state.filters);
   }
   const graphContainer = document.getElementById('graph');
-  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
+  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
   const count = document.getElementById('needs-you-count');
@@ -1301,19 +1305,33 @@ function renderNewForm() {
   form.append(body);
 }
 
+// The top bar controls the current view: the board's search and
+// filters on the board, the graph's scope and checkboxes on the
+// graph, and neither on Needs You (it is built unfiltered).
+export function viewControls(view) {
+  if (view === 'graph') return { board: false, graph: true };
+  if (view === 'needs-you') return { board: false, graph: false };
+  return { board: true, graph: false };
+}
+
 function showView(view) {
   state.view = view;
   for (const name of ['board', 'graph', 'needs-you']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
   }
+  const controls = viewControls(view);
+  const boardControls = document.getElementById('board-controls');
+  if (boardControls) boardControls.hidden = !controls.board;
+  const graphControls = document.getElementById('graph-controls');
+  if (graphControls) graphControls.hidden = !controls.graph;
   for (const button of document.querySelectorAll('.view-btn')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
   if (view === 'graph') {
     const graphContainer = document.getElementById('graph');
-    if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
+    if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   }
 }
 
