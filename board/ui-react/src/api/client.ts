@@ -173,6 +173,10 @@ export function takePendingAction(storage: StorageLike): PendingAction | null {
   return readPendingQueue(storage)[0] ?? null;
 }
 
+export function pendingActionCount(storage: StorageLike): number {
+  return readPendingQueue(storage).length;
+}
+
 export function clearPendingAction(storage: StorageLike): void {
   const queue = readPendingQueue(storage).slice(1);
   if (queue.length) storage.setItem(PENDING_ACTION_KEY, JSON.stringify(queue));

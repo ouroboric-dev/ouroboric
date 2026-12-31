@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 import { CommandPalette } from "./CommandPalette";
+import { PendingBanner } from "./PendingBanner";
 
 export const NAV_ITEMS = [
   { key: "epics", label: "Epics", to: "/epics", shortcut: "1" },
@@ -192,6 +193,7 @@ export function Shell({ onNewIssue, children }: ShellProps) {
         </aside>
 
         <div id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+          <PendingBanner />
           {children ?? <Outlet />}
           <footer className="border-t border-border px-4 py-4 text-sm text-muted">
             <p>

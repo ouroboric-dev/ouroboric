@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useCloseIssue, useUpdateIssue } from "../api/hooks";
-import { ApiError, clearPendingAction, getApi, isSignInNeeded } from "../api/client";
+import { ApiError, clearPendingAction, getApi, isSignInNeeded, takePendingAction } from "../api/client";
 import type { UpdateBody } from "../api/client";
 import { drawerFields, drawerStatusOptions, displayStatus, patchBody, priorityLabel, typeLabel } from "../model/model";
 import type { Issue } from "../model/types";
@@ -66,6 +66,10 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
   const isRetryRef = useRef(false);
 
   const id = issue?.id;
+  // Re-keyed on id/open only: a write invalidating the list delivers a
+  // new issue object for the same id, and that refetch must not wipe
+  // undo/pending/note/error. Form state refreshes when the id changes
+  // or the drawer reopens.
   useEffect(() => {
     if (!open || !issue) return;
     setMoveValue(present(issue.status) && !["ready", "hooked"].includes(String(issue.status)) ? String(issue.status) : issue.status === "hooked" ? "in_progress" : "open");
@@ -73,13 +77,28 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
     setAssignee(String(issue.assignee ?? issue.owner ?? ""));
     setCloseReason("");
     setCloseArmed(false);
-    setError(null);
-    setNote(null);
-    setUndo(null);
-    setPending(null);
-    setDiscardArmed(false);
-    isRetryRef.current = false;
-  }, [open, id, issue]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, id]);
+
+  // Restore a stored pending action for this issue on open (e.g. one
+  // queued by a board drag or an earlier drawer write), not only one
+  // produced by this drawer's own mutation errors.
+  useEffect(() => {
+    if (!open || !id) return;
+    let stored: ReturnType<typeof takePendingAction> = null;
+    try { stored = takePendingAction(getApi().pendingStorage); } catch { /* storage unavailable */ }
+    if (stored && "id" in stored && stored.id === id && (stored.kind === "update" || stored.kind === "close")) {
+      const body = (stored.body ?? {}) as Record<string, unknown>;
+      setPending(stored.kind === "update"
+        ? { kind: "update", id, body: body as UpdateBody }
+        : { kind: "close", id, reason: typeof body.reason === "string" ? body.reason : undefined });
+      setError("Sign in with GitHub to make changes. Your change is saved and will retry after sign-in.");
+      setDiscardArmed(false);
+    } else {
+      setPending((current) => (current && current.id !== id ? null : current));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, id]);
 
   // Initial focus on the Close button.
   useEffect(() => {

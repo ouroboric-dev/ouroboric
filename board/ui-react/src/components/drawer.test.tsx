@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { useState } from "react";
 import { Drawer } from "./Drawer";
 import type { Issue } from "../model/types";
+
+beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 
 const updateMutate = vi.fn();
 const closeMutate = vi.fn();
@@ -52,5 +55,36 @@ describe("Drawer", () => {
     renderDrawer(issue);
     const closeButton = await screen.findByLabelText("Close drawer");
     await waitFor(() => expect(document.activeElement).toBe(closeButton));
+  });
+  it("keeps the undo banner when the same issue refetches as a new object", async () => {
+    let setCurrent: (issue: Issue) => void = () => undefined;
+    function Harness() {
+      const [current, setter] = useState<Issue>(issue);
+      setCurrent = setter;
+      return <Drawer issue={current} open onOpenChange={vi.fn()} allIssues={[current]} />;
+    }
+    const rootRoute = createRootRoute({ component: Harness });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+    render(<RouterProvider router={router} />);
+    const select = await screen.findByLabelText("Move to");
+    fireEvent.change(select, { target: { value: "in_progress" } });
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(updateMutate).toHaveBeenCalledTimes(1);
+    const callbacks = updateMutate.mock.calls[0][1];
+    await act(async () => { callbacks.onSuccess(); });
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    // Refetch: a brand-new issue object for the same id (as a write
+    // invalidation produces). The undo banner must survive.
+    await act(async () => { setCurrent({ ...issue, status: "in_progress" }); });
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+  it("restores a stored pending action for this issue on open", async () => {
+    localStorage.setItem("board-pending-action", JSON.stringify([{ kind: "update", id: "ou-1", body: { status: "in_progress" } }]));
+    renderDrawer(issue);
+    expect(await screen.findByText(/You have a change waiting/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });

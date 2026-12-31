@@ -1,7 +1,20 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueCard } from "./IssueCard";
 import type { Issue } from "../model/types";
+
+let sensorOnKeyDown: ((event: KeyboardEvent) => void) | undefined;
+vi.mock("@dnd-kit/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@dnd-kit/core")>();
+  return {
+    ...actual,
+    useDraggable: () => ({
+      attributes: { role: "button", tabIndex: 0 }, listeners: sensorOnKeyDown ? { onKeyDown: sensorOnKeyDown } : {},
+      setNodeRef: vi.fn(), transform: null, isDragging: false,
+    }),
+  };
+});
+beforeEach(() => { sensorOnKeyDown = undefined; });
 
 const epic: Issue = { id: "ou-1", title: "Big epic", status: "open", issue_type: "epic", priority: 1, parent: null };
 const all: Issue[] = [
@@ -32,6 +45,23 @@ describe("IssueCard", () => {
     fireEvent.keyDown(card, { key: "Enter" });
     fireEvent.keyDown(card, { key: " " });
     expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(onOpen).toHaveBeenCalledWith("ou-1");
+  });
+  it("chains keydown to the sensor and does not open when the sensor consumed the event", () => {
+    const onOpen = vi.fn();
+    const sensor = vi.fn((event: KeyboardEvent) => { event.preventDefault(); });
+    sensorOnKeyDown = sensor;
+    render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={onOpen} />);
+    const card = screen.getByRole("button", { name: /Open Big epic/ });
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(sensor).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+  it("opens when the sensor does not consume Enter", () => {
+    const onOpen = vi.fn();
+    sensorOnKeyDown = vi.fn();
+    render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={onOpen} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Open Big epic/ }), { key: "Enter" });
     expect(onOpen).toHaveBeenCalledWith("ou-1");
   });
 });

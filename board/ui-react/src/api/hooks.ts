@@ -66,6 +66,8 @@ function useWriteMutation<TVars, TEnqueue>(opts: {
     onError: (error, vars) => {
       if (isSignInNeeded(error)) {
         storePendingAction(getApi().pendingStorage, opts.enqueue(vars) as never);
+        // Let the page-level pending banner re-read the queue.
+        globalThis.dispatchEvent?.(new CustomEvent("board:pending-changed"));
       }
     },
   });

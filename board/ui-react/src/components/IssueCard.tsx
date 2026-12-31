@@ -35,6 +35,10 @@ export function IssueCard({ issue, byId, allIssues, onOpen }: IssueCardProps) {
       {...listeners}
       onClick={() => onOpen(issue.id)}
       onKeyDown={(event) => {
+        // Chain to the KeyboardSensor first: it may start a drag and
+        // marks the event as consumed via preventDefault.
+        listeners?.onKeyDown?.(event);
+        if (event.defaultPrevented) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onOpen(issue.id);
