@@ -148,7 +148,11 @@ export const useUiStore = create<UiState>((set, get) => ({
     const key = graphViewKey(scope, liveOnly, nodes);
     const graphPrefsByKey = {
       ...get().graphPrefsByKey,
-      [key]: { scope, liveOnly, spotlight: partial?.spotlight ?? false },
+      [key]: {
+        scope,
+        liveOnly,
+        spotlight: partial?.spotlight ?? get().graphPrefsByKey[key]?.spotlight ?? false,
+      },
     };
     writeSessionStorage(GRAPH_PREFS_KEY, JSON.stringify(graphPrefsByKey));
     set({ graphPrefsByKey });
