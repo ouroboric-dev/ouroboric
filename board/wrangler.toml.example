@@ -13,7 +13,9 @@ compatibility_date = "2026-12-30"
 TEAM_DOMAIN = "example-team"
 # The Access application's audience tag, sent as the `aud` claim.
 AUDIENCE = "example-audience"
-# Base URL of the board Container's internal HTTP service.
+# Base URL of the bridge on Fly.io (https://<app>.fly.dev). The shared
+# secret for it is not a var: set it with `wrangler secret put
+# BRIDGE_SECRET` (same value as the bridge's Fly secret).
 CONTAINER_URL = "https://container.example.test"
 # Seconds Worker-cached read responses stay fresh (default 30).
 BOARD_CACHE_TTL = "30"

@@ -1,0 +1,34 @@
+# Fly.io configuration for the board bridge (ou-9s6.10).
+# The bridge is a single public machine; the Worker reaches it at
+# https://<app>.fly.dev (CONTAINER_URL in board/wrangler.toml) and
+# proves itself with BRIDGE_SECRET. No secret value belongs here:
+# BOARD_REMOTE and BRIDGE_SECRET go in with `fly secrets set`.
+# First launch: fly launch --no-deploy, then create the volume and
+# set the secrets (see board/README.md, "Hosting the bridge").
+
+app = "board-bridge"
+primary_region = "iad" # change to the region nearest the operator
+
+[build]
+dockerfile = "./container/Containerfile"
+# The board image builds FROM the bd base image. A remote build cannot
+# use a local localhost/ base, so push the base to a registry first
+# (scripts/beads.sh setup builds it locally) and pass it here or with
+# `fly deploy --build-arg BASE=<registry image>`.
+
+[env]
+# HOME=/data puts ~/.dolt on the persistent volume, so the DoltHub
+# credential and the local database copy survive restarts.
+HOME = "/data"
+BEADS_DIR = "/data/.beads"
+PORT = "8080"
+BD_NON_INTERACTIVE = "1"
+
+[http_service]
+internal_port = 8080
+force_https = true
+
+[[mounts]]
+source = "board_data"
+destination = "/data"
+size = "1gb"

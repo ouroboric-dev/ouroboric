@@ -24,6 +24,10 @@ export interface WorkerEnv {
   // recorded as the bd actor, e.g. {"founder@example.test": "founder"}.
   // Identities without an entry are refused on write routes.
   BOARD_ACTORS?: string;
+  // Shared secret for a publicly reachable Container (e.g. Fly.io).
+  // When set, it is forwarded as x-bridge-secret on every proxied
+  // request and the Container refuses requests without it.
+  BRIDGE_SECRET?: string;
 }
 
 function base64UrlDecodeToBytes(value: string): Uint8Array {
@@ -233,6 +237,9 @@ export default {
     }
     if (actor) {
       headers.set('x-beads-actor', actor);
+    }
+    if (env.BRIDGE_SECRET) {
+      headers.set('x-bridge-secret', env.BRIDGE_SECRET);
     }
 
     let upstream: Response;

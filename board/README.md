@@ -48,10 +48,30 @@ Deployment is not part of this change. In outline:
    the `bd` actor; identities without an entry are refused on writes).
    No credential value, account name or home path belongs in any
    committed file.
-4. Run the Container on Fly.io (see `ou-9s6.10`): a writable `/data`
-   volume and `BOARD_REMOTE` for its cold start; the Worker reaches
-   it at `CONTAINER_URL`.
+4. Host the bridge on Fly.io (`board/fly.toml`, `ou-9s6.10`): one
+   machine, a 1 GB volume at `/data`, `HOME=/data` so the DoltHub
+   credential and the local database copy persist on the volume, and
+   `BOARD_REMOTE` set as a secret. The DoltHub database already
+   exists, so the cold start clones it with `bd init --remote`. Set
+   the same `BRIDGE_SECRET` on the bridge (`fly secrets set`) and on
+   the Worker (`wrangler secret put BRIDGE_SECRET`); the bridge
+   refuses requests without it.
 5. Deploy the Worker with wrangler from `board/`.
+
+### Hosting the bridge first time (Fly.io, hand steps)
+
+1. `fly launch --no-deploy` from `board/`, using `fly.toml`; set the
+   region and the app name there first.
+2. `fly volumes create board_data --region <region> --size 1`.
+3. `fly secrets set BOARD_REMOTE=<dolthub url> BRIDGE_SECRET=<value>`.
+4. `fly ssh console -a <app>` and run `dolt login` once; register the
+   keypair it makes on the DoltHub database. The credential lands in
+   `/data/.dolt` (because `HOME=/data`) and persists on the volume.
+5. Push the bd base image to a registry (build it locally with
+   `scripts/beads.sh setup`, then `podman push`), then
+   `fly deploy --build-arg BASE=<registry image>`. The cold start
+   runs `bd init --remote` against the existing database, then pulls
+   before every request.
 
 Reads are public and cached for `BOARD_CACHE_TTL` seconds (default 30).
 Writes require a valid Access assertion; the Worker maps the verified

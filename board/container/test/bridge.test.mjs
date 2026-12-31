@@ -183,6 +183,58 @@ describe('bridge reads', { concurrency: 1 }, () => {
   });
 });
 
+describe('bridge secret gate', { concurrency: 1 }, () => {
+  async function secretServer() {
+    const srv = createBoardServer({
+      env: {
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        BD_STUB_LOG: logFile,
+        BD_STUB_ENV_LOG: envLogFile,
+        BEADS_DIR: beadsDir,
+        HOME: workDir,
+        BRIDGE_SECRET: 'test-secret',
+      },
+    });
+    return { srv, url: await listen(srv) };
+  }
+
+  test('with BRIDGE_SECRET set, a request without the header returns 401 and never runs bd', async () => {
+    const { srv, url } = await secretServer();
+    try {
+      writeFileSync(logFile, '');
+      const response = await fetch(`${url}/issues`);
+      assert.equal(response.status, 401);
+      assert.deepEqual(argvLog(), []);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  });
+
+  test('with BRIDGE_SECRET set, a wrong secret returns 401 and never runs bd', async () => {
+    const { srv, url } = await secretServer();
+    try {
+      writeFileSync(logFile, '');
+      const response = await fetch(`${url}/issues`, { headers: { 'x-bridge-secret': 'wrong' } });
+      assert.equal(response.status, 401);
+      assert.deepEqual(argvLog(), []);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  });
+
+  test('with BRIDGE_SECRET set, the correct secret lets the request through', async () => {
+    const { srv, url } = await secretServer();
+    try {
+      writeFileSync(logFile, '');
+      const response = await fetch(`${url}/issues`, { headers: { 'x-bridge-secret': 'test-secret' } });
+      assert.equal(response.status, 200);
+      assert.deepEqual(argvLog(), ['dolt pull', 'list --json --all']);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  });
+});
+
 describe('bridge writes', { concurrency: 1 }, () => {
   test('a write without an X-Beads-Actor header returns 401 and never spawns bd', async () => {
     writeFileSync(logFile, '');

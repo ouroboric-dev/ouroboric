@@ -311,6 +311,26 @@ describe('worker routes', () => {
     );
   });
 
+  test('a BRIDGE_SECRET setting forwards the shared secret to the Container', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    stubContainerFetch(calls);
+    const response = await worker.fetch(
+      new Request(`${CONTAINER_URL}/api/issues`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-access-jwt-assertion': signAssertion(),
+        },
+        body: JSON.stringify({ title: 'From the board' }),
+      }),
+      { ...env, BRIDGE_SECRET: 'test-secret' },
+    );
+    assert.equal(response.status, 200);
+    const headers = new Headers(calls[0].init?.headers);
+    assert.equal(headers.get('x-bridge-secret'), 'test-secret');
+    assert.equal(headers.get('x-beads-actor'), 'founder');
+  });
+
   test('a known path with the wrong method returns 405 without calling the Container', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     stubContainerFetch(calls);

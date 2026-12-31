@@ -139,6 +139,17 @@ export function createBoardServer(options = {}) {
     const pathname = url.pathname;
     const actor = req.headers['x-beads-actor'];
     const actorValue = Array.isArray(actor) ? actor[0] : actor;
+    // When BRIDGE_SECRET is set (public hosting, e.g. Fly.io), only the
+    // Worker may call the bridge: it forwards the secret on every
+    // proxied request. Unset, the gate is inert, as on localhost.
+    if (env.BRIDGE_SECRET) {
+      const given = req.headers['x-bridge-secret'];
+      const givenValue = Array.isArray(given) ? given[0] : given;
+      if (givenValue !== env.BRIDGE_SECRET) {
+        sendJson(res, 401, { error: 'bridge secret required' });
+        return;
+      }
+    }
 
     const pull = async () => {
       const result = await runBd(['dolt', 'pull'], env, actorValue);
