@@ -432,7 +432,7 @@ function Edge({ edge, dimmed }: { edge: GraphEdge; dimmed: boolean }) {
         className={className}
         x1={edge.x1} y1={edge.y1} x2={edge.x2} y2={edge.y2}
         stroke={stroke} strokeWidth={2}
-        strokeDasharray={edge.kind === "related" ? "6 4" : undefined}
+        strokeDasharray={edge.kind === "related" || edge.type === "parent-child" ? "6 4" : undefined}
         opacity={dimmed ? 0.45 : undefined}
       />
       {edge.type === "parent-child" ? (

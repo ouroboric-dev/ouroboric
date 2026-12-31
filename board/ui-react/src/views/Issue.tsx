@@ -101,7 +101,8 @@ export function Issue({ id }: { id: string }) {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
+      {ancestors.length ? (
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
         {ancestors.map((ancestor, i) => (
           <span key={ancestor.id} className="flex items-baseline gap-2">
             {i > 0 ? <span aria-hidden="true">/</span> : null}
@@ -110,9 +111,10 @@ export function Issue({ id }: { id: string }) {
             </Link>
           </span>
         ))}
-        {ancestors.length ? <span aria-hidden="true">/</span> : null}
+        <span aria-hidden="true">/</span>
         <span aria-current="page">{issue.title ?? String(issue.id)}</span>
-      </nav>
+        </nav>
+      ) : null}
 
       <h1 className="mt-4 font-heading text-h1 leading-heading">{issue.title ?? String(issue.id)}</h1>
 

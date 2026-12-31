@@ -100,7 +100,7 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
                 className="flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2.5 outline-none aria-selected:bg-surface"
               >
                 <span className="text-sm font-medium text-text">{entry.title}</span>
-                {entry.subtitle ? <span className="text-xs text-muted">{entry.subtitle}</span> : null}
+                {entry.subtitle ? <span className="text-small text-muted">{entry.subtitle}</span> : null}
               </Command.Item>
             ))}
           </Command.List>
