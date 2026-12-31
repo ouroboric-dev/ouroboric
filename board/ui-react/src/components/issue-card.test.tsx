@@ -16,6 +16,11 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 });
 beforeEach(() => { sensorOnKeyDown = undefined; });
 
+it("does not shrink below its content height in a max-height column", () => {
+  const { container } = render(<IssueCard issue={epic} byId={new Map()} allIssues={all} onOpen={vi.fn()} />);
+  expect(container.querySelector("article")?.className).toContain("shrink-0");
+});
+
 const epic: Issue = { id: "ou-1", title: "Big epic", status: "open", issue_type: "epic", priority: 1, parent: null };
 const all: Issue[] = [
   epic,
