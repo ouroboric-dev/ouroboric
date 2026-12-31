@@ -12,6 +12,7 @@ import {
   NeedsYouPage,
   RootLayout,
 } from "./App";
+import { EpicsTree } from "./views/Epics";
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -27,6 +28,15 @@ const epicsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/epics",
   component: EpicsPage,
+});
+
+const epicsTreeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/epics/$id",
+  component: function EpicsTreeRoute() {
+    const { id } = epicsTreeRoute.useParams();
+    return <EpicsTree id={id} />;
+  },
 });
 
 const graphRoute = createRoute({
@@ -63,6 +73,7 @@ const catchAllRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   boardRoute,
   epicsRoute,
+  epicsTreeRoute,
   graphRoute,
   needsYouRoute,
   issueRoute,

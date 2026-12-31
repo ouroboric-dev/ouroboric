@@ -74,10 +74,11 @@ describe("Drawer", () => {
     expect(await screen.findByRole("button", { name: "Reopen issue" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close issue" })).not.toBeInTheDocument();
   });
-  it("focuses the Close button on open", async () => {
+  it("focuses the title on open, not the destructive Close button", async () => {
     renderDrawer(issue);
-    const closeButton = await screen.findByLabelText("Close drawer");
-    await waitFor(() => expect(document.activeElement).toBe(closeButton));
+    const title = await screen.findByRole("heading", { name: "First issue" });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(document.activeElement).not.toBe(await screen.findByLabelText("Close drawer"));
   });
   it("keeps the undo banner when the same issue refetches as a new object", async () => {
     let setCurrent: (issue: Issue) => void = () => undefined;
