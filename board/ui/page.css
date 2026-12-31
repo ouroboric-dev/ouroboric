@@ -136,7 +136,8 @@ h3 { font-size: var(--text-h3); }
   .filters { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
   #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
   #graph-controls .graph-zoom-group { grid-column: 1 / -1; justify-self: end; }
-  #graph-controls .graph-check-hint { display: none; }
+  #graph-controls .graph-check-wrap { flex-direction: column; align-items: flex-start; }
+  #graph-controls .graph-check-hint { white-space: normal; }
   .filters label, #graph-controls select, #graph-controls .btn { min-width: 0; }
   .filters .select select { min-width: 0; }
   .filters .select .small { display: none; }
@@ -154,7 +155,7 @@ h3 { font-size: var(--text-h3); }
 .btn-primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
 .btn-icon { padding: var(--space-1); }
 @media (max-width: 480px) {
-  #last-updated { display: none; }
+  #about-link { display: none; }
 }
 @media (pointer: coarse) {
   .btn, .view-btn, .search, .select, .search input, .select select { min-height: var(--target-touch); }
@@ -194,18 +195,18 @@ h3 { font-size: var(--text-h3); }
 .column--empty { flex: 0 0 96px; overflow: hidden; }
 .column-note { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .column-head { flex: none; display: flex; align-items: baseline; gap: var(--space-1); }
-.column-cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; gap: var(--space-2); align-content: start; }
+.column-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: grid; grid-auto-rows: max-content; gap: var(--space-2); align-content: start; }
 .column-head h2 { font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
 .column-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .card {
   display: grid; gap: var(--space-1); padding: var(--space-2);
   background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md);
   box-shadow: var(--shadow-card); color: var(--color-text); text-decoration: none; min-height: var(--target);
-  cursor: pointer;
+  cursor: pointer; min-width: 0;
 }
 .card:hover { border-color: var(--color-accent-text); }
 .card:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-.card-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); }
+.card-title { font: var(--weight-body-strong) var(--text-small)/var(--leading-body) var(--font-body); overflow-wrap: anywhere; }
 .card-id, .card-parent { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .progress { height: var(--space-1); background: var(--color-surface); border-radius: var(--radius-button); overflow: hidden; }
 .progress-fill { height: 100%; background: var(--color-accent-text); }
@@ -332,7 +333,6 @@ h3 { font-size: var(--text-h3); }
 }
 @media (max-width: 720px) {
   .page { overflow-y: auto; }
-  .column--empty { display: none; }
   /* Views take their natural height and the page scrolls as one:
      a flex:1 view with min-height:0 shrinks under the footer while
      the panel overflows into it. */
