@@ -58,15 +58,16 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
    If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
 8. Give `ygg` the credentials a real run needs, as [Credentials](#credentials) says.
-9. Build the sandbox images: `ygg sandbox build --all --config <work folder>/factory.yaml`. Run it again after each
-   update of `ygg`. Until the images are there, `ygg doctor` reports an error for a `claude-code` role.
+9. Build the images of the sandboxes and of the gateway: `ygg sandbox build --all --config <work folder>/factory.yaml`. Run it again after each
+   update of `ygg`. Until the gateway's image is there, `ygg doctor` reports an error for each config with a role that uses an endpoint.
 10. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
     - `missing: toolkit`: install the NVIDIA container toolkit as the
       [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
     - `missing: spec` or `missing: stale spec`: run `scripts/ygg-gpu.sh setup`. It runs one `sudo nvidia-ctk cdi generate`.
       Run it again after each driver update.
 11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`. Then add the server to your `factory.yaml`:
-    `scripts/ygg-models.sh endpoint` prints its entry for `endpoints`.
+    `scripts/ygg-models.sh endpoint` prints its entry for `endpoints`. Add `efforts` to a model that takes an effort. A role
+    without `reasoning` gets the highest one. Before a run, load the model: `scripts/ygg-models.sh load NAME`.
 12. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
 
 ## The first factory.yaml
@@ -81,14 +82,17 @@ roles:
   planner: { agent: claude-code, model: sonnet }
   implementer: { agent: claude-code, model: sonnet }
   reviewer: { agent: claude-code, model: sonnet }
+endpoints:
+  claude: {}
 realms:
   dir: /home/example/ouroboric/products/yggdrasil/realms
 ```
 
 | Section | Set |
 | --- | --- |
-| `budget` | your own caps. The numbers are examples, and `ygg` has no defaults. They count input and output tokens, not cache reads. A role that pays for each token, such as one on OpenRouter, also needs `usd` in both caps |
-| `roles` | an agent and a model for each role that your graph names. The models are examples too |
+| `budget` | your own caps. The numbers are examples, and `ygg` has no defaults. They count input and output tokens, not cache reads. When a run can use a paid endpoint, such as `openrouter`, both caps also need `usd` |
+| `roles` | an agent and a model for each role that your graph names. The models are examples too. The name of a model does not say where it is served |
+| `endpoints` | the servers that answer for the models. `claude: {}` is what a `claude-code` role needs. For OpenRouter or a server of your own, see the page [Endpoints](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/3-using/operations/endpoints.md) of yggdrasil |
 | `realms` | the absolute path of the `realms/` folder in the `yggdrasil` checkout that you built `ygg` from, with its submodules checked out |
 
 A run also needs the graphs or libraries that it reads. `scripts/testdata/proof/factory.proof.example.yaml` is a
