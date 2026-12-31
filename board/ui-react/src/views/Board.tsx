@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from "@dnd-kit/core";
 import { useDroppable } from "@dnd-kit/core";
 import { useCloseIssue, useIssues, useUpdateIssue } from "../api/hooks";
+import { ApiError, isSignInNeeded } from "../api/client";
 import { COLUMNS, columnOf, displayStatus, dropAction, filterIssues, isDroppableColumn, mergeEmptyRails } from "../model/model";
 import type { Issue } from "../model/types";
 import { useUiStore, hasActiveFilters } from "../store/ui";
@@ -39,6 +40,19 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
       </div>
     </section>
   );
+}
+
+/** Status-aware fetch-error copy (vanilla `showFetchError`, extended
+ * with 401/404/409). With last-loaded data the board stays up. */
+export function fetchErrorMessage(error: unknown, hasData: boolean): string {
+  const status = error instanceof ApiError ? error.status : isSignInNeeded(error) ? 401 : undefined;
+  const tail = hasData ? " Showing the last loaded issues." : " Try again.";
+  if (status === 401) return hasData ? "Sign in with GitHub to make changes. Showing the last loaded issues." : "Sign in with GitHub. Could not load issues. Check your connection and try again.";
+  if (status === 404) return `Could not load issues. The tracker returned 404.${tail}`;
+  if (status === 409) return `The tracker changed since you loaded it. Refresh and try again.${hasData ? " Showing the last loaded issues." : ""}`;
+  if (status === 502 || status === undefined) return hasData ? "The tracker could not be reached. Showing the last loaded issues." : "Could not load issues. Check your connection and try again.";
+  if (status !== undefined && status >= 500) return hasData ? "The tracker returned an error. Showing the last loaded issues." : "Could not load issues. The tracker returned an error. Try again.";
+  return hasData ? "Could not load issues. Showing the last loaded issues." : "Could not load issues. Check your connection and try again.";
 }
 
 export function Board() {
@@ -104,7 +118,7 @@ export function Board() {
 
       {query.isError ? (
         <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-crit bg-surface p-4">
-          <p>Could not load issues. The tracker could not be reached. Try again.</p>
+          <p>{fetchErrorMessage(query.error, query.data !== undefined)}</p>
           <Button type="button" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
         </div>
       ) : null}
@@ -150,14 +164,14 @@ export function Board() {
 
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
 
-      {!query.isPending && !query.isError && visible.length === 0 && issues.length > 0 && active ? (
+      {!query.isPending && !(query.isError && query.data === undefined) && visible.length === 0 && issues.length > 0 && active ? (
         <div className="mt-6">
           <h2>No issues match these filters</h2>
           <Button type="button" className="mt-3" onClick={clearFilters}>Clear filters</Button>
         </div>
       ) : null}
 
-      {!query.isPending && !query.isError && !(visible.length === 0 && issues.length > 0 && active) ? (
+      {!query.isPending && !(query.isError && query.data === undefined) && !(visible.length === 0 && issues.length > 0 && active) ? (
         <DndContext sensors={sensors} onDragOver={onDragOver} onDragEnd={onDragEnd}>
           <div className="mt-4 flex gap-3 overflow-x-auto pb-4">
             {[...merged.entries()].filter(([key]) => key !== "done" || showDone).map(([key, columnIssues]) => (
