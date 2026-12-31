@@ -449,6 +449,11 @@ None of these changes what a visitor can do.
 - It covers guest and signed-in views, empty, loading and error
   states, and every route in `board/api-contract.md` the UI uses.
 - It uses only routes and fields published in `board/api-contract.md`.
-- Impeccable critique and audit reports for this design are recorded
-  in `.impeccable/records/` and pass
-  `python3 -I scripts/impeccable-record.py --check`.
+- Impeccable `init` has run: `board/PRODUCT.md` records the product
+  truth the build works from.
+- Impeccable critique and audit run **after the first build exists**
+  (in `ou-9s6.2`), against the rendered board, and are recorded in
+  `.impeccable/records/` passing
+  `python3 -I scripts/impeccable-record.py --check`. They are not run
+  against this design document: critique and audit judge a rendered
+  build, not a spec.
