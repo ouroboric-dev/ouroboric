@@ -64,10 +64,10 @@ describe("Graph scope", () => {
     expect(screen.getByText("epic · Root epic")).toBeInTheDocument();
   });
 
-  it("defaults to the smallest epic and reports beads shown", async () => {
+  it("defaults to the smallest epic and reports issues shown", async () => {
     issues = fixture;
     renderGraph();
-    expect(await screen.findByText(/4 beads shown/)).toBeInTheDocument();
+    expect(await screen.findByText(/4 issues shown/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Child work" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Prerequisite" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Lonely child" })).toBeInTheDocument();
@@ -175,7 +175,7 @@ describe("Graph live-only filter", () => {
     ];
     renderGraph();
     fireEvent.click(await screen.findByLabelText(/Live dependencies only/));
-    expect(await screen.findByText(/3 beads shown · 1 hidden by filter/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 issues shown · 1 hidden by filter/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open Lonely" })).not.toBeInTheDocument();
   });
 });
@@ -199,7 +199,7 @@ describe("Graph prefs restore and persistence", () => {
     renderGraph();
     const select = await screen.findByLabelText("Graph scope");
     expect(select).toHaveValue("");
-    expect(await screen.findByText(/3 beads shown · 1 hidden by filter/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 issues shown · 1 hidden by filter/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Live dependencies only/)).toBeChecked();
     expect(screen.getByLabelText(/Spotlight dependencies/)).toBeChecked();
   });
@@ -219,7 +219,7 @@ describe("Graph prefs restore and persistence", () => {
     renderGraph();
     const select = await screen.findByLabelText("Graph scope");
     fireEvent.change(select, { target: { value: "" } });
-    await screen.findByText(/4 beads shown/);
+    await screen.findByText(/4 issues shown/);
     const values = Object.values(useUiStore.getState().graphPrefsByKey);
     expect(values.some((prefs) => prefs.scope === "" && prefs.liveOnly === false)).toBe(true);
   });

@@ -74,6 +74,24 @@ describe("Drawer", () => {
     expect(await screen.findByRole("button", { name: "Reopen issue" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close issue" })).not.toBeInTheDocument();
   });
+  it("shows Blockers, Dependents and Children like the issue page", async () => {
+    const blocker: Issue = { id: "ou-0", title: "Blocker", status: "open", issue_type: "task" };
+    const dependent: Issue = { id: "ou-2", title: "Dependent", status: "open", issue_type: "task", dependencies: [{ depends_on_id: "ou-1", type: "blocks" }] };
+    const child: Issue = { id: "ou-1.1", title: "Child task", status: "open", issue_type: "task", parent: "ou-1" };
+    const rootRoute = createRootRoute({
+      component: () => <Drawer issue={{ ...issue, dependencies: [{ depends_on_id: "ou-0", type: "blocks" }] }} open onOpenChange={vi.fn()} allIssues={[issue, blocker, dependent, child]} />,
+    });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: "Blockers" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Blocker \(ou-0\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Dependents" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Dependent \(ou-2\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Children" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open Child task/ })).toBeInTheDocument();
+  });
+
   it("focuses the title on open, not the destructive Close button", async () => {
     renderDrawer(issue);
     const title = await screen.findByRole("heading", { name: "First issue" });

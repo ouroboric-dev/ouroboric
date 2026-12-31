@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Command } from "cmdk";
 import { useNavigate } from "@tanstack/react-router";
 import { useIssues } from "../api/hooks";
-import { filterPaletteEntries, paletteEntries, type PaletteEntry } from "./palette";
+import { filterPaletteEntries, groupPaletteEntries, paletteEntries, type PaletteEntry } from "./palette";
 import { useUiStore } from "../store/ui";
 import {
   Dialog,
@@ -64,7 +64,7 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onOpenChange]);
 
-  const entries = filterPaletteEntries(paletteEntries(issuesQuery.data), query);
+  const groups = groupPaletteEntries(filterPaletteEntries(paletteEntries(issuesQuery.data), query));
 
   function select(entry: PaletteEntry) {
     onOpenChange(false);
@@ -100,16 +100,20 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
           </div>
           <Command.List className="max-h-80 overflow-y-auto p-2">
             <Command.Empty>No results found.</Command.Empty>
-            {entries.map((entry) => (
-              <Command.Item
-                key={entry.id}
-                value={entry.id}
-                onSelect={() => select(entry)}
-                className="flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2.5 outline-none aria-selected:bg-surface"
-              >
-                <span className="text-sm font-medium text-text">{entry.title}</span>
-                {entry.subtitle ? <span className="text-small text-muted">{entry.subtitle}</span> : null}
-              </Command.Item>
+            {groups.map((group) => (
+              <Command.Group key={group.heading} heading={group.heading} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-small [&_[cmdk-group-heading]]:text-muted">
+                {group.entries.map((entry) => (
+                  <Command.Item
+                    key={entry.id}
+                    value={entry.id}
+                    onSelect={() => select(entry)}
+                    className="flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2.5 outline-none aria-selected:bg-surface"
+                  >
+                    <span className="text-sm font-medium text-text">{entry.title}</span>
+                    {entry.subtitle ? <span className="text-small text-muted">{entry.subtitle}</span> : null}
+                  </Command.Item>
+                ))}
+              </Command.Group>
             ))}
           </Command.List>
         </Command>

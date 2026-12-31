@@ -45,7 +45,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function ProgressBar({ closed, total }: { closed: number; total: number }) {
   return (
     <div className="mt-2 h-1.5 w-full max-w-xl overflow-hidden rounded-full bg-border" aria-hidden="true">
-      <div className="h-full bg-accent" style={{ width: `${total ? Math.round((closed / total) * 100) : 0}%` }} />
+      <div className="h-full bg-text" style={{ width: `${total ? Math.round((closed / total) * 100) : 0}%` }} />
     </div>
   );
 }

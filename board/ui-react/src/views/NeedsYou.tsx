@@ -3,6 +3,7 @@ import { useIssues } from "../api/hooks";
 import { useUiStore } from "../store/ui";
 import { displayStatus, effectiveStatus, needsYou, statusTone, typeLabel } from "../model/model";
 import type { Issue } from "../model/types";
+import { fetchErrorMessage } from "./Board";
 import { Drawer } from "../components/Drawer";
 import { MarkdownInline } from "../components/Markdown";
 import { Button } from "../components/ui/button";
@@ -74,7 +75,7 @@ export function NeedsYou() {
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
       {query.isError && !query.data ? (
         <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
-          <p>Could not load issues. Check your connection and try again.</p>
+          <p>{fetchErrorMessage(query.error, false)}</p>
           <Button type="button" variant="outline" className="mt-3" onClick={() => void query.refetch()}>Retry</Button>
         </div>
       ) : null}

@@ -38,9 +38,28 @@ export function issuePaletteEntries(issues: readonly Issue[] | null | undefined)
   }));
 }
 
-/** Views first, then issues, then actions — the palette's group order. */
+/** Views, then actions, then issues — actions stay reachable without
+ * scrolling past every issue. */
 export function paletteEntries(issues: readonly Issue[] | null | undefined): PaletteEntry[] {
-  return [...VIEW_ENTRIES, ...issuePaletteEntries(issues), ...ACTION_ENTRIES];
+  return [...VIEW_ENTRIES, ...ACTION_ENTRIES, ...issuePaletteEntries(issues)];
+}
+
+export interface PaletteGroup {
+  heading: "Views" | "Actions" | "Issues";
+  entries: PaletteEntry[];
+}
+
+/** Entries grouped for `Command.Group` rendering, in palette order,
+ * dropping groups with no entries (e.g. Issues before data loads). */
+export function groupPaletteEntries(entries: readonly PaletteEntry[]): PaletteGroup[] {
+  const byKind: Record<PaletteEntryKind, PaletteEntry[]> = { view: [], action: [], issue: [] };
+  for (const entry of entries) byKind[entry.kind].push(entry);
+  const groups: PaletteGroup[] = [
+    { heading: "Views", entries: byKind.view },
+    { heading: "Actions", entries: byKind.action },
+    { heading: "Issues", entries: byKind.issue },
+  ];
+  return groups.filter((group) => group.entries.length > 0);
 }
 
 /** Case-insensitive substring match over title, subtitle and keywords.

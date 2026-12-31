@@ -14,6 +14,7 @@ import type { Issue } from "../model/types";
 import { graphViewKey, useUiStore } from "../store/ui";
 import { Drawer } from "../components/Drawer";
 import { Button } from "../components/ui/button";
+import { fetchErrorMessage } from "./Board";
 
 const TYPE_ICONS: Record<string, typeof Circle> = {
   epic: Star, bug: AlertTriangle, feature: Plus, task: Circle,
@@ -352,13 +353,13 @@ export function Graph() {
       <p className="graph-subtitle mt-3 text-small text-text">
         {`${spotlight
           ? "Select an issue to highlight its blocked-by and parent-child chains; select it again to open it."
-          : "Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom."}${liveOnly ? " Live dependencies only: closed and unlinked issues are hidden." : ""} · ${layout.nodes.length} beads shown${layout.hidden > 0 ? ` · ${layout.hidden} hidden by filter` : ""}${!effectiveScope && layout.nodes.length > 50 ? " · Scope to an epic to read the graph." : ""}`}
+          : "Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom."}${liveOnly ? " Live dependencies only: closed and unlinked issues are hidden." : ""} · ${layout.nodes.length} issues shown${layout.hidden > 0 ? ` · ${layout.hidden} hidden by filter` : ""}${!effectiveScope && layout.nodes.length > 50 ? " · Scope to an epic to read the graph." : ""}`}
       </p>
 
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
       {query.isError && !query.data ? (
         <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
-          <p>Could not load issues. Check your connection and try again.</p>
+          <p>{fetchErrorMessage(query.error, false)}</p>
           <Button type="button" variant="outline" className="mt-3" onClick={() => void query.refetch()}>Retry</Button>
         </div>
       ) : null}

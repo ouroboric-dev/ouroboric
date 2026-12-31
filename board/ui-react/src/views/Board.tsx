@@ -42,7 +42,7 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
         <h2 className="font-medium">{columnName(columnKey)}</h2>
         <span className="text-small text-muted">{issues.length}</span>
       </div>
-      {!droppable ? <p className="px-3 pb-2 text-small text-muted">Not droppable</p> : null}
+      {!droppable ? <p className="px-3 pb-2 text-small text-muted">You can't drop cards here</p> : null}
       {columnKey === "other" ? <p className="px-3 pb-2 text-small text-muted">Backlog and Pinned, both empty</p> : null}
       <div ref={setNodeRef} className={`flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-3 ${over && droppable ? "bg-border/40 ring-2 ring-accent" : ""}`}>
         {issues.length === 0 ? <p className="text-small text-muted">No issues</p> : issues.map((issue) => <IssueCard key={issue.id} issue={issue} byId={byId} allIssues={allIssues} onOpen={onOpen} />)}
