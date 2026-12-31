@@ -161,6 +161,7 @@ test('viewControls shows only the current view controls in the top bar', () => {
   assert.deepEqual(viewControls('board'), { board: true, graph: false });
   assert.deepEqual(viewControls('graph'), { board: false, graph: true });
   assert.deepEqual(viewControls('needs-you'), { board: false, graph: false });
+  assert.deepEqual(viewControls('epics'), { board: false, graph: false });
   assert.deepEqual(viewControls('unknown'), { board: true, graph: false });
 });
 

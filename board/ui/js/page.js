@@ -1,7 +1,7 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, blockingDeps, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, blockingDeps, columnOf, displayStatus, epicDescendantProgress, epicProgress, epicTree, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, isOrphan, needsYou } from './model.mjs';
 
 export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
@@ -243,7 +243,7 @@ function epicProgressBar(progress) {
   bar.setAttribute('aria-hidden', 'true');
   const fill = document.createElement('div');
   fill.className = 'progress-fill';
-  fill.style.width = `${Math.round((progress.closed / progress.total) * 100)}%`;
+  fill.style.width = `${progress.total ? Math.round((progress.closed / progress.total) * 100) : 0}%`;
   bar.append(fill);
   return bar;
 }
@@ -440,6 +440,158 @@ export function renderNeedsYou(container, issues, byId) {
   container.append(note);
   if (gates.length) container.append(needsYouSection('Gates', gates, byId));
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
+}
+
+// The Epics front door: an index of epics with descendant progress, and
+// a recursive tree for the open epic. Children are grouped by their
+// display status in column order, then unknown words; closed rows are
+// dimmed. Rows open the drawer; the epic row opens its tree.
+const EPIC_GROUP_ORDER = ['Backlog', 'Pinned', 'Ready', 'Blocked', 'In progress', 'In review', 'Done'];
+
+function epicRowElement(epic, issues) {
+  const progress = epicDescendantProgress(epic.id, issues);
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'epic-row';
+  row.dataset.id = String(epic.id);
+  row.setAttribute('aria-label', `Open epic ${String(epic.title ?? epic.id)} — ${progress.closed} of ${progress.total} descendants closed`);
+  row.addEventListener('click', () => {
+    state.epicsId = epic.id;
+    render();
+  });
+  const title = document.createElement('span');
+  title.className = 'epic-row-title';
+  title.textContent = epic.title ?? '';
+  row.append(title);
+  if (present(epic.id)) row.append(cardIdLine(epic.id));
+  const meta = document.createElement('p');
+  meta.className = 'card-meta';
+  meta.append(textSpan(`${progress.closed}/${progress.total} closed`));
+  row.append(meta);
+  row.append(epicProgressBar(progress));
+  return row;
+}
+
+function taskRowElement(issue, byId) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = issue?.status === 'closed' ? 'task-row dimmed' : 'task-row';
+  row.dataset.id = String(issue?.id);
+  row.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)} — ${displayStatus(effectiveStatus(issue, byId))}${present(issue?.priority) ? `, ${priorityLabel(issue.priority)}` : ''}`);
+  row.addEventListener('click', () => { void openDrawer(issue?.id); });
+  const title = document.createElement('span');
+  title.className = 'task-row-title';
+  title.textContent = issue?.title ?? '';
+  row.append(title);
+  const meta = document.createElement('span');
+  meta.className = 'task-row-meta';
+  const parts = [String(issue?.id), displayStatus(effectiveStatus(issue, byId)), priorityLabel(issue?.priority)].filter(present);
+  meta.textContent = parts.join(' · ');
+  if (parts.length) row.append(meta);
+  return row;
+}
+
+function groupEpicNodes(nodes, byId) {
+  const buckets = new Map();
+  const unknownOrder = [];
+  for (const node of nodes ?? []) {
+    const key = displayStatus(effectiveStatus(node.issue, byId));
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      if (!EPIC_GROUP_ORDER.includes(key)) unknownOrder.push(key);
+    }
+    buckets.get(key).push(node);
+  }
+  return [...EPIC_GROUP_ORDER.filter((key) => buckets.has(key)), ...unknownOrder]
+    .map((key) => [key, buckets.get(key)]);
+}
+
+function epicNodesElement(nodes, byId) {
+  const tree = document.createElement('div');
+  tree.className = 'epic-tree';
+  for (const [groupName, groupNodes] of groupEpicNodes(nodes, byId)) {
+    const group = document.createElement('section');
+    group.className = 'epic-group';
+    const heading = document.createElement('h3');
+    heading.textContent = groupName;
+    const count = document.createElement('span');
+    count.className = 'column-count';
+    count.textContent = String(groupNodes.length);
+    heading.append(count);
+    group.append(heading);
+    for (const node of groupNodes) {
+      group.append(taskRowElement(node.issue, byId));
+      if (node.children?.length) group.append(epicNodesElement(node.children, byId));
+    }
+    tree.append(group);
+  }
+  return tree;
+}
+
+function renderEpicsIndex(container, issues) {
+  const epics = (issues ?? [])
+    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic')
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  container.replaceChildren();
+  if (epics.length === 0) {
+    container.append(emptyState('No epics yet'));
+    return;
+  }
+  for (const epic of epics) container.append(epicRowElement(epic, issues));
+}
+
+function renderEpicsTree(container, epic, issues, byId) {
+  container.replaceChildren();
+  const crumbs = document.createElement('nav');
+  crumbs.className = 'breadcrumb';
+  crumbs.setAttribute('aria-label', 'Breadcrumb');
+  const home = document.createElement('button');
+  home.type = 'button';
+  home.className = 'breadcrumb-link';
+  home.textContent = 'Epics';
+  home.addEventListener('click', () => {
+    state.epicsId = undefined;
+    render();
+  });
+  const separator = document.createElement('span');
+  separator.setAttribute('aria-hidden', 'true');
+  separator.textContent = '/';
+  const current = document.createElement('span');
+  current.setAttribute('aria-current', 'page');
+  current.textContent = epic.title ?? String(epic.id);
+  crumbs.append(home, separator, current);
+  container.append(crumbs);
+  const tree = epicTree(epic.id, issues);
+  if (tree.children.length) container.append(epicNodesElement(tree.children, byId));
+  else {
+    const empty = document.createElement('p');
+    empty.className = 'small';
+    empty.textContent = 'No issues under this epic yet.';
+    container.append(empty);
+  }
+  const orphans = (issues ?? []).filter((issue) => issue && isOrphan(issue, byId));
+  if (orphans.length) {
+    const section = document.createElement('section');
+    section.className = 'epic-group';
+    const heading = document.createElement('h3');
+    heading.textContent = 'No epic';
+    const count = document.createElement('span');
+    count.className = 'column-count';
+    count.textContent = String(orphans.length);
+    heading.append(count);
+    section.append(heading);
+    section.append(epicNodesElement(orphans.map((issue) => ({ issue, children: [] })), byId));
+    container.append(section);
+  }
+}
+
+export function renderEpics(container, issues, byId) {
+  const list = issues ?? [];
+  const root = present(state.epicsId)
+    ? (byId instanceof Map ? byId.get(state.epicsId) : list.find((issue) => issue && String(issue.id) === String(state.epicsId)))
+    : undefined;
+  if (root && (root.issue_type ?? root.type) === 'epic') renderEpicsTree(container, root, list, byId);
+  else renderEpicsIndex(container, list);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1018,6 +1170,7 @@ const state = {
   filters: { q: '', status: '', type: '', priority: '', epic: '' },
   graph: { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false },
   view: 'board',
+  epicsId: undefined,
   drawerId: undefined,
 };
 
@@ -1091,7 +1244,7 @@ function render() {
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   const focusKey = active instanceof Element
     ? (active.id ? `#${CSS.escape(active.id)}`
-      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"]`
+      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"], .task-row[data-id="${CSS.escape(active.dataset.id)}"], .epic-row[data-id="${CSS.escape(active.dataset.id)}"]`
       : null)
     : null;
   populateFilters();
@@ -1108,6 +1261,14 @@ function render() {
   if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
+  const epicsContainer = document.getElementById('epics');
+  if (epicsContainer) {
+    if (!state.loaded) {
+      epicsContainer.replaceChildren(emptyState(state.loadFailed ? 'Could not load issues' : 'Loading issues…'));
+    } else {
+      renderEpics(epicsContainer, state.issues, state.byId);
+    }
+  }
   const count = document.getElementById('needs-you-count');
   if (count) {
     const n = needsYouCount(state.issues, state.byId);
@@ -2024,7 +2185,7 @@ function renderNewForm() {
 // graph, and neither on Needs You (it is built unfiltered).
 export function viewControls(view) {
   if (view === 'graph') return { board: false, graph: true };
-  if (view === 'needs-you') return { board: false, graph: false };
+  if (view === 'needs-you' || view === 'epics') return { board: false, graph: false };
   return { board: true, graph: false };
 }
 
@@ -2032,15 +2193,16 @@ const VIEW_SUBTITLES = {
   board: 'The company tracker. Guests read freely; sign in with GitHub to change anything.',
   graph: 'How issues depend on each other. Read-only: scope to an epic to read the layers.',
   'needs-you': 'Gates and flags waiting on a human decision. The board shows them; decisions happen in the factory run.',
+  epics: 'Epics and everything under them. Open an epic to see its tree, grouped by status.',
 };
 
 function showView(view) {
   state.view = view;
   const heading = document.querySelector('.page-head h1');
-  if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : 'Board';
+  if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : view === 'epics' ? 'Epics' : 'Board';
   const sub = document.getElementById('page-head-sub');
   if (sub) sub.textContent = VIEW_SUBTITLES[view] ?? VIEW_SUBTITLES.board;
-  for (const name of ['board', 'graph', 'needs-you']) {
+  for (const name of ['board', 'graph', 'needs-you', 'epics']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
   }
@@ -2281,6 +2443,8 @@ function wire() {
       showView('graph');
     } else if (event.key === '3') {
       showView('needs-you');
+    } else if (event.key === '4') {
+      showView('epics');
     } else if (event.key === 'r') {
       void load();
     } else if (event.key === 't') {
