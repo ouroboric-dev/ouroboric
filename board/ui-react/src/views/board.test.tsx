@@ -97,6 +97,19 @@ describe("Board fetch-error state", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
+  it("offers Undo for a non-close status drag, restoring the previous status", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    expect(await screen.findByText("First issue")).toBeInTheDocument();
+    await act(async () => { dragEndHandler!({ active: { id: "ou-1" }, over: { id: "in_progress" } }); });
+    expect(updateMutate).toHaveBeenCalledWith({ id: "ou-1", body: { status: "in_progress" } }, expect.any(Object));
+    const callbacks = updateMutate.mock.calls[0][1];
+    await act(async () => { callbacks.onSuccess(); });
+    expect(await screen.findByText(/First issue moved to In Progress/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(updateMutate).toHaveBeenLastCalledWith({ id: "ou-1", body: { status: "open" } });
+  });
+
   it("is status-aware: 401 prompts sign-in, 409 names the conflict", async () => {
     queryState = { ...queryState, isError: true, error: new ApiError(401, "no"), data: issues };
     const first = renderBoard();
