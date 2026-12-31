@@ -431,6 +431,27 @@ export function patchBody(
   return body;
 }
 
+const DEP_KIND_LABELS: Record<string, string> = {
+  "parent-child": "Child of",
+  blocks: "Blocked by",
+  "conditional-blocks": "Conditionally blocked by",
+  "waits-for": "Waits for",
+  related: "Related to",
+  "relates-to": "Related to",
+  "discovered-from": "Discovered from",
+};
+
+export function depKindLabel(kind: string | undefined | null): string {
+  if (!present(kind)) return "Depends on";
+  return DEP_KIND_LABELS[String(kind)] ?? String(kind);
+}
+
+/** Not-found only on 404/422 (see vanilla `issueShowFailureMessage`). */
+export function issueShowFailureMessage(failure: number | undefined | null, id: string): string {
+  if (failure === 404 || failure === 422) return `Issue not found: ${id}`;
+  return "Could not load this issue";
+}
+
 export function drawerFields(issue: Partial<Issue> | null | undefined): { closeReason?: string } {
   const reason = issue?.close_reason;
   if (!present(reason) || reason === "Closed") return {};

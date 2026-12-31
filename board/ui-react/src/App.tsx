@@ -1,5 +1,7 @@
 import { Shell } from "./components/Shell";
 import { Board } from "./views/Board";
+import { Epics } from "./views/Epics";
+import { Issue } from "./views/Issue";
 
 function Placeholder({ title, body }: { title: string; body: string }) {
   return (
@@ -19,7 +21,7 @@ export function BoardPage() {
 }
 
 export function EpicsPage() {
-  return <Placeholder title="Epics" body="Epics placeholder — the epics view lands in a later task." />;
+  return <Epics />;
 }
 
 export function GraphPage() {
@@ -33,12 +35,7 @@ export function NeedsYouPage() {
 }
 
 export function IssuePage({ id }: { id: string }) {
-  return (
-    <Placeholder
-      title={`Issue ${id}`}
-      body={`Task record placeholder for ${id} — the record page lands in a later task.`}
-    />
-  );
+  return <Issue id={id} />;
 }
 
 export { RootLayout };
