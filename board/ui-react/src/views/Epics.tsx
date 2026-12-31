@@ -182,11 +182,6 @@ export function Epics() {
     () => issues.filter((issue) => issue && isOrphan(issue, byId)),
     [issues, byId],
   );
-  const orphanRows = useMemo(
-    () => flattenNodes(orphans.map((issue) => ({ issue, children: [] })), byId, 0),
-    [orphans, byId],
-  );
-
   const indexEpics = useMemo(
     () => sortIndexEpics(issues.filter((issue) => issue && (issue.issue_type ?? issue.type) === "epic")),
     [issues],

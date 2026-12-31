@@ -155,7 +155,7 @@ describe("Graph spotlight", () => {
     expect(await screen.findByRole("button", { name: "b · 1 upstream · 1 downstream" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open b" })).toBeInTheDocument();
     const unrelated = screen.getByRole("button", { name: "Spotlight Unrelated" }).closest("g")!;
-    expect(unrelated.getAttribute("opacity")).toBe("0.2");
+    expect(unrelated.getAttribute("opacity")).toBe("0.45");
     const middle = screen.getByRole("button", { name: "Spotlight Middle" }).closest("g")!;
     expect(middle.getAttribute("opacity")).not.toBe("0.2");
   });
