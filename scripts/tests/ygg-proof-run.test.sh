@@ -6,7 +6,7 @@
 # answers run, grade, metrics, report and status, and logs the credential names of its environment. The ouroboric
 # review: it also answers approve, resume and metrics --compare (which reads both runs from the one project it gets).
 # SHARD=<name>[,<name>…] runs only that section; unset runs all. A selection matching nothing fails at the end.
-# Sections: terminal refusals creds config reasoning images local dry guard suites run filter signals procgroup baseline
+# Sections: terminal refusals creds config reasoning serve hosts dry guard suites run filter signals procgroup baseline
 # continue reject seen decisions score retry nofile.
 # shellcheck disable=SC2329,SC2016 # check calls has and hasnt by name; the $ in the patterns is literal
 set -uo pipefail
@@ -49,7 +49,26 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export YGG_PROOF_TASK=tiny-task
 
 D="$T/it"; mkdir -p "$D"
-printf 'sandbox:\n  engine: unix:///run/user/1000/podman/podman.sock\n' >"$D/factory.yaml"
+# The operator's config: its endpoints are used with --serve alone, and nothing else of it but the engine.
+cat >"$D/factory.yaml" <<'EOF2'
+mode: unattended
+endpoints:
+  # the operator's own server
+  implementer:
+    url: https://models.example/v1
+
+    private: true
+    models: { glimmer: { as: glimmer-there, context: 32768, output: 8192 } }
+  openrouter:
+    credential: { env: OPENROUTER_API_KEY }
+    models:
+      qwen3.8-27b: { as: qwen/qwen3.8-27b, context: 131072, output: 32768, price: { input: 0.10, output: 0.40 } }
+serve: { default: [implementer] }
+roles:
+  planner: { agent: opencode, model: of-the-operator }
+sandbox:
+  engine: unix:///run/user/1000/podman/podman.sock
+EOF2
 # A tiny task (key names and format as mimir's task.toml), a tiny suites folder, a fake umbrella.
 TK="$T/tasks"; mkdir -p "$TK/tiny-task"
 printf '# brief\n' >"$TK/tiny-task/instruction.md"
@@ -91,10 +110,19 @@ proj="" prev=""
 for a in "$@"; do [ "$prev" = --project ] && proj="$a"; prev="$a"; done
 case "$1" in
   run)
+    # As ygg run --dry-run does: who does each step and where, or a refusal. It starts nothing.
+    case "$*" in
+      *"--serve nowhere"*) echo "ygg: --serve: no such endpoint" >&2; exit 2 ;;
+      *" --dry-run"*) # the config as it is now: with --serve the script removes it at the end
+        for a in "$@"; do [ "$prev" = --config ] && { cp -p "$a" "$FAKE_DIR/dry.yaml"; grep -r -l models.example "$proj/.." >"$FAKE_DIR/dry.has"; }; prev="$a"; done
+        echo "  plan  opencode  glimmer  implementer"; exit 0 ;;
+    esac
+    [ -z "${FAKE_RUN_REFUSES:-}" ] || { echo "ygg: made up: refused" >&2; exit 2; }
     d="$proj/.factory/runs/RUN-1"; mkdir -p "$d"
     echo '{"event": "run_started"}' >"$d/ledger.jsonl"
     echo '{"pending":"ship-gate","pending_gate":"soft"}' >"$d/run.json"
     echo "the run runs"
+    [ -z "${FAKE_SAYS:-}" ] || echo "$FAKE_SAYS"
     [ -z "${FAKE_PLANT:-}" ] || echo "run saw $FAKE_PLANT"
     [ -z "${FAKE_BAD:-}" ] || printf 'bad \377 byte %s\n' "${FAKE_PLANT:-}"
     # FAKE_CHILD: the run starts a child (SIGINT at its default, as a real tool's) that must not outlive it.
@@ -133,6 +161,7 @@ case "$1" in
     exit 0 ;;
   grade | report | status)
     echo "$1 output"
+    [ -z "${FAKE_SAYS:-}" ] || echo "$1: $FAKE_SAYS"
     # FAKE_SEEN: the code of the stop, as a newer ygg prints it; FAKE_STATUS_ERR: ygg refuses the run.
     if [ "$1" = status ]; then
       [ -z "${FAKE_STATUS_ERR:-}" ] || { echo "ygg: $FAKE_STATUS_ERR" >&2; exit 2; }
@@ -152,8 +181,8 @@ case "$1" in
     if [ -n "${FAKE_DOCTOR_ERROR:-}" ]; then echo "ERROR $FAKE_DOCTOR_ERROR"; bad=1; fi
     [ -n "${FAKE_DOCTOR:-}" ] || { [ "$bad" -eq 0 ] || exit "${FAKE_DOCTOR_RC:-1}"; exit 0; }
     say() { # NAME VARIABLE VALUE
-      printf '%-5s %s: %s\n' OK "credentials.$1" "from the environment ($2), the weakest source"
-      [ -n "$3" ] || printf '%-5s %s: %s\n' WARN "credentials.$1" "$2 is not set"
+      printf '%-5s %s: %s\n' OK "endpoints.$1.credential" "from the environment ($2), the weakest source"
+      [ -n "$3" ] || printf '%-5s %s: %s\n' WARN "endpoints.$1.credential" "$2 is not set"
     }
     say claude CLAUDE_CODE_OAUTH_TOKEN "${CLAUDE_CODE_OAUTH_TOKEN:-}"
     say openrouter OPENROUTER_API_KEY "${OPENROUTER_API_KEY:-}"
@@ -192,11 +221,11 @@ check "the example is there" test -f "$S/testdata/proof/factory.proof.example.ya
 # baseline planter and the decisions file.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\n' >"$T/env-claude"
 printf 'OPENROUTER_API_KEY=fake-router-VALUE-2\n' >"$T/env-router"
-printf 'models: []\n' >"$T/models.yaml"; : >"$T/env-none"
+: >"$T/env-none"
 printf 'decisions: []\n' >"$T/dec.yaml"
 AC=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer claude-code:opus)
-AO=(--planner opencode:openrouter/a/b --implementer opencode:openrouter/c/d --reviewer opencode:openrouter/e/f --retro-agent opencode --retro-model openrouter/g/h)
-LR=(--planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b)
+AO=(--planner opencode:a.b --implementer opencode:c-d --reviewer opencode:e_f --retro-agent opencode --retro-model g)
+old_free() { ! grep -q -E '^(credentials|models):|openrouter/|local/' "$1"; } # FILE has no block or name of the old config
 # The steps of the proof run. The evidence wrapper (ygg-evidence.sh, tested on its own) also asks ygg for the figures of the
 # ledger (`view metrics --ledger`) and the redacted report (`run report --redact`): those two calls are left out here and
 # counted by `evidence_calls`.
@@ -235,8 +264,11 @@ runq proof --name Bad_Name;                           check "a name outside a-z0
 runq proof --name ok --mode wild;                     check "a bad mode is refused" refuses "--mode"
 runq proof --name ok --planner nonsense;              check "a role without a colon is refused" refuses "--planner"
 runq proof --name ok --implementer gemini:flash;      check "a role with another agent is refused" refuses "--implementer"
-runq proof --name ok --reviewer opencode:qwen/x;      check "an opencode model without openrouter/ is refused" refuses "--reviewer"
-runq proof --name ok --reviewer 'opencode:openrouter/a b'; check "a model with a space is refused" refuses "--reviewer"
+for old in opencode:openrouter/qwen/qwen3.8-27b opencode:local/qwen3.8-27b pi:local/a claude-code:a/b; do
+  runq proof --name ok --reviewer "$old"; check "a model named with a place ($old) is refused, and --serve is named" bash -c '[ "$1" -eq 2 ] && grep -q -e "--reviewer" "$2" && grep -q -e "--serve" "$2" && [ -z "$3" ]' _ "$rc" "$T/out" "$(made)"
+done
+runq proof --name ok --implementer nopi:a;            check "an unknown agent is refused and the three agents are named" refuses "AGENT claude-code, opencode or pi"
+runq proof --name ok --reviewer 'opencode:a b'; check "a model with a space is refused" refuses "--reviewer"
 runq proof --name ok --planner 'claude-code:x
 y: z';                                                check "a model with a newline is refused" refuses "--planner"
 runq proof --name ok --run-turns many;                check "a cap that is not a number is refused" refuses "--run-turns"
@@ -302,7 +334,7 @@ check "the default mix without the OpenRouter key in the file is planned" test "
 fi
 
 if shard config; then
-# --- the filled factory.yaml: defaults (mixed roles, so a usd line), then all-Claude (no usd line)
+# --- the filled factory.yaml: defaults, then all-Claude
 rm -rf "$D"/proof-*
 run proof --name first --dry-run
 check "a dry run with the defaults exits 0" test "$rc" -eq 0
@@ -315,9 +347,11 @@ check "the config has the planner" grep -q 'planner: { agent: claude-code, model
 check "the config has the designer, the planner's model, reasoning low" grep -q -x '  designer: { agent: claude-code, model: sonnet, reasoning: low }' "$FY"
 check "the plan names the designer" has "designer claude-code:sonnet"
 check "proof.meta keeps the designer" grep -q '^designer claude-code:sonnet$' "$P/proof.meta"
-check "the config has the reviewer" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$FY"
+check "the config has the reviewer" grep -q 'reviewer: { agent: opencode, model: qwen3.8-27b, reasoning: medium }' "$FY"
 check "the config has the run caps with usd" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$FY"
 check "the config has the day caps with usd" grep -q 'per_day: { tokens: 24000000, turns: 2000, usd: 10 }' "$FY"
+check "the endpoints are the example's: claude, and openrouter with the reviewer's model and its own name there" bash -c 'grep -q -x "  claude: {}" "$1" && grep -q "as: qwen/qwen3.8-27b, context: 131072, output: 32768, images: true, efforts: \[low, medium, high\], price: { input: 0.06, output: 1.96, cache_read: 0.059 }" "$1"' _ "$FY"
+check "nothing of the operator's config is in it, and nothing of the old form" bash -c '! grep -q -E "models.example|of-the-operator|^(credentials|models):|local/" "$1"' _ "$FY"
 check "the config has the tasks folder" grep -q -x "  tasks_dir: $TK" "$FY"
 check "the config has the suites folder" grep -q -x "  suite_dir: $SU" "$FY"
 check "the config has the realms and graphs" grep -q "dir: $YG/voluspa" "$FY"
@@ -340,9 +374,8 @@ rm -rf "$D"/proof-*
 run proof --name second --dry-run --mode unattended --run-turns 10 --run-tokens 20 --day-turns 30 --day-tokens 40 "${AC[@]}"
 P="$(made)"; FY="$P/factory.yaml"
 check "the mode asked for is in the config" grep -q '^mode: unattended$' "$FY"
-check "the caps asked for are in the config" grep -q 'per_run: { tokens: 20, turns: 10 }' "$FY"
-check "the day caps asked for are in the config" grep -q 'per_day: { tokens: 40, turns: 30 }' "$FY"
-check "no usd line when no role is paid" bash -c '! grep -q "usd:" "$1"' _ "$FY"
+check "the caps asked for are in the config" grep -q 'per_run: { tokens: 20, turns: 10, usd: 5 }' "$FY"
+check "the day caps asked for are in the config" grep -q 'per_day: { tokens: 40, turns: 30, usd: 10 }' "$FY"
 check "the reviewer asked for is in the config" grep -q 'reviewer: { agent: claude-code, model: opus, reasoning: medium }' "$FY"
 
 fi
@@ -352,7 +385,7 @@ if shard reasoning; then
 rm -rf "$D"/proof-* "$T/ygg.calls"
 run proof --name reason --dry-run
 P="$(made)"; FY="$P/factory.yaml"
-check "the reviewer role asks for reasoning medium by default" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$FY"
+check "the reviewer role asks for reasoning medium by default" grep -q 'reviewer: { agent: opencode, model: qwen3.8-27b, reasoning: medium }' "$FY"
 rm -rf "$D"/proof-*
 run proof --name desfollow --dry-run --planner claude-code:opus
 check "the designer follows the planner's model" grep -q -x '  designer: { agent: claude-code, model: opus, reasoning: low }' "$(made)/factory.yaml"
@@ -367,7 +400,7 @@ rm -rf "$D"/proof-*
 run proof --name reason --dry-run
 P="$(made)"; FY="$P/factory.yaml"
 check "the planner and the implementer have no reasoning" bash -c '! grep -E "^  (planner|implementer):" "$1" | grep -q reasoning' _ "$FY"
-check "the plan says reviewer AGENT:MODEL (reasoning medium)" has "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium)"
+check "the plan says reviewer AGENT:MODEL (reasoning medium)" has "reviewer opencode:qwen3.8-27b (reasoning medium)"
 check "the config with reasoning passes ygg doctor" grep -q -- "^doctor --project .*/project --config $FY\$" "$T/ygg.calls"
 check "the config has no place left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$FY"
 rm -rf "$D"/proof-*
@@ -384,95 +417,102 @@ runq proof --name ok --reviewer-reasoning 'low }';    check "a reasoning with YA
 
 fi
 
-if shard images; then
-# --- reviewer-screenshots RS-T16: --reviewer-images writes the reviewer's images line
-rm -rf "$D"/proof-*
-run proof --name noimg --dry-run
-check "no images line unless the operator says the reviewer reads images" bash -c '! grep -q "^  reviewer:.*images" "$1"' _ "$(made)/factory.yaml"
-check "the plan says nothing of images by default" hasnt "reads images"
-rm -rf "$D"/proof-*
-run proof --name img --dry-run --reviewer-images
-P="$(made)"
-check "--reviewer-images: exit 0" test "$rc" -eq 0
-check "the config has images: true on the opencode reviewer" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium, images: true }' "$P/factory.yaml"
-check "the dry run prints that the reviewer reads images" has "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium, reads images)"
-check "proof.meta keeps reviewer_images" grep -q '^reviewer_images 1$' "$P/proof.meta"
-check "the config has no place left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$P/factory.yaml"
-runq proof --name img --dry-run --reviewer-images "${AC[@]}"
-check "--reviewer-images with a claude-code reviewer is refused" refuses "--reviewer-images"
-runq proof --name img --dry-run --env "$T/env-claude" --models "$T/models.yaml" --reviewer-images --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b
-check "--reviewer-images with a local reviewer is refused" refuses "--reviewer-images"
+if shard serve; then
+# --- model-endpoints T042: --serve says which of the operator's own endpoints serve the run
+OWN=(--planner opencode:glimmer --implementer pi:glimmer --reviewer opencode:glimmer)
+gone() { # the run's folder is there, with no copy of the operator's endpoints
+  [ "$rc" -eq 2 ] && [ -d "$(made)" ] && ! grep -r -q models.example "$(made)" && [ ! -e "$(made)/factory.yaml" ] && has "removed $(made)/factory.yaml"
+}
+fresh; run proof --name own --dry-run --mode key-points "${OWN[@]}" --serve implementer,openrouter
+P="$(made)"; FY="$T/dry.yaml"
+check "a dry run with --serve exits 0" test "$rc" -eq 0
+check "it keeps no copy of the endpoints, and says so" bash -c '[ ! -e "$1/factory.yaml" ] && ! grep -r -q models.example "$1" && grep -q -F "The copy in $1/factory.yaml (mode 600) goes when this dry run ends" "$2" && grep -q -F "removed $1/factory.yaml" "$2"' _ "$P" "$T/out"
+check "the roles have the names of the config" bash -c 'grep -q -x "  implementer: { agent: pi, model: glimmer }" "$1" && grep -q -x "  reviewer: { agent: opencode, model: glimmer, reasoning: medium }" "$1"' _ "$FY"
+check "the endpoints are the operator's, whole, with no comment line" bash -c 'diff <(sed -n "/^endpoints:/,/^serve:/p" "$1" | grep -v -E "^ *(#|$)|^serve:") <(sed -n "/^endpoints:/,\$p" "$2")' _ "$D/factory.yaml" "$FY"
+check "once, and the example's are gone" bash -c '[ "$(grep -c "^endpoints:" "$1")" = 1 ] && ! grep -q "claude: {}" "$1"' _ "$FY"
+check "nothing else of the operator's config is taken" bash -c '! grep -q -E "^serve:|of-the-operator|^mode: unattended" "$1"' _ "$FY"
+check "the caps stay" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$FY"
+check "nothing of the old form is there" old_free <(grep -v 'as: ' "$FY")
+check "the copy is the operator's to read alone" mode_is 600 "$FY"
+check "no other file has the block" bash -c '[ "$(wc -l <"$1")" = 1 ] && grep -q "/factory.yaml$" "$1"' _ "$T/dry.has"
+check "it says whose endpoints they are" has "the endpoints are those of $D/factory.yaml: change them there."
+check "proof.meta keeps the place" grep -q -x 'serve implementer,openrouter' "$P/proof.meta"
+check "the plan names it" has "--serve implementer,openrouter"
+check "the run that it would start has --serve" bash -c 'grep "would run: timeout" "$1" | grep -q -e "--serve implementer.\?,openrouter"' _ "$T/out"
+check "the dry run asks ygg who does each step and where, and prints it" bash -c 'grep -q -e "^run --project .*--serve implementer,openrouter --dry-run$" "$1" && grep -q "plan  opencode  glimmer  implementer" "$2"' _ "$T/ygg.calls" "$T/out"
+check "--reviewer-reasoning off goes with it too" bash -c 'grep -q "reasoning: off }" "$1"' _ <(fresh; run proof --name off --dry-run "${OWN[@]}" --serve implementer --reviewer-reasoning off; cat "$FY")
+fresh; run proof --name own --dry-run --escalation-stop --serve implementer
+check "--escalation-stop goes with it: one gates line, and the whole block" bash -c '[ "$(grep -c -x "gates: { escalation: stop }" "$1")" = 1 ] && grep -q models.example "$1"' _ "$FY"
+fresh; run proof --name own --dry-run "${OWN[@]}" --serve nowhere
+check "a place that ygg refuses ends the dry run with exit 2, and the copy is gone" gone
+fresh; FAKE_DOCTOR_ERROR="config: made up" run proof --name own "${OWN[@]}" --serve implementer
+check "a config that doctor refuses: exit 2, and the copy is gone" gone
+fresh; FAKE_DOCTOR_ERROR="config: made up" run proof --name own
+check "without --serve nothing of the operator's is in it, and it stays" test -f "$(made)/factory.yaml"
+fresh; FAKE_BUILD_RC=1 run proof --name own "${OWN[@]}" --serve implementer --build
+check "a build that fails: exit 2, and the copy is gone" gone
+fresh; FAKE_RUN_REFUSES=1 run proof --name own "${OWN[@]}" --serve implementer
+check "a run that ygg refuses: exit 2, and the copy is gone" gone
+printf 'default: [implementer]\n' >"$T/places.yaml"
+fresh; (cd "$T" && run proof --name own --dry-run "${OWN[@]}" --serve places.yaml)
+check "a run file is taken, by its whole path" bash -c 'grep -q -e "--serve $1/places.yaml --dry-run$" "$1/ygg.calls"' _ "$T"
+runq proof --name own --dry-run --serve "$T/no-such.yaml"
+check "a run file that is missing is refused, by name" refuses "no run file at $T/no-such.yaml"
+for bad in "home'; touch $T/ran; '" 'a b' 'a
+b' ''; do
+  runq proof --name own --dry-run --serve "$bad"
+  check "--serve '${bad//[[:cntrl:]]/ }' is refused, and nothing is made" bash -c '[ "$1" -eq 2 ] && [ -z "$2" ]' _ "$rc" "$(made)"
+done
+check "and no word of it was run" test ! -e "$T/ran"
+D2="$T/it-plain"; mkdir -p "$D2"; printf 'sandbox:\n  engine: unix:///run/user/1000/podman/podman.sock\n' >"$D2/factory.yaml"
+runc proof --name own --dry-run --folder "$D2" --serve implementer
+check "--serve with no endpoints in the operator's config is refused, says where they belong and makes nothing" bash -c '[ "$1" -eq 2 ] && grep -q "$2/factory.yaml has no endpoints" "$3" && [ -z "$(find "$2" -name "proof-*")" ]' _ "$rc" "$D2" "$T/out"
+D3="$T/it-link"; mkdir -p "$D3" "$T/arepo"; git init -q "$T/arepo"; cp "$D/factory.yaml" "$T/arepo/factory.yaml"; ln -s "$T/arepo/factory.yaml" "$D3/factory.yaml"
+runc proof --name own --dry-run --folder "$D3" --serve implementer
+check "--serve with a factory.yaml that is a link into a repository is refused, with the reason, and makes nothing" bash -c '[ "$1" -eq 2 ] && grep -q "$2/factory.yaml: it is in a git repository" "$3" && [ -z "$(find "$2" -name "proof-*")" ]' _ "$rc" "$D3" "$T/out"
+runc proof --name own --dry-run --folder "$D3"
+check "without --serve it takes no endpoints, so the link is no fault" test "$rc" -eq 0
+for gone_flag in "--models $T/places.yaml" --reviewer-images; do
+  # shellcheck disable=SC2086 # a flag and its value
+  runq proof --name own --dry-run $gone_flag; check "${gone_flag%% *} is gone: the usage" refuses "[--serve WHERE]"
+done
+check "the usage says where --serve takes the endpoints from" has "WHERE: names of the endpoints in your DIR/factory.yaml"
+# With --serve, ygg run alone knows which of these endpoints a step needs, and it refuses before the first session.
+fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=3 run proof --name go --env "$T/env-claude" --serve implementer
+check "with --serve, a credential that is not set is left to ygg run, and the script says so" bash -c '[ "$1" -eq 3 ] && grep -q "not set: endpoints.openrouter.credential (OPENROUTER_API_KEY): ygg run refuses" "$2" && grep -q "^run --project" "$3"' _ "$rc" "$T/out" "$T/ygg.calls"
+W="$(RUND)"
+check "a run that stopped keeps its config, mode 600" mode_is 600 "$W/factory.yaml"
+clearlogs; FAKE_DOCTOR=1 runc cont --env "$T/env-claude" --continue RUN-1 --approve ship-gate
+check "--continue leaves such a credential to ygg too, and passes no --serve" bash -c '[ "$1" -eq 0 ] && grep -q "^approve RUN-1" "$2" && ! grep -q -e --serve "$2"' _ "$rc" "$T/ygg.calls"
+clearlogs; FAKE_DOCTOR_ERROR="config: made up" runc cont --continue RUN-1 --resume
+check "--continue never removes the config, which the run needs" bash -c '[ "$1" -eq 2 ] && [ -f "$2/factory.yaml" ]' _ "$rc" "$W"
+clearlogs; runc cont --continue RUN-1 --resume --serve implementer; check "--continue refuses --serve as a setup flag" refusesc "keeps the config"
+cp "$W/proof.meta" "$T/meta.serve"
+sed 's/^serve .*/serve a b/' "$T/meta.serve" >"$W/proof.meta"
+clearlogs; runc cont --continue RUN-1 --resume; check "a proof.meta with a bad place is refused" refusesc "no valid --serve"
+sed 's|^reviewer .*|reviewer opencode:local/qwen3.8-27b|' "$T/meta.serve" >"$W/proof.meta"
+clearlogs; runc cont --continue RUN-1 --resume; check "a folder from before the endpoints is refused, and it says why" refusesc "is from before the endpoints"
+# An older yggdrasil has no helper for the endpoints.
+mkdir -p "$T/old-ygg"; cp -R "$YGG_SCRIPTS/." "$T/old-ygg/"; rm "$T/old-ygg/lib/ygg-endpoints.sh"
+runq env YGG_SCRIPTS="$T/old-ygg" "$SCRIPT" "${BASE[@]}" --name own --dry-run
+check "an older yggdrasil without lib/ygg-endpoints.sh: refused, and named" refuses "lib/ygg-endpoints.sh is not there: update the checkout of yggdrasil"
 
 fi
 
-if shard local; then
-# --- local-models LM-T13: opencode:local/<name> with --models FILE
-run proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml" "${LR[@]}"
-P="$(made)"
-check "a local reviewer with --models: exit 0" test "$rc" -eq 0
-check "the config has the local reviewer, with no reasoning" grep -q -x '  reviewer: { agent: opencode, model: local/qwen3.8-27b }' "$P/factory.yaml"
-check "the config has models.file" grep -q -x "  file: $T/models.yaml" "$P/factory.yaml"
-check "the models section is the file's last" bash -c 'tail -n 2 "$1" | head -n 1 | grep -q -x "models:"' _ "$P/factory.yaml"
-check "no usd line when the other roles are claude-code" bash -c '! grep -q "usd:" "$1"' _ "$P/factory.yaml"
-check "no reasoning in the roles but the designer's" bash -c '! grep -E -q "^  (planner|implementer|reviewer|retrospective): {.*reasoning" "$1"' _ "$P/factory.yaml"
-check "it does not ask for OPENROUTER_API_KEY" hasnt OPENROUTER_API_KEY
-check "it says the reasoning is left out" has "the reviewer is a local model, so its reasoning is left out"
-check "the plan says no reasoning" has "reviewer opencode:local/qwen3.8-27b (no reasoning: a local model sets none)"
-check "ygg doctor ran on it" grep -q -- "^doctor --project .*/project --config $P/factory.yaml\$" "$T/ygg.calls"
-check "proof.meta keeps the local reviewer" grep -q '^reviewer opencode:local/qwen3.8-27b$' "$P/proof.meta"
-runq proof --name local --dry-run --env "$T/env-claude" "${LR[@]}"
-check "a local role without --models is refused" refuses "--models FILE"
-runq proof --name local --dry-run --env "$T/env-claude" --models "$T/nope.yaml" "${LR[@]}"
-check "a models file that is missing is refused" refuses "no such file"
-runq proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml" "${AC[@]}"
-check "--models with no local role is refused" refuses "no role is on one"
-runq proof --name local --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/Bad
-check "a bad local name is refused" refuses "local/<name>"
-# --- the pi adapter (B-500): pi takes the places opencode has, with the same two model forms
-rm -rf "$D"/proof-*
-run proof --name pilocal --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner claude-code:sonnet --implementer pi:local/qwen3.8-27b --reviewer claude-code:sonnet
-P="$(made)"
-check "a local pi implementer with --models: exit 0" test "$rc" -eq 0
-check "the config has the pi implementer" grep -q -x '  implementer: { agent: pi, model: local/qwen3.8-27b }' "$P/factory.yaml"
-check "the plan names the pi implementer" has "implementer pi:local/qwen3.8-27b"
-check "proof.meta keeps the pi implementer" grep -q '^implementer pi:local/qwen3.8-27b$' "$P/proof.meta"
-check "a local pi role asks for neither paid name" hasnt OPENROUTER_API_KEY
-runq proof --name pilocal --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:local/qwen3.8-27b --reviewer claude-code:sonnet
-check "a local pi role without --models is refused" refuses "--models FILE"
-rm -rf "$D"/proof-*
-run proof --name piopenrouter --dry-run --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b --reviewer pi:openrouter/qwen/qwen3.8-27b
-check "pi on openrouter: exit 0" test "$rc" -eq 0
-check "the config has the pi implementer on openrouter" grep -q -x '  implementer: { agent: pi, model: openrouter/qwen/qwen3.8-27b }' "$(made)/factory.yaml"
-check "and the pi reviewer with its reasoning" grep -q -x '  reviewer: { agent: pi, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
-check "pi on openrouter has the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
-rm -rf "$D"/proof-*; run proof --name piopenrouter --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:openrouter/qwen/qwen3.8-27b
-check "pi on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
-runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer pi:sonnet
-check "pi with a Claude model is refused with the opencode message form" refuses "a pi MODEL is openrouter/<model> or local/<name>"
-runq proof --name pibad --dry-run --env "$T/env-claude" --planner claude-code:sonnet --implementer nopi:local/a
-check "an unknown agent is refused and the three agents are named" refuses "AGENT claude-code, opencode or pi"
-rm -rf "$D"/proof-*
-(cd "$T" && run proof --name localrel --dry-run --env "$T/env-claude" --models models.yaml "${LR[@]}")
-check "a relative --models path is made absolute" grep -q -x "  file: $T/models.yaml" "$(made)/factory.yaml"
-rm -rf "$D"/proof-*
-run proof --name localmix --dry-run --env "$T/env-claude" --models "$T/models.yaml" --reviewer-reasoning high --planner claude-code:sonnet --implementer claude-code:sonnet --reviewer opencode:local/qwen3.8-27b
-check "a local reviewer ignores --reviewer-reasoning" bash -c '! grep -E -q "^  (planner|implementer|reviewer|retrospective): {.*reasoning" "$1"' _ "$(made)/factory.yaml"
-rm -rf "$D"/proof-*
-run proof --name localpaid --dry-run --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
-check "a role on OpenRouter beside local ones: exit 0" test "$rc" -eq 0
-check "it keeps the usd lines" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$(made)/factory.yaml"
-check "and the reviewer's reasoning" grep -q 'reviewer: { agent: opencode, model: openrouter/qwen/qwen3.8-27b, reasoning: medium }' "$(made)/factory.yaml"
-rm -rf "$D"/proof-*; run proof --name localpaid --dry-run --env "$T/env-claude" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a
-check "and the OpenRouter role there is paid: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
-run proof --name alllocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a --reviewer opencode:local/a --retro-agent opencode --retro-model local/a
-check "all-local roles need no credentials: exit 0" test "$rc" -eq 0
-check "all-local asks for neither name" bash -c '! grep -q -e CLAUDE_CODE_OAUTH_TOKEN -e OPENROUTER_API_KEY "$1"' _ "$T/out"
-
-runq proof --name twolocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/b --reviewer opencode:local/a
-check "roles on two different local models are refused" refuses "two different local models"
-check "and nothing was made" bash -c '! ls "$1"/proof-twolocal-* >/dev/null 2>&1' _ "$D"
-runq proof --name twolocal --dry-run --env "$T/env-none" --models "$T/models.yaml" --planner opencode:local/a --implementer opencode:local/a --reviewer opencode:local/a --retro-agent opencode --retro-model local/b
-check "the retrospective role counts too" refuses "two different local models"
+if shard hosts; then
+# --- model-endpoints ruling 75: report.txt and the clipboard hold no host and no address of an endpoint
+CB="$T/clipbin"; mkdir -p "$CB"; printf '#!/bin/sh\ncat >"%s/clipped.txt"\n' "$T" >"$CB/wl-copy"; chmod +x "$CB/wl-copy"
+said="looking up models.example: [10.9.8.7]"
+fresh; FAKE_SAYS="$said" FAKE_RUN_RC=1 WAYLAND_DISPLAY=wayland-0 PATH="$CB:$PATH" run proof --name go --serve implementer --clip
+W="$(RUND)"
+check "a run that failed: its exit code" test "$rc" -eq 1
+check "the raw output has the host" grep -q -x -F "$said" "$W/run.txt"
+check "report.txt has the endpoint's name in its place" grep -q -x -F "report: looking up implementer: [implementer]" "$W/report.txt"
+check "and no host and no address, as the clipboard" bash -c '! grep -q -E "models\.example|10\.9\.8\.7" "$1/report.txt" "$2" && grep -q "report output" "$2"' _ "$W" "$T/clipped.txt"
+fresh; FAKE_SAYS="lookup openrouter.ai: 10.9.8.7" FAKE_RUN_RC=3 run proof --name go; W="$(RUND)"
+check "without --serve too" bash -c '! grep -q -E "openrouter\.ai|10\.9\.8\.7" "$1/report.txt" && grep -q "lookup openrouter: openrouter" "$1/report.txt"' _ "$W"
+clearlogs; FAKE_SAYS="lookup openrouter.ai: 10.9.8.7" runc cont --continue RUN-1 --approve ship-gate
+check "and after --continue" bash -c '! grep -q -E "openrouter\.ai|10\.9\.8\.7" "$1/report.txt"' _ "$W"
 
 fi
 
@@ -481,7 +521,8 @@ if shard dry; then
 rm -rf "$D"/proof-* "$T/ygg.calls" "$T/ygg.env"
 run proof --name dry --dry-run
 check "doctor ran" grep -q '^doctor ' "$T/ygg.calls"
-check "ygg run never ran" bash -c '! grep -q "^run" "$1"' _ "$T/ygg.calls"
+check "ygg run never ran but to say who does each step and where" bash -c '[ "$(grep -c "^run" "$1")" = 1 ] && grep -q -e "^run .* --dry-run$" "$1"' _ "$T/ygg.calls"
+check "and that is printed" has "  plan  opencode  glimmer  implementer"
 check "the dry run says nothing was started and the credentials were not loaded" has "nothing was started and the credentials were not loaded"
 check "the dry run's doctor has no credential" grep -q -x 'doctor: ' "$T/ygg.env"
 check "doctor was given the project and the config" grep -q -- "--project .*/project --config .*/factory.yaml" "$T/ygg.calls"
@@ -616,7 +657,7 @@ fresh; FAKE_BUILD_RC=1 FAKE_PLANT=fake-claude-VALUE-1 FAKE_RUN_RC=0 run proof --
 check "a build that fails: refused (exit 2), with no doctor and no run" bash -c '[ "$1" -eq 2 ] && [ "$2" = sandbox ] && grep -q "the images could not be built (exit code 1); nothing was spent" "$3"' _ "$rc" "$(calls)" "$T/out"
 check "and the build's output is shown and kept in run.txt, with no credential in it" bash -c 'grep -q "build saw \[REDACTED\]" "$1" && grep -q "build saw \[REDACTED\]" "$2/run.txt" && ! grep -r -q VALUE "$1" "$2"' _ "$T/out" "$(RUND)"
 fresh; FAKE_NO_IMAGE=1 run proof --name go --build --dry-run
-check "a dry run with --build and the image missing: not refused, and nothing is built" bash -c '[ "$1" -eq 0 ] && [ "$2" = doctor ]' _ "$rc" "$(calls)"
+check "a dry run with --build and the image missing: not refused, and nothing is built" bash -c '[ "$1" -eq 0 ] && [ "$2" = doctor,run ]' _ "$rc" "$(calls)"
 check "it says that the run builds the image first" has "not a fault yet: the run builds the images first (--build)"
 check "it shows the build before the run" bash -c 'grep -A1 "would run: .* sandbox build --all --config " "$1" | tail -n 1 | grep -q "would run: timeout "' _ "$T/out"
 fresh; FAKE_NO_IMAGE=1 FAKE_DOCTOR_ERROR="graphs: a made-up fault" run proof --name go --build --dry-run
@@ -626,10 +667,10 @@ check "a dry run with --build and a doctor that ended with another code than 1: 
 fresh; FAKE_NO_IMAGE=1 run proof --name go --dry-run
 check "a dry run with no --build and the image missing: refused" bash -c '[ "$1" -eq 2 ] && grep -q "ygg doctor refused the config" "$2"' _ "$rc" "$T/out"
 fresh; FAKE_NO_IMAGE=1 FAKE_DOCTOR=1 run "$SCRIPT" --folder "$D" --tasks "$TK" --suites "$SU" --yggdrasil "$YG" --design "$DI" --any-ygg --env "$T/none-here" --name go --build --dry-run
-check "a dry run with --build, the image missing and a credential in no source: refused for the credential" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude" "$2"' _ "$rc" "$T/out"
+check "a dry run with --build, the image missing and a credential in no source: refused for the credential" bash -c '[ "$1" -eq 2 ] && grep -q "not set: endpoints.claude.credential" "$2"' _ "$rc" "$T/out"
 fresh
 FAKE_RUN_RC=0 run proof --name go --dry-run
-check "dry run: run never runs" bash -c '! grep -q "^run\|^grade" "$1"' _ "$T/ygg.calls"
+check "dry run: run never runs" bash -c '! grep "^run\|^grade" "$1" | grep -q -v -e " --dry-run$"' _ "$T/ygg.calls"
 fresh
 PATH="$SH:$PATH" FAKE_RUN_RC=0 run proof --name go --build
 check "the shimmed full run exits 0" test "$rc" -eq 0
@@ -937,7 +978,7 @@ check "--reject: it runs under the same timeout" bash -c 'head -n 1 "$1" | grep 
 check "--reject: only reject and the doctor before it have the credentials" bash -c 'grep -q -x "reject: CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY " "$1" && [ "$(grep -c -v -E "^(reject|doctor): " "$1")" = "$(grep -c -E "^[a-z]+: $" "$1")" ]' _ "$T/ygg.env"
 check "--reject: the output is added to the folder's run.txt" bash -c 'grep -q "the run runs" "$1" && grep -q "reject runs" "$1"' _ "$W/run.txt"
 check "--reject: a planted value is filtered from run.txt and the output" bash -c '! grep -q -F fake-claude-VALUE-1 "$1" && ! grep -q -F fake-claude-VALUE-1 "$2" && grep -q REDACTED "$1"' _ "$W/run.txt" "$T/out"
-check "--reject: the report header records the reviewer's reasoning" grep -q "reviewer opencode:openrouter/qwen/qwen3.8-27b (reasoning medium); brief SHA-256" "$W/report.txt"
+check "--reject: the report header records the reviewer's reasoning" grep -q "reviewer opencode:qwen3.8-27b (reasoning medium); brief SHA-256" "$W/report.txt"
 check "--reject: the report says what was continued" bash -c 'grep -q "(continued: reject ship-gate)" "$1"' _ "$W/report.txt"
 clearlogs; FAKE_CONT_RC=3 runc cont --continue RUN-1 --reject ship-gate --reason 'again'
 check "--reject ending 3: the exit code is 3, with no grade" bash -c '[ "$1" -eq 3 ] && [ "$2" = "doctor,reject,metrics,metrics,report" ]' _ "$rc" "$(calls)"
@@ -1053,15 +1094,12 @@ FY="$(made)/factory.yaml"
 check "the config has the retrospective role, claude-code:opus by default" grep -q '^  retrospective: { agent: claude-code, model: opus }$' "$FY"
 check "the plan names the retrospective" has "retrospective claude-code:opus"
 check "proof.meta keeps the retrospective" grep -q -x 'retrospective claude-code:opus' "$(made)/proof.meta"
-rm -rf "$D"/proof-*; run proof --name retro2 --dry-run --retro-agent opencode --retro-model openrouter/a/b
+rm -rf "$D"/proof-*; run proof --name retro2 --dry-run --retro-agent opencode --retro-model qwen3.8-27b
 P="$(made)"
-check "--retro-agent and --retro-model are written to the config" grep -q '^  retrospective: { agent: opencode, model: openrouter/a/b }$' "$P/factory.yaml"
-check "an opencode retrospective makes the caps count usd" grep -q 'per_run: { tokens: 12000000, turns: 1500, usd: 5 }' "$P/factory.yaml"
-rm -rf "$D"/proof-*; run proof --name retro3 --dry-run --env "$T/env-claude" "${AC[@]}" --retro-agent opencode --retro-model openrouter/a/b
-check "an opencode retrospective on openrouter is paid per token: the config has a usd cap" grep -q 'usd: 5' "$(made)/factory.yaml"
+check "--retro-agent and --retro-model are written to the config" grep -q '^  retrospective: { agent: opencode, model: qwen3.8-27b }$' "$P/factory.yaml"
 runq proof --name ok --retro-agent gemini;                 check "a retro agent that is not an adapter is refused" refuses "--retro"
 runq proof --name ok --retro-model 'a b';                  check "a retro model with a space is refused" refuses "--retro"
-runq proof --name ok --retro-agent opencode;               check "an opencode retro agent with the default model is refused" refuses "--retro"
+runq proof --name ok --retro-model claude/opus;            check "a retro model named with a place is refused" refuses "--retro"
 runq proof --name ok --retro-model 'x
 y: z';                                                      check "a retro model with a newline is refused" refuses "--retro"
 fresh; plant_base; FAKE_RUN_RC=3 run proof --name go; W="$(RUND)"
@@ -1108,11 +1146,6 @@ check "--escalation-stop: the config has the line once" test "$(grep -c '^gates:
 check "--escalation-stop: the plan says that the run stops at a loop that gave up" has "proof-run: the config says gates: { escalation: stop }: the run stops at a loop that gave up"
 check "--escalation-stop: ygg doctor ran on that config" grep -q -- "^doctor --project .*/project --config $P/factory.yaml\$" "$T/ygg.calls"
 check "--escalation-stop: the config has no place left to fill" bash -c '! grep -q "@[A-Z_]*@" "$1"' _ "$P/factory.yaml"
-fresh; run proof --name esclocal --dry-run --escalation-stop --env "$T/env-claude" --models "$T/models.yaml" "${LR[@]}"
-P="$(made)"
-check "--escalation-stop with a model list: both are in the config" bash -c 'grep -q -x "gates: { escalation: stop }" "$1" && grep -q -x "  file: $2/models.yaml" "$1"' _ "$P/factory.yaml" "$T"
-check "--escalation-stop with a model list: the models section is still the file's last" bash -c 'tail -n 2 "$1" | head -n 1 | grep -q -x "models:"' _ "$P/factory.yaml"
-
 fresh; plant_base; FAKE_RUN_RC=5 run proof --name go --baseline "$OLD"; W="$(RUND)"
 check "exit 5: the output ends with the script's own --continue --retry command" bash -c 'tail -n 1 "$1" | grep -q -F -- "ygg-proof-run.sh --continue RUN-1 --retry TASK --reason \"...\" --folder $2 --env $3"' _ "$T/out" "$D" "$ENVF"
 check "exit 5: the score line is still printed" has 'score RUN-1 --score N --well "…" --wrong "…"'
@@ -1186,17 +1219,17 @@ check "a file with the credentials: doctor does not say that one is not set, and
 fresh; FAKE_DOCTOR=1 run proof --name go --dry-run
 check "a dry run with that file: not loaded, not refused, and it says why doctor names them" bash -c '[ "$1" -eq 0 ] && grep -q "a dry run does not load the credentials file, so" "$2" && grep -q -x "doctor: " "$3"' _ "$rc" "$T/out" "$T/ygg.env"
 fresh; FAKE_DOCTOR=1 run "$SCRIPT" "${NBASE[@]}" --name go --dry-run
-check "a dry run with a credential in no source: refused" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude" "$2"' _ "$rc" "$T/out"
+check "a dry run with a credential in no source: refused" bash -c '[ "$1" -eq 2 ] && grep -q "not set: endpoints.claude.credential" "$2"' _ "$rc" "$T/out"
 fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run "$SCRIPT" "${NBASE[@]}" --name go --build
-check "a credential in no source: refused (exit 2) before the run, and each is named" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.claude (CLAUDE_CODE_OAUTH_TOKEN), credentials.openrouter (OPENROUTER_API_KEY); nothing was spent" "$2"' _ "$rc" "$T/out"
+check "a credential in no source: refused (exit 2) before the run, and each is named" bash -c '[ "$1" -eq 2 ] && grep -q "not set: endpoints.claude.credential (CLAUDE_CODE_OAUTH_TOKEN), endpoints.openrouter.credential (OPENROUTER_API_KEY); nothing was spent" "$2"' _ "$rc" "$T/out"
 check "and only the images were built" test "$(calls)" = "sandbox,doctor"
 fresh; FAKE_DOCTOR=1 FAKE_RUN_RC=0 run proof --name go --env "$T/env-claude"
-check "a file without one of them: refused, only that one is named, and no value is shown" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.openrouter (OPENROUTER_API_KEY);" "$2" && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
+check "a file without one of them: refused, only that one is named, and no value is shown" bash -c '[ "$1" -eq 2 ] && grep -q "not set: endpoints.openrouter.credential (OPENROUTER_API_KEY);" "$2" && ! grep -q VALUE "$2"' _ "$rc" "$T/out"
 check "and nothing was started (a file)" unspent
 fresh; FAKE_DOCTOR=1 OPENROUTER_API_KEY=fake-shell-VALUE-12 FAKE_RUN_RC=3 run proof --name go --env "$T/env-claude"
 check "the other one in the shell: the run starts, and no value is shown" bash -c '[ "$1" -eq 3 ] && grep -q "^run " "$2" && ! grep -q VALUE "$3"' _ "$rc" "$T/ygg.calls" "$T/out"
 clearlogs; FAKE_DOCTOR=1 runc "$SCRIPT" --folder "$D" --any-ygg --env "$T/env-claude" --continue RUN-1 --resume
-check "--continue with a credential in no source: refused, and the run is not taken up" bash -c '[ "$1" -eq 2 ] && grep -q "not set: credentials.openrouter (OPENROUTER_API_KEY);" "$2"' _ "$rc" "$T/out"
+check "--continue with a credential in no source: refused, and the run is not taken up" bash -c '[ "$1" -eq 2 ] && grep -q "not set: endpoints.openrouter.credential (OPENROUTER_API_KEY);" "$2"' _ "$rc" "$T/out"
 check "and nothing was started (--continue)" unspent
 printf 'CLAUDE_CODE_OAUTH_TOKEN=fake-claude-VALUE-1\nexit 0\n' >"$T/env-exit"
 fresh; FAKE_RUN_RC=0 run proof --name go --env "$T/env-exit"
@@ -1293,7 +1326,7 @@ fi
 
 if shard terminal; then
 # --- change a-run-that-waits (T012): nobody answers in this script's terminal, so no run it starts or goes on with gets
-# the terminal, which would leave a ygg that waits. It passes no --no-wait, which the installed ygg may not know.
+# the terminal, which would leave a ygg that waits.
 fresh; : >"$STDIN_LOG"
 FAKE_RUN_RC=3 run with_tty "$SCRIPT" "${BASE[@]}" --name go
 check "a run from a terminal: it ends stopped, as the fake says" test "$rc" -eq 3

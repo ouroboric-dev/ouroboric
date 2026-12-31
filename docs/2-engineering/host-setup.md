@@ -100,8 +100,8 @@ environment variable.
 
 | Credential | Key in `factory.yaml` | Variable without a command |
 | --- | --- | --- |
-| `claude` | `credentials.claude.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `openrouter` | `credentials.openrouter.command` | `OPENROUTER_API_KEY` |
+| `claude` | `endpoints.claude.credential.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `openrouter` | `endpoints.openrouter.credential.command` | `OPENROUTER_API_KEY` |
 | a tracker's token | `token.command` in the tracker's entry | the variable that `token_env` names |
 
 A `token_env` must be the name of a secret: it holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, or it ends
@@ -119,11 +119,13 @@ refuses a config there that names a command. A home folder that is a git reposit
 2. Add the commands to your `factory.yaml`. The item names in this example are made up:
 
    ```yaml
-   credentials:
+   endpoints:
      claude:
-       command: [pass, show, example/claude-token]
+       credential:
+         command: [pass, show, example/claude-token]
      openrouter:
-       command: [op, read, "op://example-vault/openrouter/credential"]
+       credential:
+         command: [op, read, "op://example-vault/openrouter/credential"]
    ```
 
 3. If a tracker needs a token, add `token` to its entry. Remove `token_env` from that entry:
@@ -169,7 +171,8 @@ load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg
 yggdrasil repository load it too: `ygg-smoke-real.sh`, `ygg-smoke-realms.sh` and `ygg-smoke-loop.sh`.
 
 The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
-which names no command. Give them the credential in the credentials file or in the environment of your shell. The proof
+which names no command. With `--serve`, the proof run takes the `endpoints` of your `factory.yaml`, with their commands.
+In all other cases, give them the credential in the credentials file or in the environment of your shell. The proof
 run stops before it spends anything when `ygg doctor` says that a credential is not set, or when the file does not load.
 A dry run does not load the file. With a file, `ygg doctor` can then say `is not set` for a credential that the file
 sets.
@@ -197,8 +200,8 @@ They do not hide these values:
 **WARNING:** A credential in your shell under a name that is not the name of a secret is not hidden, also when the file
 sets the same value.
 
-**WARNING:** Do not add a command for a credential to the `factory.yaml` of a proof run before you continue the run with
-`--continue`. The script does not hide that credential in the output it keeps.
+**WARNING:** With `--serve`, an endpoint of yours can name a command. The proof run does not hide that credential in the
+output it keeps. Read `run.txt` and `report.txt` before you give them to other persons.
 
 **CAUTION:** A command in the file runs at each load. It must print the same value each time, and it must need no
 prompt. A value that changes is not hidden.
