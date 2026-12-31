@@ -137,7 +137,8 @@ link() {
         || die "#$pr stands on $(clean "$(jq -r .base.ref <<<"$json")"), not on $(clean "$prev"), the branch of the one below"
       lacks="$(behind "$pr" "$prev" "$(jq -r .head.ref <<<"$json")")" || exit 2
       [ "$lacks" = 0 ] || die "#$pr lacks $lacks commit$([ "$lacks" = 1 ] || echo s) of $(clean "$prev"), the branch of the one below:" \
-        "git fetch origin && git rebase origin/$(clean "$prev") $(clean "$(jq -r .head.ref <<<"$json")"), then push it as the skill stacked-prs says"
+        "in its worktree, at the commit on origin, git fetch origin && git rebase origin/$(printf '%q' "$(clean "$prev")")." \
+        "The skill stacked-prs says how it goes up: a new branch and pull request when it is in no stack yet"
     fi
     s="$(jq -r '.stack.number // empty' <<<"$json")"
     if [ -n "$s" ]; then
@@ -212,12 +213,12 @@ VERDICT='
          elif ($missing | length) > 0 then "required checks not reported: " + ($missing | map(clean) | join(", "))
          elif ($c | length) == 0 then "no checks"
          else "checks passed" end)
-      + (if $lacks > 0 then ", needs a rebase onto " + (.baseRefName | clean) else "" end)
+      + (if $lacks == null then ", cannot tell whether it needs a rebase" elif $lacks > 0 then ", needs a rebase onto " + (.baseRefName | clean) else "" end)
       + ": " + (.title | clean)
   end'
 
 status() {
-  local json list n pr view base rules required lacks
+  local json list n pr view base rules required lacks bad=0
   [ $# -le 1 ] || usage
   if [ $# = 1 ]; then
     [[ "$1" =~ ^[0-9]+$ ]] || usage
@@ -247,11 +248,12 @@ status() {
       # Behind the stack's own base is fine: the merge of the stack takes care of it.
       lacks=0
       if [ "$(jq -r .state <<<"$view")" = OPEN ] && [ "$(jq -r .baseRefName <<<"$view")" != "$base" ]; then
-        lacks="$(behind "$pr" "$(jq -r .baseRefName <<<"$view")" "$(jq -r .headRefName <<<"$view")")" || exit 2
+        lacks="$(behind "$pr" "$(jq -r .baseRefName <<<"$view")" "$(jq -r .headRefName <<<"$view")")" || { lacks=null; bad=2; }
       fi
       jq -r --arg n "$pr" --argjson lacks "$lacks" --argjson required "$required" "$CLEAN$VERDICT" <<<"$view"
     done
   done
+  return "$bad"
 }
 
 case "$cmd" in

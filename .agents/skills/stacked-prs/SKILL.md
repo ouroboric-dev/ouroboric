@@ -36,7 +36,9 @@ that setting; never write the setting yourself.
 3. At once: `scripts/pr-stack.sh link REPO BOTTOM … TOP` (numbers). It turns off the auto-merge the bot armed, on the
    bottom one too, leaves one a person armed (never turn that off), and makes the stack. More later: run it again
    with every open number of the stack, then the new ones.
-   It refuses a branch that lacks a commit of the one below, as `pr-open.sh` does.
+   It refuses a branch that lacks a commit of the one below, as `pr-open.sh` does. Rebase it, and no force push: before
+   a pull request is open, push it under a new branch name; one that is open but in no stack is closed, with a comment
+   that names the new one; one that is in the stack goes the way of "A fix in a lower pull request".
    Exit 1: a step failed, and it says what holds now; run it again. Exit 2: refused, nothing changed; mend what the
    line names, or tell the person.
 

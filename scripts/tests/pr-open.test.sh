@@ -121,10 +121,30 @@ for form in "--base other-branch --head my-branch" "--base=other-branch --head=m
   check "($form): says how many, and prints the rebase command" \
     bash -c "grep -q 'my-branch lacks 2 commits of other-branch' '$T/err' && grep -q 'git fetch origin && git rebase origin/other-branch' '$T/err'"
 done
+check "the way out needs no force push: a new branch name" bash -c "grep -q 'under a new branch name' '$T/err'"
+for form in "-Bother-branch -Hmy-branch" "-B=other-branch --head my-branch"; do
+  : > "$FAKE_LOG"; read -ra a <<<"$form"
+  out="$("$T/s/pr-open.sh" gleipnir "${a[@]}" --title t 2>"$T/err")"; rc=$?
+  check "a joined short flag ($form): exit 2, no call" bash -c "[ $rc = 2 ] && [ ! -s '$FAKE_LOG' ]"
+done
 git init -q -b here "$T/repo"
+g() { git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgSign=false "$@"; }
 : > "$FAKE_LOG"
 out="$(cd "$T/repo" && FAKE_COMPARE='{"behind_by": 1}' "$T/s/pr-open.sh" gleipnir --base other-branch --title t 2>"$T/err")"; rc=$?
 check "no --head: the branch of the folder is compared" bash -c "[ $rc = 2 ] && grep -q 'here lacks 1 commit of other-branch' '$T/err'"
+g commit -q --allow-empty -m one; g update-ref refs/remotes/origin/other-branch HEAD; g checkout -q --detach
+: > "$FAKE_LOG"
+out="$(cd "$T/repo" && "$T/s/pr-open.sh" gleipnir --base other-branch --title t 2>"$T/err")"; rc=$?
+check "no --head and no branch in the folder: exit 2, says so" bash -c "[ $rc = 2 ] && grep -q 'no --head' '$T/err' && ! grep -q 'pr create' '$FAKE_LOG'"
+out="$(cd "$T/repo" && FAKE_BASE=other-branch "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"
+check "pre-commit compares with the fetched branch below, not a local one" grep -q 'pre-commit run --from-ref origin/other-branch --to-ref HEAD' "$FAKE_LOG"
+: > "$FAKE_LOG"
+out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"theirs","isCrossRepository":true}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "stacked on, only a fork's pull request open: ours is opened" [ "$rc" = 0 ]
+# shellcheck disable=SC2016 # the name holds a dollar sign on purpose
+out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"theirs","isCrossRepository":true},{"number":8,"headRefName":"x;touch${IFS}y;","isCrossRepository":false}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
+check "a branch name in a printed command is quoted, and a fork's is not in it" \
+  bash -c "[ $rc = 2 ] && grep -qF 'git rebase origin/x\\;touch' '$T/err' && ! grep -q -e 'origin/x;' -e theirs '$T/err'"
 for odd in '' '{}' '{"behind_by": "1"}' 'x'; do
   : > "$FAKE_LOG"
   out="$(FAKE_COMPARE="$odd" "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"; rc=$?

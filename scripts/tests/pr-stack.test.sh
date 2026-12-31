@@ -147,7 +147,11 @@ fresh; pr 1 other a; refused "the bottom is not on the default branch" 'default 
 fresh; pr 2 a b open false 4; stack 4 7:open 2:open; refused "one in another stack" 'stack 4' 1 2 3
 fresh; pr 1 main a open true 9; pr 2 a b open true 9; stack 9 1:open 2:open 8:open; refused "a stack that holds one not named" 'stack 9' 1 2 3
 fresh; echo '{"behind_by": 1}' > "$G/compare-b.json"; refused "a branch lacks a commit of the one below" '#2 lacks 1 commit of a, the branch of the one below' 1 2 3
-check "and it prints the rebase command" said 'git fetch origin && git rebase origin/a b'
+check "and it prints the rebase command" said 'git fetch origin && git rebase origin/a'
+fresh; pr 1 main 'x/a;b' open true; pr 2 'x/a;b' b; echo '{"behind_by": 1}' > "$G/compare-b.json"; refused "a branch name with special characters" 'git rebase origin/x/a\\;b' 1 2 3
+check "and it is one part of the address" logged 'compare/x%2Fa%3Bb\.\.\.b?'
+evil_ref=$'a\u202ez'; fresh; pr 1 main "$evil_ref"; pr 2 "$evil_ref" b; echo '{"behind_by": 1}' > "$G/compare-b.json"; run link odin 1 2 3
+check "and a direction character of a branch name is not printed" bash -c '[ "$1" = 2 ] && ! LC_ALL=C.UTF-8 grep -qP "[\x{202e}]" "$2" && ! grep -q "202" "$2"' _ "$rc" "$T/err"
 fresh; echo '{"behind_by": 3}' > "$G/compare-c.json"; refused "the top one lacks commits" '#3 lacks 3 commits of b' 1 2 3
 fresh; pr 1 main a open true 9; pr 2 a b open true 9; stack 9 1:open 2:open; echo '{"behind_by": 1}' > "$G/compare-b.json"; refused "one of a stack that is there lacks a commit" '#2 lacks' 1 2 3
 fresh; echo '{"behind_by": 4}' > "$G/compare-a.json"; run link odin 1 2 3
@@ -200,8 +204,11 @@ fresh; stack 9 1:open 2:open 3:open; view 1 OPEN APPROVED '[]'; view 2 OPEN APPR
 echo '{"behind_by": 2}' > "$G/compare-h2.json"; echo '{"behind_by": 5}' > "$G/compare-h1.json"; run status odin 9
 check "status: the one that lacks commits of the one below needs a rebase" bash -c 'grep -qx "  #2 open approved, no checks, needs a rebase onto h1: title" <<<"$1"' _ "$out"
 check "status: only that one; behind the default branch is fine" bash -c '[ "$1" = 0 ] && [ "$(grep -c "needs a rebase" <<<"$2")" = 1 ]' _ "$rc" "$out"
-fresh; stack 9 1:merged 2:open; view 1 MERGED APPROVED '[]'; view 2 OPEN APPROVED '[]' h1; echo x > "$G/fail/compare"; run status odin 9
+fresh; stack 9 1:open 2:open 3:open; view 1 OPEN APPROVED '[]'; view 2 OPEN APPROVED '[]' h1; view 3 OPEN APPROVED '[]'; echo x > "$G/fail/compare"; run status odin 9
 check "status: branches that cannot be compared: exit 2, and it is named" bash -c '[ "$1" = 2 ] && grep -q "cannot compare #2" "$2"' _ "$rc" "$T/err"
+check "status: its line says so, and the rest is shown" bash -c 'grep -q "#2 open .*cannot tell whether it needs a rebase: title" <<<"$1" && grep -q "#3 open" <<<"$1"' _ "$out"
+fresh; stack 9 1:merged; view 1 MERGED APPROVED '[]' gone; echo x > "$G/fail/compare"; run status odin 9
+check "status: a merged one is not compared" bash -c '[ "$1" = 0 ]' _ "$rc"
 fresh; run status odin
 check "status with no open stack: says so, exit 0" bash -c '[ "$1" = 0 ] && grep -q "no open stack" <<<"$2"' _ "$rc" "$out"
 fresh; run status odin 77

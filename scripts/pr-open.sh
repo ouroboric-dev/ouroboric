@@ -40,6 +40,7 @@ while [ "$i" -lt "${#rest[@]}" ]; do
     --base=*) base="${rest[$i]#--base=}" ;;
     --head|-H) i=$((i + 1)); [ "$i" -lt "${#rest[@]}" ] || die "usage: --head needs a value"; head="${rest[$i]}" ;;
     --head=*) head="${rest[$i]#--head=}" ;;
+    -B?*|-H?*) die "usage: write --base BRANCH and --head BRANCH: ${rest[$i]} cannot be checked" ;;
   esac
   i=$((i + 1))
 done
@@ -50,28 +51,31 @@ default="$("$HERE/as-bot.sh" "$repo" gh repo view "$ORG/$repo" --json defaultBra
 # stacked, and stacks off is the old way.
 if [ -z "$base" ] || [ "$base" = "$default" ]; then
   if check_out="$("$HERE/pr-stack.sh" check "$repo" 2>&1)"; then
-    open="$("$HERE/as-bot.sh" --read "$repo" gh pr list --repo "$ORG/$repo" --state open --json number,headRefName)" \
+    open="$("$HERE/as-bot.sh" --read "$repo" gh pr list --repo "$ORG/$repo" --state open --json number,headRefName,isCrossRepository)" \
       || die "cannot read the open pull requests of $repo"
-    others="$(printf '%s' "$open" | jq -r --arg h "$head" '.[] | select(.headRefName != $h) | "\(.number) \(.headRefName)"')" \
+    # A fork's pull request is no part of a stack, and its branch is not on origin.
+    others="$(printf '%s' "$open" | jq -r --arg h "$head" '.[] | select((.isCrossRepository | not) and .headRefName != $h) | "\(.number) \(.headRefName)"')" \
       || die "cannot read the open pull requests of $repo"
     if [ -n "$others" ]; then
       nums="$(printf '%s\n' "$others" | cut -d' ' -f1 | sed 's/^/#/' | paste -sd', ' -)"
       first="$(printf '%s\n' "$others" | head -n 1 | cut -d' ' -f2)"
-      die "stacked pull requests are on for $repo and $nums are open: open this one stacked on $first: git fetch origin && git rebase origin/$first, push, then --base $first, then scripts/pr-stack.sh link $repo <bottom number> <new number>, or wait for the open one to merge"
+      first="$(printf '%q' "$first")" # it goes into a command, and git allows ; and $ in a branch name
+      die "stacked pull requests are on for $repo and $nums are open: open this one stacked on $first: git fetch origin && git rebase origin/$first, push (under a new branch name when it is on GitHub already), then --base $first, then scripts/pr-stack.sh link $repo <bottom number> <new number>, or wait for the open one to merge"
     fi
   else
     rc=$?
     [ "$rc" = 3 ] || die "cannot tell whether stacked pull requests are on for $repo: $check_out"
   fi
 else
-  [ -n "$head" ] || head="$(git branch --show-current)" || die "no --head, and this folder has no branch"
+  [ -n "$head" ] || head="$(git branch --show-current 2>/dev/null)" || true
+  [ -n "$head" ] || die "no --head, and this folder is on no branch"
   behind="$("$HERE/as-bot.sh" --read "$repo" gh api \
     "$(jq -rn --arg r "repos/$ORG/$repo" --arg b "$base" --arg h "$head" '"\($r)/compare/\($b | @uri)...\($h | @uri)?per_page=1"')" \
     | jq -es 'if length == 1 and (.[0].behind_by | type) == "number" then .[0].behind_by else error("") end' 2>/dev/null)" \
     || die "cannot compare $head with $base on GitHub: are both pushed? Nothing was created"
   if [ "$behind" != 0 ]; then
     s=s; [ "$behind" != 1 ] || s=""
-    die "$head lacks $behind commit$s of $base, so the stack would need a rebase. Run: git fetch origin && git rebase origin/$base, push it as the skill stacked-prs says, then pr-open.sh again; nothing was created"
+    die "$head lacks $behind commit$s of $base, so the stack would need a rebase. Run: git fetch origin && git rebase origin/$(printf '%q' "$base"), push it under a new branch name, then pr-open.sh again with that --head; nothing was created"
   fi
 fi
 
@@ -79,7 +83,12 @@ fi
 # the pull request exists, not after CI reports it.
 precommit="${PR_OPEN_PRECOMMIT:-pre-commit}"
 command -v -- "$precommit" >/dev/null 2>&1 || die "pre-commit is not installed: install it, then 'pre-commit install' once in the main checkout (worktrees share its hooks), and run pr-open.sh again"
-if ! "$precommit" run --from-ref "${base:-$default}" --to-ref HEAD; then
+from="${base:-$default}"
+# The branch below as it was fetched: a local one may be old or not there.
+if [ "$from" != "$default" ] && git rev-parse -q --verify "refs/remotes/origin/$from^{commit}" >/dev/null 2>&1; then
+  from="origin/$from"
+fi
+if ! "$precommit" run --from-ref "$from" --to-ref HEAD; then
   echo "pr-open: pre-commit failed: fix the findings above, then run pr-open.sh again; nothing was created" >&2
   exit 1
 fi
