@@ -182,6 +182,18 @@ describe("Board layout polish (Batch 4)", () => {
     expect(await screen.findByRole("button", { name: /More filters \(1 active\)/ })).toBeInTheDocument();
   });
 
+  it("shows the scroll affordance on first paint when the rail overflows, without a scroll event", async () => {
+    queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
+    renderBoard();
+    const rail = await screen.findByTestId("board-rail");
+    Object.defineProperty(rail, "scrollWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(rail, "clientWidth", { configurable: true, value: 300 });
+    Object.defineProperty(rail, "scrollLeft", { configurable: true, value: 0, writable: true });
+    // Change the visible set so the rail's content re-renders; no scroll fired.
+    useUiStore.setState({ filters: { ...EMPTY_FILTERS, labels: [], q: "First" } });
+    expect(await screen.findByTestId("board-scroll-hint")).toBeInTheDocument();
+  });
+
   it("shows a scroll affordance on the rail until scrolled to the end", async () => {
     queryState = { data: issues, isPending: false, isError: false, isFetching: false, dataUpdatedAt: 0, error: null, refetch: vi.fn() };
     renderBoard();
