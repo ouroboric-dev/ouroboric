@@ -162,10 +162,6 @@ export function Shell({ children }: ShellProps) {
         </div>
       </header>
 
-      <p className="px-4 pt-2 text-small text-muted min-[960px]:hidden" aria-live="polite">
-        {issuesQuery.isFetching ? "Updating…" : formatUpdatedAt(issuesQuery.dataUpdatedAt)}
-      </p>
-
       <div className="flex flex-col min-[960px]:flex-row">
         <aside className="w-full shrink-0 border-b border-border px-3 py-2 min-[960px]:w-48 min-[960px]:border-b-0 min-[960px]:border-r min-[960px]:py-4">
           <nav aria-label="Views" className="flex flex-row gap-1 overflow-x-auto min-[960px]:flex-col min-[960px]:overflow-visible">

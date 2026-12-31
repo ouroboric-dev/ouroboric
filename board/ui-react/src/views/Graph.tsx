@@ -13,6 +13,7 @@ import {
 import type { Issue } from "../model/types";
 import { graphViewKey, useUiStore } from "../store/ui";
 import { Drawer } from "../components/Drawer";
+import { LoadingSkeleton } from "../components/LoadingSkeleton";
 import { Button } from "../components/ui/button";
 import { fetchErrorMessage } from "./Board";
 
@@ -321,7 +322,7 @@ export function Graph() {
           >
             <option value="">All issues</option>
             {epics.map((epic) => (
-              <option key={epic.id} value={epic.id}>{epic.id} · {epic.title ?? epic.id}</option>
+              <option key={epic.id} value={epic.id}>{epic.id}</option>
             ))}
           </select>
         </div>
@@ -335,7 +336,7 @@ export function Graph() {
             className="size-5 shrink-0 accent-[var(--color-accent)]"
           />
           <span>Spotlight dependencies</span>
-          <span className="text-small text-muted">Highlight chains</span>
+          <span className="hidden text-small text-muted min-[480px]:inline">Highlight chains</span>
         </label>
 
         <label className="graph-check flex min-h-11 cursor-pointer items-center gap-2" title="Hide closed & unlinked">
@@ -347,7 +348,7 @@ export function Graph() {
             className="size-5 shrink-0 accent-[var(--color-accent)]"
           />
           <span>Live dependencies only</span>
-          <span className="text-small text-muted">Hide closed &amp; unlinked</span>
+          <span className="hidden text-small text-muted min-[480px]:inline">Hide closed &amp; unlinked</span>
         </label>
 
         {!(isNarrow && !showGraph) ? (
@@ -367,12 +368,14 @@ export function Graph() {
       </div>
 
       <p className="graph-subtitle mt-3 text-small text-text">
-        {`${spotlight
+        {isNarrow && !showGraph
+          ? "List view — open an issue from the list, or use Show graph to see the dependency graph."
+          : `${spotlight
           ? "Select an issue to highlight its blocked-by and parent-child chains; select it again to open it."
           : "Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom."}${liveOnly ? " Live dependencies only: closed and unlinked issues are hidden." : ""}${effectiveScope ? ` · Scope ${effectiveScope}` : ""} · ${layout.nodes.length} issues shown${layout.hidden > 0 ? ` · ${layout.hidden} hidden by filter` : ""}${!effectiveScope && layout.nodes.length > 50 ? " · Scope to an epic to read the graph." : ""}`}
       </p>
 
-      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+      {query.isPending ? <LoadingSkeleton /> : null}
       {query.isError && !query.data ? (
         <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
           <p>{fetchErrorMessage(query.error, false)}</p>

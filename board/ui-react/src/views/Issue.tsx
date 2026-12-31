@@ -10,6 +10,7 @@ import {
 import type { Issue as IssueType } from "../model/types";
 import { useUiStore } from "../store/ui";
 import { Drawer } from "../components/Drawer";
+import { LoadingSkeleton } from "../components/LoadingSkeleton";
 import { Markdown } from "../components/Markdown";
 import { Button } from "../components/ui/button";
 
@@ -72,7 +73,7 @@ export function Issue({ id }: { id: string }) {
 
   if (!issue) {
     if (query.isPending || listQuery.isPending) {
-      return <main className="mx-auto max-w-4xl px-4 py-6"><p className="mt-6 text-muted">Loading issue…</p></main>;
+      return <main className="mx-auto max-w-4xl px-4 py-6"><LoadingSkeleton label="Loading issue…" /></main>;
     }
     const error = query.isError ? query.error : listQuery.isError ? listQuery.error : undefined;
     const message = error !== undefined

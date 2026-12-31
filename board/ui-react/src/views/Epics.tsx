@@ -11,6 +11,7 @@ import type { EpicTreeNode } from "../model/model";
 import { useUiStore } from "../store/ui";
 import { Drawer } from "../components/Drawer";
 import { Button } from "../components/ui/button";
+import { LoadingSkeleton } from "../components/LoadingSkeleton";
 import { fetchErrorMessage } from "./Board";
 
 export const EPIC_GROUP_ORDER: readonly string[] = ["Backlog", "Pinned", "Ready", "Blocked", "In progress", "In review", "Done"];
@@ -62,10 +63,10 @@ function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== "";
 }
 
-function ProgressBar({ closed, total }: { closed: number; total: number }) {
+function ProgressBar({ closed, total, done = false }: { closed: number; total: number; done?: boolean }) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-border" aria-hidden="true">
-      <div className="h-full bg-text" style={{ width: `${total ? Math.round((closed / total) * 100) : 0}%` }} />
+      <div className={`h-full ${done ? "bg-muted" : "bg-text"}`} style={{ width: `${total ? Math.round((closed / total) * 100) : 0}%` }} />
     </div>
   );
 }
@@ -85,7 +86,7 @@ function EpicRow({ epic, issues, byId, onOpen }: { epic: IssueType; issues: Issu
       {status ? <span className="mt-1 block text-small text-text">{status}</span> : null}
       {present(epic.id) ? <span className="mt-1 block font-mono text-small text-text">{epic.id}</span> : null}
       <span className="mt-1 block text-small text-text">{progress.closed}/{progress.total} closed</span>
-      <span className="mt-2 block"><ProgressBar closed={progress.closed} total={progress.total} /></span>
+      <span className="mt-2 block"><ProgressBar closed={progress.closed} total={progress.total} done={effectiveStatus(epic, byId) === "closed"} /></span>
     </button>
   );
 }
@@ -209,8 +210,8 @@ export function Epics() {
   );
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-6">
-      {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
+    <main className="mx-auto max-w-6xl px-4 py-6">
+      {query.isPending ? <LoadingSkeleton /> : null}
       {query.isError && !query.data ? (
         <div role="alert" className="mt-4 rounded-md border border-crit bg-surface p-4">
           <p>{fetchErrorMessage(query.error, false)}</p>
@@ -226,7 +227,7 @@ export function Epics() {
           ) : indexEpics.length > VIRTUAL_THRESHOLD ? (
             <div className="mt-4"><VirtualEpicList epics={indexEpics} issues={issues} byId={byId} onOpen={openEpic} /></div>
           ) : (
-            <div className="mt-4 space-y-2">
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {indexEpics.map((epic) => <EpicRow key={epic.id} epic={epic} issues={issues} byId={byId} onOpen={openEpic} />)}
             </div>
           )}
