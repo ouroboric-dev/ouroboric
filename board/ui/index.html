@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board · Ouroboric</title>
+<link rel="icon" href="logo/favicon.ico" sizes="48x48">
+<link rel="icon" href="logo/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="page.css">
+<script src="mode.js"></script>
+<script type="module" src="js/page.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="display: none" aria-hidden="true" focusable="false">
+    <symbol id="icon-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+    <symbol id="icon-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></symbol>
+    <symbol id="icon-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
+</svg>
+<header class="bar">
+  <div class="brand">
+    <img class="logo" data-logo="light" src="logo/ouroboric-logo-horizontal.svg" alt="Ouroboric">
+    <img class="logo" data-logo="dark" src="logo/ouroboric-logo-horizontal-dark.svg" alt="Ouroboric">
+  </div>
+  <div class="filters">
+    <label class="search">
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-search"></use></svg>
+      <input type="search" id="search" placeholder="Search" aria-label="Search issues">
+    </label>
+    <label class="select">
+      <span class="small">Status</span>
+      <select id="filter-status" aria-label="Filter by status">
+        <option value="">All statuses</option>
+      </select>
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+    </label>
+    <label class="select">
+      <span class="small">Type</span>
+      <select id="filter-type" aria-label="Filter by type">
+        <option value="">All types</option>
+      </select>
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+    </label>
+    <label class="select">
+      <span class="small">Epic</span>
+      <select id="filter-epic" aria-label="Filter by epic">
+        <option value="">All epics</option>
+      </select>
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+    </label>
+  </div>
+  <nav class="views" aria-label="Views">
+    <button type="button" class="view-btn" data-view="board" aria-current="page">Board</button>
+    <button type="button" class="view-btn" data-view="graph">Graph</button>
+    <button type="button" class="view-btn" data-view="needs-you">Needs You <span class="view-count" id="needs-you-count"></span></button>
+  </nav>
+  <div class="actions">
+    <button type="button" class="btn" id="refresh">Refresh</button>
+    <button type="button" class="btn btn-primary" id="new-issue">
+      <svg class="icon icon-16" aria-hidden="true"><use href="#icon-plus"></use></svg> New
+    </button>
+    <button type="button" class="btn btn-icon" id="theme-toggle" aria-label="Toggle theme" title="Toggle theme">
+      <svg class="icon icon-20" aria-hidden="true"><use href="#icon-sun"></use></svg>
+    </button>
+  </div>
+</header>
+<main class="page">
+  <section class="view" id="view-board" aria-label="Board">
+    <div class="board" id="board"></div>
+  </section>
+  <section class="view" id="view-graph" aria-label="Graph" hidden>
+    <div class="panel" id="graph"></div>
+  </section>
+  <section class="view" id="view-needs-you" aria-label="Needs You" hidden>
+    <div class="panel" id="needs-you"></div>
+  </section>
+</main>
+<aside class="drawer" id="drawer" aria-label="Issue detail" hidden></aside>
+<section class="sheet" id="new-form" aria-label="New issue" hidden></section>
+</body>
+</html>
