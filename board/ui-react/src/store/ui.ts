@@ -129,9 +129,12 @@ interface UiState {
     scope: string,
     liveOnly: boolean,
     nodes: readonly GraphNodeBounds[] | null | undefined,
-    partial?: Partial<Pick<GraphPrefs, "spotlight" | "view">>,
+    partial?: Partial<Pick<GraphPrefs, "scope" | "liveOnly" | "spotlight" | "view">>,
   ) => void;
   getGraphPrefs: (key: string) => GraphPrefs;
+  /** The most recently written prefs entry, for restoring a view's
+   * scope / liveOnly / spotlight before its layout (and thus key) exists. */
+  latestGraphPrefs: () => GraphPrefs | undefined;
 
   epicsId: string | null;
   setEpicsId: (id: string | null) => void;
@@ -158,20 +161,25 @@ export const useUiStore = create<UiState>((set, get) => ({
   graphPrefsByKey: readGraphPrefs(),
   setGraphPrefs: (scope, liveOnly, nodes, partial) => {
     const key = graphViewKey(scope, liveOnly, nodes);
-    const graphPrefsByKey = {
-      ...get().graphPrefsByKey,
-      [key]: {
-        scope,
-        liveOnly,
-        spotlight: partial?.spotlight ?? get().graphPrefsByKey[key]?.spotlight ?? false,
-        ...(partial?.view ?? get().graphPrefsByKey[key]?.view
-          ? { view: partial?.view ?? get().graphPrefsByKey[key]?.view }
-          : {}),
-      },
+    const previous = get().graphPrefsByKey[key];
+    // Re-insert the key so the most recently written entry is last in
+    // insertion order, which latestGraphPrefs reads back.
+    const graphPrefsByKey: Record<string, GraphPrefs> = {};
+    for (const [existingKey, prefs] of Object.entries(get().graphPrefsByKey)) {
+      if (existingKey !== key) graphPrefsByKey[existingKey] = prefs;
+    }
+    graphPrefsByKey[key] = {
+      scope: partial?.scope ?? scope,
+      liveOnly: partial?.liveOnly ?? liveOnly,
+      spotlight: partial?.spotlight ?? previous?.spotlight ?? false,
+      ...(partial?.view ?? previous?.view
+        ? { view: partial?.view ?? previous?.view }
+        : {}),
     };
     writeSessionStorage(GRAPH_PREFS_KEY, JSON.stringify(graphPrefsByKey));
     set({ graphPrefsByKey });
   },
+  latestGraphPrefs: () => Object.values(get().graphPrefsByKey).at(-1),
   getGraphPrefs: (key) => {
     const stored = get().graphPrefsByKey[key];
     if (stored) return stored;
