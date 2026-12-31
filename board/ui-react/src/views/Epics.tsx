@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useIssues } from "../api/hooks";
 import {
@@ -95,14 +95,14 @@ function TaskRow({ issue, byId, onOpen, depth = 0 }: { issue: IssueType; byId: B
   return (
     <button
       type="button"
-      className="task-row flex min-h-11 w-full items-baseline justify-between gap-4 rounded-md border border-border bg-surface px-4 py-2 text-left"
+      className="task-row flex min-h-11 w-full flex-col items-start gap-1 rounded-md border border-border bg-surface px-4 py-2 text-left min-[640px]:flex-row min-[640px]:items-baseline min-[640px]:justify-between min-[640px]:gap-4"
       data-id={issue.id}
       aria-label={`Open ${issue.title ?? issue.id} — ${displayStatus(effectiveStatus(issue, byId))}${present(issue.priority) ? `, ${priorityLabel(issue.priority)}` : ""}`}
       onClick={() => onOpen(issue.id)}
       style={{ marginLeft: depth * 16 }}
     >
-      <span className={`task-row-title ${closed ? "text-muted" : "text-text"}`}>{issue.title ?? ""}</span>
-      {parts.length ? <span className="task-row-meta shrink-0 text-small text-text">{parts.join(" · ")}</span> : null}
+      <span className={`task-row-title min-w-0 break-words ${closed ? "text-muted" : "text-text"}`}>{issue.title ?? ""}</span>
+      {parts.length ? <span className="task-row-meta text-small text-text min-[640px]:shrink-0">{parts.join(" · ")}</span> : null}
     </button>
   );
 }
@@ -118,9 +118,9 @@ function VirtualRowList({ rows, byId, onOpen }: { rows: FlatRow[]; byId: ById; o
           return (
             <div key={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${virtualRow.start}px)` }} className="pb-2">
               {row.type === "heading" ? (
-                <h3 className="flex items-baseline gap-2 px-1 py-1" style={{ paddingLeft: row.depth * 16 + 4 }}>
+                <h2 className="flex items-baseline gap-2 px-1 py-1" style={{ paddingLeft: row.depth * 16 + 4 }}>
                   {row.name} <span className="text-small text-text">{row.count}</span>
-                </h3>
+                </h2>
               ) : (
                 <TaskRow issue={row.issue} byId={byId} onOpen={onOpen} depth={row.depth} />
               )}
@@ -137,9 +137,9 @@ function RowList({ rows, byId, onOpen }: { rows: FlatRow[]; byId: ById; onOpen: 
   return (
     <div className="space-y-2">
       {rows.map((row, i) => row.type === "heading" ? (
-        <h3 key={`h${i}`} className="flex items-baseline gap-2 px-1 pt-3" style={{ paddingLeft: row.depth * 16 + 4 }}>
+        <h2 key={`h${i}`} className="flex items-baseline gap-2 px-1 pt-3" style={{ paddingLeft: row.depth * 16 + 4 }}>
           {row.name} <span className="text-small text-text">{row.count}</span>
-        </h3>
+        </h2>
       ) : (
         <TaskRow key={`r${i}`} issue={row.issue} byId={byId} onOpen={onOpen} depth={row.depth} />
       ))}
@@ -246,7 +246,7 @@ export function Epics() {
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2">
             <button type="button" className="min-h-11 py-2 text-accent-text underline" onClick={backToIndex}>Epics</button>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{String(root.id)}</span>
+            <Link to="/issue/$id" params={{ id: String(root.id) }} aria-current="page" className="min-h-11 py-2 text-accent-text underline">{String(root.id)}</Link>
           </nav>
           <h1 className="mt-4 font-heading text-h1 leading-heading">{root.title ?? String(root.id)} <span className="text-small text-muted">{epicDescendantProgress(root.id, issues).closed} of {epicDescendantProgress(root.id, issues).total} closed</span></h1>
           {treeRows.length === 0 ? <p className="mt-4 text-muted">No issues under this epic yet.</p> : <RowList rows={treeRows} byId={byId} onOpen={setDrawerId} />}

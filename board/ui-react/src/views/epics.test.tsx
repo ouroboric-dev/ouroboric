@@ -127,6 +127,20 @@ describe("Epics tree", () => {
   });
 });
 
+describe("Epics tree heading hierarchy", () => {
+  beforeEach(() => { useUiStore.setState({ epicsId: "ou-1" }); });
+  it("uses h2 group headings and links the breadcrumb id to its issue page", async () => {
+    issues = [
+      { id: "ou-1", title: "Root epic", status: "open", issue_type: "epic" },
+      { id: "ou-1.1", title: "Finished", status: "closed", issue_type: "task", parent: "ou-1" },
+      { id: "ou-1.2", title: "Active", status: "in_progress", issue_type: "task", parent: "ou-1" },
+    ];
+    renderEpics();
+    expect(await screen.findByRole("heading", { level: 2, name: /Done/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ou-1" })).toHaveAttribute("href", "/issue/ou-1");
+  });
+});
+
 describe("Epics layout polish (Batch 4)", () => {
   it("sortIndexEpics puts open epics first, then closed, each by id", () => {
     const mk = (id: string, status: string): Issue => ({ id, title: id, status, issue_type: "epic" });

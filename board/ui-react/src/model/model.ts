@@ -450,10 +450,14 @@ export function depKindLabel(kind: string | undefined | null): string {
   return DEP_KIND_LABELS[String(kind)] ?? String(kind);
 }
 
-/** Not-found only on 404/422 (see vanilla `issueShowFailureMessage`). */
+/** Not-found only on 404/422 (see vanilla `issueShowFailureMessage`);
+ * every other failure names its cause so Retry makes sense. */
 export function issueShowFailureMessage(failure: number | undefined | null, id: string): string {
   if (failure === 404 || failure === 422) return `Issue not found: ${id}`;
-  return "Could not load this issue";
+  if (failure === 401) return "Sign in with GitHub to see this issue. Try again after signing in.";
+  if (failure !== undefined && failure !== null && failure >= 500) return `The tracker returned an error (${failure}). Try again.`;
+  if (failure !== undefined && failure !== null) return `Could not load this issue (status ${failure}). Try again.`;
+  return "The tracker could not be reached. Check your connection and try again.";
 }
 
 export function drawerFields(issue: Partial<Issue> | null | undefined): { closeReason?: string } {
