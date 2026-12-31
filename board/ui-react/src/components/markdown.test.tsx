@@ -38,4 +38,10 @@ describe("Markdown safe subset", () => {
     expect(screen.getByText("bad")).toBeInTheDocument();
     expect(container.querySelectorAll("a")).toHaveLength(1);
   });
+  it("renders protocol-relative links as plain text, not links", () => {
+    const { container } = render(<Markdown text={"[x](//evil.example)"} />);
+    expect(screen.queryByRole("link", { name: "x" })).toBeNull();
+    expect(screen.getByText("x")).toBeInTheDocument();
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+  });
 });
