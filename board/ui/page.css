@@ -111,8 +111,9 @@ h3 { font-size: var(--text-h3); }
   .filters .select .small { display: none; }
   .bar { flex-wrap: wrap; }
   .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: stretch; }
+  #graph-controls .select { grid-column: 1 / -1; }
   .filters label, #graph-controls select, #graph-controls .select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
-  #graph-controls .btn, #graph-controls .graph-check { justify-self: start; }
+  #graph-controls .btn, #graph-controls .graph-check, #graph-controls .graph-check-wrap { justify-self: start; align-self: start; }
   .search input { min-width: 0; width: 100%; }
 }
 @media (max-width: 720px) {
@@ -120,8 +121,10 @@ h3 { font-size: var(--text-h3); }
   .sidebar { width: auto; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--color-border); }
   .views { flex-direction: row; flex-wrap: wrap; }
   .bar { flex-direction: row; flex-wrap: wrap; }
-  .brand { flex: 1 1 auto; }
-  .actions { flex: 1 1 100%; margin-left: 0; }
+  .brand { flex: 0 1 auto; order: 0; }
+  .actions { flex: 0 1 auto; margin-left: auto; order: 1; }
+  #board-controls, #graph-controls { order: 2; }
+  .board { min-height: 38dvh; }
   .page-foot > p { overflow-wrap: anywhere; }
   .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
   .filters label, #graph-controls select, #graph-controls .btn { min-width: 0; }
@@ -319,8 +322,16 @@ h3 { font-size: var(--text-h3); }
 }
 @media (max-width: 720px) {
   .page { overflow-y: auto; }
-  .page-foot > p { display: none; }
   .column--empty { display: none; }
+  /* Views take their natural height and the page scrolls as one:
+     a flex:1 view with min-height:0 shrinks under the footer while
+     the panel overflows into it. */
+  .view { flex: 0 0 auto; }
+  .board { flex: 0 0 auto; min-height: 38dvh; }
+  /* The graph panel needs a floor: without one the flex canvas
+     collapses to 0px and fit() never runs on a phone. */
+  #view-graph .panel { min-height: 480px; }
+  .graph-canvas { min-height: 320px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

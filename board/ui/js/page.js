@@ -285,8 +285,8 @@ function columnElement(key, issues, byId) {
   cards.className = 'column-cards';
   if (issues.length === 0) {
     const empty = document.createElement('p');
-    empty.className = 'column-empty';
-    empty.textContent = 'No issues';
+    empty.className = key === 'other' ? 'column-note' : 'column-empty';
+    empty.textContent = key === 'other' ? 'Backlog and Pinned, both empty' : 'No issues';
     cards.append(empty);
   } else {
     for (const issue of issues) cards.append(cardElement(issue, byId));
@@ -370,7 +370,7 @@ function needsYouCardElement(issue, byId) {
   card.dataset.id = String(issue?.id);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)}`);
+  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)} — ${displayStatus(effectiveStatus(issue, byId))}`);
   card.addEventListener('click', () => { void openDrawer(issue?.id); });
   card.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -397,8 +397,8 @@ function needsYouCardElement(issue, byId) {
   meta.append(status);
   const type = issue?.issue_type ?? issue?.type;
   if (present(type)) meta.append(textSpan(typeLabel(type)));
-  if (present(issue?.assignee ?? issue?.owner)) meta.append(textSpan(String(issue.assignee ?? issue.owner)));
-  if (Array.isArray(issue?.labels) && issue.labels.length) meta.append(textSpan(issue.labels.join(', ')));
+  const needsAssignee = issue?.assignee ?? issue?.owner;
+  if (present(needsAssignee) && needsAssignee !== 'agent') meta.append(textSpan(String(needsAssignee)));
   card.append(meta);
 
   if (present(issue?.description)) {
@@ -819,7 +819,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
 
   const syncZoom = () => {
     const readout = document.getElementById('graph-zoom');
-    if (readout) readout.textContent = `${Math.round(view.k * 100)}%`;
+    if (readout) readout.textContent = `Zoom ${Math.round(view.k * 100)}%`;
   };
   const zoom = (...args) => { graphZoom(...args); syncZoom(); saveView(); };
   const panBy = (dx, dy) => {
@@ -921,8 +921,16 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   // A static row below the canvas, never an overlay on the nodes.
   container.append(legend);
 
+  const restored = Boolean(state.graphView && state.graphViewKey === viewKey);
   fit();
   syncZoom();
+  // The first fit can run before the flex layout settles (the canvas
+  // height grows as the page lays out), leaving the nodes top-aligned.
+  // Refit once, on the next frame, only when this render did not
+  // restore a saved view — a user's pan is never reset.
+  if (!restored && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { fit(true); syncZoom(); });
+  }
 }
 
 function showFetchError(container, error) {
@@ -1139,20 +1147,28 @@ export function dropAction(columnId, issue) {
   return null;
 }
 
+// One option per read-surface word: `ready` writes `open` (the
+// dropStatus precedent), so Open and Ready are never separate choices
+// in the UI. `blocked` is deliberately absent: it is derived from open
+// blockers, never written. A derived status shows display-only, like
+// `closed`.
 export const DRAWER_STATUSES = Object.freeze([
-  'open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review',
+  { value: 'open', label: 'Ready' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'hooked', label: 'Claimed' },
+  { value: 'deferred', label: 'Backlog' },
+  { value: 'pinned', label: 'Pinned' },
+  { value: 'review', label: 'In review' },
 ]);
-// `blocked` is deliberately absent: it is derived from open blockers,
-// never written. A derived status shows display-only, like `closed`.
 
 // The drawer status select's options: a current status that is not in
 // DRAWER_STATUSES (e.g. `closed`, or an unknown status) is prepended
 // as a display-only option so the select is never blank; patchBody
-// still refuses to send `closed`.
+// still refuses to send `closed`. A stored `ready` is the Ready option.
 export function drawerStatusOptions(current) {
-  const options = DRAWER_STATUSES.map((value) => ({ value, displayOnly: false }));
-  if (present(current) && !DRAWER_STATUSES.includes(String(current))) {
-    return [{ value: String(current), displayOnly: true }, ...options];
+  const options = DRAWER_STATUSES.map((entry) => ({ ...entry, displayOnly: false }));
+  if (present(current) && String(current) !== 'ready' && !DRAWER_STATUSES.some((entry) => entry.value === String(current))) {
+    return [{ value: String(current), label: statusLabel(current), displayOnly: true }, ...options];
   }
   return options;
 }
@@ -1207,7 +1223,8 @@ export function patchBody(changes, current) {
   if (!changes || typeof changes !== 'object') return body;
   if (present(changes.status) && changes.status !== 'closed') {
     const currentStatus = current === undefined ? undefined : (current.status ?? 'open');
-    if (currentStatus === undefined || changes.status !== currentStatus) body.status = changes.status;
+    const sameStatus = (a, b) => (a === 'ready' ? 'open' : a) === (b === 'ready' ? 'open' : b);
+    if (currentStatus === undefined || !sameStatus(changes.status, currentStatus)) body.status = changes.status;
   }
   if (changes.labels !== undefined) {
     if (current === undefined || !labelsEqual(changes.labels, current.labels)) body.labels = changes.labels;
@@ -1378,7 +1395,7 @@ function showPendingBanner(storage) {
   if (!el) return;
   el.replaceChildren();
   const message = document.createElement('span');
-  message.textContent = 'You have a change waiting. ';
+  message.textContent = `You have a change waiting: ${describePending(pending)}. `;
   el.append(message);
   const retry = document.createElement('button');
   retry.type = 'button';
@@ -1407,6 +1424,19 @@ function showPendingBanner(storage) {
 // and reports that sign-in did not grant write access. On `422` the
 // server message is shown and nothing changes; on `502` the tracker is
 // reported unreachable.
+// A plain-language name for a queued change, so the banner says what
+// is waiting instead of only that something is.
+export function describePending(action) {
+  if (!action || typeof action !== 'object') return 'a change';
+  const who = present(action.id) ? String(action.id) : 'an issue';
+  switch (action.kind) {
+    case 'create': return `create “${String(action.body?.title ?? 'an issue')}”`;
+    case 'close': return `close ${who}`;
+    case 'update': return present(action.body?.status) ? `move ${who} to ${displayStatus(action.body.status)}` : `update ${who}`;
+    default: return 'a change';
+  }
+}
+
 export async function performAction(action, options = {}) {
   if (!action || typeof action.kind !== 'string') return false;
   const api = options.api ?? state.api;
@@ -1453,7 +1483,14 @@ export async function performAction(action, options = {}) {
     }
     // Any other status gets plain language; server text is kept only
     // for 422, where it names the field that failed.
-    showActionError('The tracker could not be reached. Try again.', errorTarget);
+    const status = error instanceof ApiError ? error.status : undefined;
+    showActionError(
+      status === 403 ? 'You do not have permission to change this.'
+        : status === 404 ? 'Issue not found.'
+        : status === 409 ? 'The tracker changed since you loaded it. Refresh and try again.'
+        : status >= 500 ? 'The tracker returned an error. Try again.'
+        : 'The tracker could not be reached. Try again.',
+      errorTarget);
     return false;
   }
   if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
@@ -1604,7 +1641,7 @@ function renderDrawer(issue) {
   if (isGate) {
     const banner = document.createElement('p');
     banner.className = 'drawer-gate-note';
-    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it.';
+    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it. Ask the operator to decide it in the factory run; flagging it here does not pause the build.';
     drawer.append(banner);
   }
 
@@ -1644,11 +1681,11 @@ function renderDrawer(issue) {
   for (const entry of drawerStatusOptions(issue?.status)) {
     const option = document.createElement('option');
     option.value = entry.value;
-    option.textContent = statusLabel(entry.value);
+    option.textContent = entry.label ?? statusLabel(entry.value);
     if (entry.displayOnly) option.disabled = true;
     statusSelect.append(option);
   }
-  statusSelect.value = present(issue?.status) ? String(issue.status) : 'open';
+  statusSelect.value = present(issue?.status) && issue.status !== 'ready' ? String(issue.status) : 'open';
   editForm.append(field('Status', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
   editForm.append(field('Labels', labelsInput));
@@ -1672,8 +1709,12 @@ function renderDrawer(issue) {
     }
     save.disabled = true;
     try {
-      const undo = body.status && body.status !== issue?.status
-        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: issue.status } }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
+      const previous = {};
+      if ('status' in body) previous.status = issue?.status;
+      if ('labels' in body) previous.labels = Array.isArray(issue?.labels) ? [...issue.labels] : [];
+      if ('assignee' in body) previous.assignee = issue?.assignee ?? issue?.owner ?? '';
+      const undo = Object.keys(previous).length
+        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: previous }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
         : undefined;
       await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer, undo });
     } finally {
