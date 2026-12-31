@@ -150,6 +150,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
     });
   }
 
+  const byId = new Map(allIssues.map((i) => [i.id, i]));
   const current = issue;
   if (!current) return null;
   const type = current.issue_type ?? current.type;
@@ -203,7 +204,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
         className="right-0 top-0 left-auto h-full max-h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none overflow-y-auto p-6"
       >
         <div className="flex items-start justify-between gap-4">
-          <DialogTitle ref={titleRef} tabIndex={-1} className="text-h2 outline-none">{current.title ?? ""}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="font-heading text-h2 leading-heading outline-none">{current.title ?? ""}</DialogTitle>
           <Button type="button" variant="ghost" size="icon" aria-label="Close drawer" onClick={() => onOpenChange(false)}>
             <X aria-hidden="true" />
           </Button>
@@ -253,7 +254,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
         <div className="space-y-1">
           {present(current.id) ? <Fact label="ID" value={String(current.id)} /> : null}
           {type ? <Fact label="Type" value={typeLabel(type) ?? type} /> : null}
-          {present(current.status) ? <Fact label="Status" value={displayStatus(String(current.status))} /> : null}
+          {present(current.status) ? <Fact label="Status" value={displayStatus(effectiveStatus(current, byId))} /> : null}
           {present(current.priority) ? <Fact label="Priority" value={priorityLabel(current.priority)} /> : null}
           {(current.assignee ?? current.owner) ? <Fact label="Assignee" value={String(current.assignee ?? current.owner)} /> : null}
           {(current as { created_by?: unknown }).created_by ? <Fact label="Created by" value={String((current as { created_by?: unknown }).created_by)} /> : null}
@@ -278,7 +279,6 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
         </div>
 
         {(() => {
-          const byId = new Map(allIssues.map((i) => [i.id, i]));
           const { blockers, dependents } = issueDependencies(current, allIssues);
           const children = childrenOf(current.id, allIssues);
           return (

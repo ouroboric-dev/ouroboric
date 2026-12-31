@@ -34,7 +34,7 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
   const { setNodeRef, isOver: innerOver } = useDroppable({ id: columnKey, disabled: !droppable });
   const over = isOver || innerOver;
   return (
-    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex min-w-64 flex-1 snap-start flex-col rounded-lg border border-control-border bg-surface">
+    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex w-72 shrink-0 snap-start flex-col rounded-lg border border-control-border bg-surface">
       <div className="flex items-center justify-between px-3 py-2">
         <h2 className="font-heading text-h3 leading-heading">{columnName(columnKey)}</h2>
         <span className="text-small text-muted">{issues.length}</span>
@@ -209,11 +209,9 @@ export function Board() {
             <option value="">All priorities</option>{[0, 1, 2, 3, 4].map((p) => <option key={p} value={String(p)}>P{p}</option>)}
           </select>
         </div>
-        <div className="flex items-end">
-          <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{query.isPending ? (showDone ? "Hide Done" : "Show Done") : showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
-        </div>
       </div>
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{query.isPending ? (showDone ? "Hide Done" : "Show Done") : showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
         <Button type="button" variant="ghost" aria-expanded={moreFiltersOpen} aria-controls="board-more-filters" onClick={() => setMoreFiltersOpen((v) => !v)}>
           More filters{moreActiveCount ? ` (${moreActiveCount} active)` : ""}
         </Button>
@@ -250,17 +248,11 @@ export function Board() {
 
       {!query.isPending && !(query.isError && query.data === undefined) && !(visible.length === 0 && issues.length > 0 && active) ? (
         <DndContext sensors={sensors} onDragOver={onDragOver} onDragEnd={onDragEnd}>
-          <div className="relative">
-            <div ref={railRef} data-testid="board-rail" onScroll={onRailScroll} className="mt-4 flex snap-x snap-mandatory scroll-smooth gap-3 overflow-x-auto pb-4">
-              {[...merged.entries()].filter(([key, columnIssues]) => (key !== "done" || showDone) && !(key === "other" && columnIssues.length === 0)).map(([key, columnIssues]) => (
-                <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
-              ))}
-            </div>
-            {canScrollRight ? (
-              <div data-testid="board-scroll-hint" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-bg to-transparent pr-3 pl-8">
-                <span className="text-muted">Scroll →</span>
-              </div>
-            ) : null}
+          {canScrollRight ? <p data-testid="board-scroll-hint" className="mt-2 text-right text-small text-muted">Scroll right →</p> : null}
+          <div ref={railRef} data-testid="board-rail" onScroll={onRailScroll} className="mt-4 flex snap-x snap-mandatory scroll-smooth gap-3 overflow-x-auto pb-4">
+            {[...merged.entries()].filter(([key, columnIssues]) => (key !== "done" || showDone) && !(key === "other" && columnIssues.length === 0)).map(([key, columnIssues]) => (
+              <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
+            ))}
           </div>
         </DndContext>
       ) : null}
