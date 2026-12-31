@@ -270,8 +270,8 @@ export interface GraphLayout {
   hidden: number;
 }
 
-export const SCOPED_PITCH = 270;
-export const UNSCOPED_PITCH = 250;
+export const SCOPED_PITCH = 360;
+export const UNSCOPED_PITCH = 340;
 
 export function graphLayout(
   issues: readonly Issue[] | null | undefined,
@@ -300,7 +300,7 @@ export function graphLayout(
         const node: GraphNode = { issue, id: issue.id, layer, x: layer * SCOPED_PITCH, y, width: size.width, height: size.height, outside };
         byId.set(issue.id, node);
         nodes.push(node);
-        y += size.height;
+        y += size.height + 12;
       }
     }
     const edges: GraphEdge[] = [];

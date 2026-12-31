@@ -129,7 +129,7 @@ describe("graphLayers", () => {
 });
 
 describe("graphLayout", () => {
-  it("scoped layers prerequisites left of dependents at 270px pitch and flags outside nodes", () => {
+  it("scoped layers prerequisites left of dependents at 360px pitch and flags outside nodes", () => {
     const issues = [
       issue({ id: "epic", issue_type: "epic" }),
       issue({ id: "child", parent: "epic", dependencies: [{ depends_on_id: "epic", type: "parent-child" }, { depends_on_id: "outside", type: "blocks" }] }),
@@ -142,7 +142,7 @@ describe("graphLayout", () => {
     expect(byId.get("epic")!.outside).toBe(false);
     expect(byId.get("outside")!.outside).toBe(true);
     expect(byId.get("outside")!.x).toBe(0);
-    expect(byId.get("child")!.x).toBe(270);
+    expect(byId.get("child")!.x).toBe(360);
     expect(byId.get("epic")!.layer).toBe(0);
     expect(byId.get("child")!.layer).toBe(1);
     const edge = layout.edges.find((e) => e.from === "outside" && e.to === "child")!;
@@ -165,7 +165,7 @@ describe("graphLayout", () => {
     expect(layout.hidden).toBe(1);
   });
 
-  it("unscoped puts epics in 250px columns and wraps loose beads in a grid", () => {
+  it("unscoped puts epics in 340px columns and wraps loose beads in a grid", () => {
     const issues = [
       issue({ id: "epic", issue_type: "epic" }),
       issue({ id: "child", dependencies: [{ depends_on_id: "epic", type: "parent-child" }] }),
@@ -178,8 +178,8 @@ describe("graphLayout", () => {
     expect(byId.get("epic")!.x).toBe(0);
     expect(byId.get("child")!.x).toBe(0);
     expect(byId.get("child")!.y).toBeGreaterThan(byId.get("epic")!.y + byId.get("epic")!.height);
-    expect(byId.get("loose1")!.x).toBe(250);
-    expect(byId.get("loose2")!.x).toBe(250);
+    expect(byId.get("loose1")!.x).toBe(340);
+    expect(byId.get("loose2")!.x).toBe(340);
     expect(byId.get("loose2")!.y).toBeGreaterThan(byId.get("loose1")!.y);
     const edge = first.edges.find((e) => e.from === "epic" && e.to === "child")!;
     expect(edge.kind).toBe("other");
