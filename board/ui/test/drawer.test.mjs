@@ -34,6 +34,15 @@ test('patchBody never sends status "closed": closing goes through Close, not PAT
   assert.deepEqual(patchBody({ status: 'closed' }, { status: 'open' }), {});
 });
 
+test('patchBody treats absent labels/assignee/status as the rendered defaults, so a no-op save sends nothing', () => {
+  assert.deepEqual(patchBody({ labels: [], assignee: '' }, { labels: undefined, assignee: undefined }), {});
+  assert.deepEqual(patchBody({ labels: [], assignee: '' }, { labels: null, assignee: null }), {});
+  assert.deepEqual(patchBody({ status: 'open', labels: [], assignee: '' }, { status: undefined, labels: undefined, assignee: undefined }), {});
+  // A real change away from the rendered defaults still sends.
+  assert.deepEqual(patchBody({ status: 'review' }, { status: undefined }), { status: 'review' });
+  assert.deepEqual(patchBody({ labels: ['a'], assignee: 'someone' }, { labels: undefined, assignee: undefined }), { labels: ['a'], assignee: 'someone' });
+});
+
 test('patchBody preserves labels replace-all semantics, including clearing', () => {
   assert.deepEqual(patchBody({ labels: ['a'] }, { labels: ['a', 'b'] }), { labels: ['a'] });
   assert.deepEqual(patchBody({ labels: [] }, { labels: ['a'] }), { labels: [] });
