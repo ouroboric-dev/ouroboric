@@ -1,0 +1,8 @@
+schema: impeccable.record-context/v1
+build:
+  tree: ab9d8060582f169d62c1c3fc6b050965a406fe3a
+  commit: e878c9b91851d64d352112298a38b837742580da
+scope: "board-ui/1"
+impeccable: 4.13.20
+judge_saw: [unknown]
+note: "Round 12 of the critique loop on ou-9s6.5; score 30/40 reached. Dual-agent, live server, 227 issues."
