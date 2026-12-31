@@ -105,15 +105,17 @@ export function Graph() {
   );
   const active = focus ? (focus.all.size ? focus.all : new Set([focusId!])) : null;
 
+  // The viewport bucket keeps a view fitted on a wide canvas from being
+  // restored on a phone (and vice versa) on first paint.
   const viewKey = useMemo(
-    () => graphViewKey(effectiveScope ?? "", liveOnly, layout.nodes),
-    [effectiveScope, liveOnly, layout.nodes],
+    () => graphViewKey(effectiveScope ?? "", liveOnly, layout.nodes, canvasSize.w),
+    [effectiveScope, liveOnly, layout.nodes, canvasSize.w],
   );
 
   const saveView = useCallback((next: GraphView, scope: string, live: boolean) => {
     setView(next);
-    setGraphPrefs(scope, live, layout.nodes, { view: next });
-  }, [layout.nodes, setGraphPrefs]);
+    setGraphPrefs(scope, live, layout.nodes, { view: next }, canvasSize.w);
+  }, [layout.nodes, setGraphPrefs, canvasSize.w]);
 
   const fit = useCallback((force = false) => {
     const w = canvasSize.w || canvasRef.current?.clientWidth || 0;
@@ -149,7 +151,7 @@ export function Graph() {
   // any saved view for this key.
   useEffect(() => {
     if (!layout.nodes.length) return;
-    setGraphPrefs(effectiveScope ?? "", liveOnly, layout.nodes, { spotlight });
+    setGraphPrefs(effectiveScope ?? "", liveOnly, layout.nodes, { spotlight }, canvasSize.w);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveScope, liveOnly, spotlight, layout.nodes]);
 
@@ -279,17 +281,21 @@ export function Graph() {
     if (layout.nodes.length) setGraphPrefs(value, liveOnly, layout.nodes, { spotlight });
   };
 
+  // Label a parent-child edge kind once (the legend explains the rest);
+  // repeating "Child of" on every edge of a fan just clutters it.
+  const firstParentChildIndex = layout.edges.findIndex((edge) => edge.type === "parent-child");
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
       <h1 className="font-heading text-h1 leading-heading">Dependency graph</h1>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3" role="group" aria-label="Graph controls">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <label className="text-small" htmlFor="graph-scope">Scope</label>
           <select
             id="graph-scope"
             aria-label="Graph scope"
-            className="min-h-11 rounded-md border border-control-border bg-surface px-3 py-2 text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-control-border bg-surface px-3 py-2 text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text"
             value={effectiveScope ?? ""}
             onChange={(event) => changeScope(event.target.value)}
           >
@@ -393,7 +399,7 @@ export function Graph() {
               <g className="graph-viewport" transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
                 <rect data-graph-background="true" className="graph-background" x={-10000} y={-10000} width={20000} height={20000} fill="transparent" />
                 {layout.edges.map((edge, index) => (
-                  <Edge key={`${edge.from}->${edge.to}:${edge.type ?? ""}-${index}`} edge={edge} dimmed={Boolean(spotlightActive && focus && !focus.edgeIds.has(`${edge.to}->${edge.from}:${edge.type}`))} />
+                  <Edge key={`${edge.from}->${edge.to}:${edge.type ?? ""}-${index}`} edge={edge} labelled={index === firstParentChildIndex} dimmed={Boolean(spotlightActive && focus && !focus.edgeIds.has(`${edge.to}->${edge.from}:${edge.type}`))} />
                 ))}
                 {layout.nodes.map((node) => (
                   <Node
@@ -426,7 +432,7 @@ export function Graph() {
   );
 }
 
-function Edge({ edge, dimmed }: { edge: GraphEdge; dimmed: boolean }) {
+function Edge({ edge, labelled, dimmed }: { edge: GraphEdge; labelled: boolean; dimmed: boolean }) {
   const className = [
     "graph-edge",
     edge.kind === "blocking" ? "graph-edge-blocking" : edge.kind === "related" ? "graph-edge-related" : "graph-edge-other",
@@ -442,7 +448,7 @@ function Edge({ edge, dimmed }: { edge: GraphEdge; dimmed: boolean }) {
         strokeDasharray={edge.kind === "related" || edge.type === "parent-child" ? "6 4" : undefined}
         opacity={dimmed ? 0.45 : undefined}
       />
-      {edge.type === "parent-child" ? (
+      {labelled && edge.type === "parent-child" ? (
         <text
           className="graph-edge-label"
           x={(edge.x1 + edge.x2) / 2} y={(edge.y1 + edge.y2) / 2 - 10}
