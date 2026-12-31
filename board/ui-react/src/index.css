@@ -76,6 +76,47 @@
   --shadow-overlay: var(--shadow-overlay);
 }
 
+/* Graph (Task 6): card nodes in foreignObject, edges by kind. */
+.graph-node-card {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 0.75rem;
+}
+
+.graph-node-card--selected {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-card);
+}
+
+.graph-edge-blocking {
+  stroke: var(--color-warn);
+}
+
+.graph-edge-related {
+  stroke: var(--color-accent);
+  stroke-dasharray: 6 4;
+}
+
+.graph-edge-other {
+  stroke: var(--color-muted);
+  opacity: 0.6;
+}
+
+.graph-legend-swatch-blocking {
+  border-color: var(--color-warn);
+}
+
+.graph-legend-swatch-parent-child {
+  border-color: var(--color-muted);
+}
+
+.graph-legend-swatch-related {
+  border-color: var(--color-accent);
+}
+
 @layer base {
   body {
     background-color: var(--color-bg);

@@ -36,10 +36,18 @@ export interface GraphNodeBounds {
   height: number;
 }
 
+export interface GraphView {
+  x: number;
+  y: number;
+  k: number;
+}
+
 export interface GraphPrefs {
   scope: string;
   liveOnly: boolean;
   spotlight: boolean;
+  /** Saved pan/zoom for this key; absent until the user moves the view. */
+  view?: GraphView;
 }
 
 /** The graph view key, ported from `graphViewKey` in board/ui/js/page.js:
@@ -97,6 +105,10 @@ function readGraphPrefs(): Record<string, GraphPrefs> {
           scope: typeof prefs.scope === "string" ? prefs.scope : "",
           liveOnly: prefs.liveOnly === true,
           spotlight: prefs.spotlight === true,
+          ...(typeof prefs.view === "object" && prefs.view !== null
+            && Number.isFinite(prefs.view.x) && Number.isFinite(prefs.view.y) && Number.isFinite(prefs.view.k)
+            ? { view: { x: prefs.view.x, y: prefs.view.y, k: prefs.view.k } }
+            : {}),
         };
       }
     }
@@ -117,7 +129,7 @@ interface UiState {
     scope: string,
     liveOnly: boolean,
     nodes: readonly GraphNodeBounds[] | null | undefined,
-    partial?: Partial<Pick<GraphPrefs, "spotlight">>,
+    partial?: Partial<Pick<GraphPrefs, "spotlight" | "view">>,
   ) => void;
   getGraphPrefs: (key: string) => GraphPrefs;
 
@@ -152,6 +164,9 @@ export const useUiStore = create<UiState>((set, get) => ({
         scope,
         liveOnly,
         spotlight: partial?.spotlight ?? get().graphPrefsByKey[key]?.spotlight ?? false,
+        ...(partial?.view ?? get().graphPrefsByKey[key]?.view
+          ? { view: partial?.view ?? get().graphPrefsByKey[key]?.view }
+          : {}),
       },
     };
     writeSessionStorage(GRAPH_PREFS_KEY, JSON.stringify(graphPrefsByKey));
