@@ -32,6 +32,7 @@ export NEW_REPO_SETUP="$T/setup"
 : > "$T/setup.log"
 
 FILES='.github/workflows/lint.yml
+.github/workflows/task.yml
 .markdownlint.yaml
 .pre-commit-config.yaml
 .ygg/guardrails/hierarchy.yaml
@@ -171,7 +172,7 @@ check "a user config: exit 0" [ "$rc" = 0 ]
 check "a user config: the repo is made on the user's account, private" \
   [ "$(grep '"method": "POST"' "$T/log" | tail -1 | jq -r '.path + " " + (.body|fromjson|.visibility)')" = '/user/repos private' ]
 check "a user config: the commit holds the proprietary licence, the base CI and the README" \
-  [ "$(git -C "$U" ls-tree -r --name-only main 2>/dev/null)" = "$(printf '%s\n' .github/workflows/lint.yml .markdownlint.yaml \
+  [ "$(git -C "$U" ls-tree -r --name-only main 2>/dev/null)" = "$(printf '%s\n' .github/workflows/lint.yml .github/workflows/task.yml .markdownlint.yaml \
     .pre-commit-config.yaml LICENSE LICENSES/LicenseRef-Proprietary.txt README.md REUSE.toml)" ]
 check "a user config: REUSE.toml names the proprietary licence and the operator" \
   bash -c "git -C '$U' show main:REUSE.toml | grep -qx 'SPDX-License-Identifier = \"LicenseRef-Proprietary\"' &&
