@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, Circle, Clock, FileText, Info, Minus, Plus, Star,
 } from "lucide-react";
@@ -132,8 +132,10 @@ export function Graph() {
 
   // Restore a saved view when the key matches, otherwise fit. Re-runs
   // after data loads (layout.nodes changes) and on canvas resize; a
-  // user pan/zoom is never reset by the resize path.
-  useEffect(() => {
+  // user pan/zoom is never reset by the resize path. Layout effect so
+  // the first paint is already fitted, not a k=1 frame awaiting the
+  // measurement effect.
+  useLayoutEffect(() => {
     if (!layout.nodes.length || !canvasSize.w || !canvasSize.h) return;
     const stored = graphPrefsByKey[viewKey]?.view;
     if (stored && restoredKeyRef.current !== viewKey) {
@@ -155,7 +157,7 @@ export function Graph() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveScope, liveOnly, spotlight, layout.nodes]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     // Measure synchronously before observing, so the first fit does not
