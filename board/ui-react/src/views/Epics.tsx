@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useIssues } from "../api/hooks";
 import {
@@ -166,7 +166,8 @@ export function Epics() {
   const query = useIssues();
   const epicsId = useUiStore((s) => s.epicsId);
   const setEpicsId = useUiStore((s) => s.setEpicsId);
-  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const drawerId = useUiStore((s) => s.drawerId);
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
 
   const issues: IssueType[] = query.data ?? [];
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);

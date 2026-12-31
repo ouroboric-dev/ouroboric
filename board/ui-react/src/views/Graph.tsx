@@ -63,7 +63,8 @@ export function Graph() {
   const [liveOnly, setLiveOnly] = useState(restoredPrefs?.liveOnly ?? false);
   const [spotlight, setSpotlight] = useState(restoredPrefs?.spotlight ?? false);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const drawerId = useUiStore((s) => s.drawerId);
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
   const [view, setView] = useState<GraphView>({ x: 0, y: 0, k: 1 });
   const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
 
@@ -117,6 +118,9 @@ export function Graph() {
   const fit = useCallback((force = false) => {
     const w = canvasSize.w || canvasRef.current?.clientWidth || 0;
     const h = canvasSize.h || canvasRef.current?.clientHeight || 0;
+    // Degenerate before the first measurement: leave the view unmoved
+    // rather than computing a fit from a zero-sized canvas.
+    if (!w || !h) return;
     const fitted = computeGraphFit(layout.nodes, w, h);
     if (!fitted) return;
     if (force) userMovedKeyRef.current = null;
@@ -151,12 +155,15 @@ export function Graph() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === "undefined") return;
+    if (!canvas) return;
+    // Measure synchronously before observing, so the first fit does not
+    // depend on the first ResizeObserver callback arriving.
+    setCanvasSize({ w: canvas.clientWidth, h: canvas.clientHeight });
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect) setCanvasSize({ w: rect.width, h: rect.height });
     });
-    setCanvasSize({ w: canvas.clientWidth, h: canvas.clientHeight });
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
@@ -361,7 +368,7 @@ export function Graph() {
       ) : null}
 
       {!query.isPending ? (
-        <div ref={canvasRef} className="graph-canvas mt-4 h-[560px] w-full overflow-hidden rounded-md border border-control-border bg-surface" data-testid="graph-canvas">
+        <div ref={canvasRef} className="graph-canvas mt-4 h-[420px] min-[960px]:h-[560px] w-full overflow-hidden rounded-md border border-control-border bg-surface" data-testid="graph-canvas">
           {layout.nodes.length === 0 ? (
             <div className="flex h-full flex-col items-start justify-center gap-3 px-6">
               <h2>{liveOnly && layout.considered > 0 ? "No live dependencies" : "No issues to show"}</h2>

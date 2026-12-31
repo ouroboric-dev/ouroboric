@@ -99,6 +99,10 @@ export function NewIssueForm({ open, onOpenChange }: NewIssueFormProps) {
           setPendingMessage("Sign in with GitHub to make changes. Your change is saved and will retry after sign-in.");
         } else if (err instanceof ApiError && err.status === 422) {
           setError(err.message || "The tracker rejected this issue.");
+        } else if (err instanceof ApiError && err.status >= 500) {
+          setError("The tracker returned an error. Try again.");
+        } else if (err instanceof ApiError) {
+          setError(err.message || "The tracker rejected this issue.");
         } else {
           setError("The tracker could not be reached. Try again.");
         }

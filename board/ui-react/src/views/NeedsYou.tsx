@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useIssues } from "../api/hooks";
+import { useUiStore } from "../store/ui";
 import { displayStatus, effectiveStatus, needsYou, statusTone, typeLabel } from "../model/model";
 import type { Issue } from "../model/types";
 import { Drawer } from "../components/Drawer";
@@ -52,7 +53,8 @@ export function NeedsYou() {
   const query = useIssues();
   const issues: Issue[] = query.data ?? [];
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);
-  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const drawerId = useUiStore((s) => s.drawerId);
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
   const { gates, flagged } = useMemo(() => needsYou(issues, byId), [issues, byId]);
 
   return (

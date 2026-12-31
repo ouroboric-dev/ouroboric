@@ -71,7 +71,8 @@ export function Board() {
   const clearFilters = useUiStore((s) => s.clearFilters);
   const update = useUpdateIssue();
   const close = useCloseIssue();
-  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const drawerId = useUiStore((s) => s.drawerId);
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
   const [showDone, setShowDone] = useState(false);
   const [overId, setOverId] = useState<string | null>(null);
   const railRef = useRef<HTMLDivElement>(null);

@@ -3,6 +3,7 @@ import { Command } from "cmdk";
 import { useNavigate } from "@tanstack/react-router";
 import { useIssues } from "../api/hooks";
 import { filterPaletteEntries, paletteEntries, type PaletteEntry } from "./palette";
+import { useUiStore } from "../store/ui";
 import {
   Dialog,
   DialogContent,
@@ -33,11 +34,19 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
   const openRef = useRef(open);
   openRef.current = open;
 
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
+
   useEffect(() => {
     if (open) {
+      // Clear any drawer opened in the previous view: drawer state lives
+      // in the store, so this unmounts it instead of leaking it here.
+      setDrawerId(null);
       setQuery("");
       inputRef.current?.focus();
     }
+    // Only on open: re-running on unrelated state changes would steal
+    // focus from the user mid-typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
@@ -82,7 +91,6 @@ export function CommandPalette({ open, onOpenChange, onNewIssue, onRefresh }: Co
           <div className="flex items-center border-b border-border px-3">
             <Command.Input
               ref={inputRef}
-              autoFocus
               value={query}
               onValueChange={setQuery}
               placeholder="Search issues, views, actions…"

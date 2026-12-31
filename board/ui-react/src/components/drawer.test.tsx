@@ -60,7 +60,8 @@ describe("Drawer", () => {
     expect(screen.queryByText(/^\s*# Heading\s*$/)).not.toBeInTheDocument();
     expect(screen.getByText("Description")).toBeInTheDocument();
     expect(screen.getByText("Notes")).toBeInTheDocument();
-    expect(screen.getByText("plain *note* text")).toBeInTheDocument();
+    expect(screen.getByText(/plain/)).toBeInTheDocument();
+    expect(screen.getByText("note").tagName).toBe("EM");
   });
   it("omits Markdown sections when description and notes are absent", async () => {
     renderDrawer(issue);
@@ -102,6 +103,15 @@ describe("Drawer", () => {
     await act(async () => { setCurrent({ ...issue, status: "in_progress" }); });
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+  it("calls onOpenChange(false) from its Close button so views clear the store drawerId", async () => {
+    const onOpenChange = vi.fn();
+    const rootRoute = createRootRoute({ component: () => <Drawer issue={issue} open onOpenChange={onOpenChange} allIssues={[issue]} /> });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByLabelText("Close drawer"));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
   it("restores a stored pending action for this issue on open", async () => {
     localStorage.setItem("board-pending-action", JSON.stringify([{ kind: "update", id: "ou-1", body: { status: "in_progress" } }]));
