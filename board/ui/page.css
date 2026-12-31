@@ -90,6 +90,9 @@ h3 { font-size: var(--text-h3); }
 }
 .view-btn[aria-current="page"] { color: var(--color-accent-text); border-color: var(--color-accent-text); }
 .view-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
+/* Orange means a human decides here: the Needs You badge is the
+   one place it marks a state, not just an action. */
+#needs-you-count { color: var(--color-accent-text); }
 #board-controls[hidden], #graph-controls[hidden] { display: none; }
 #graph-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1) var(--space-2); }
 #graph-controls select {
@@ -99,13 +102,16 @@ h3 { font-size: var(--text-h3); }
   background: var(--color-surface); color: var(--color-text); font: inherit;
 }
 #graph-controls .graph-check, #graph-controls .btn { flex: none; }
+#graph-controls .select { flex: 1 1 200px; min-width: 180px; }
 #last-updated { white-space: nowrap; }
-/* Below 1100px the controls get a full-width second row instead of
-   truncating select text on a single over-stuffed row. */
-@media (max-width: 1100px) {
+/* Below 1400px the controls get a full-width second row instead of
+   truncating select text on a single over-stuffed row; the filter
+   labels are self-describing options, so they drop first. */
+@media (max-width: 1400px) {
+  .filters .select .small { display: none; }
   .bar { flex-wrap: wrap; }
   .filters, #graph-controls { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: stretch; }
-  .filters label, #graph-controls select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
+  .filters label, #graph-controls select, #graph-controls .select, #graph-controls .graph-check, #graph-controls .btn { min-width: 0; }
   .search input { min-width: 0; width: 100%; }
 }
 @media (max-width: 720px) {
@@ -151,6 +157,8 @@ h3 { font-size: var(--text-h3); }
 .empty h2 { color: var(--color-text); }
 
 /* Board columns: horizontal scroll below the width where five columns fit. */
+.filter-bar { flex: none; margin-bottom: var(--space-2); }
+.filter-bar[hidden] { display: none; }
 .done-confirm[hidden] { display: none; }
 .done-confirm {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
@@ -272,7 +280,7 @@ h3 { font-size: var(--text-h3); }
 .graph-legend-swatch-related { border-top: 2px dashed var(--color-accent); }
 
 /* The drawer and the New form float above the page: overlay shadow plus a border. */
-.drawer-gate-note { border: 1px solid var(--color-warn); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); color: var(--color-text); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
+.drawer-gate-note { border: 1px solid var(--color-accent-text); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); color: var(--color-text); font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body); }
 .drawer-head { display: flex; align-items: flex-start; gap: var(--space-2); }
 .drawer-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .drawer-head .btn { flex: none; }
@@ -302,11 +310,14 @@ h3 { font-size: var(--text-h3); }
   border: 1px solid var(--color-border); border-radius: var(--radius-button);
   background: var(--color-surface); color: var(--color-text); font: inherit;
 }
-/* Dock the legend at the top on narrow canvases so it stops covering
-   the nodes it describes: one scrollable row, not a block. Placed
-   after the base legend rules so it wins the cascade. */
+/* On narrow canvases the legend leaves the overlay and becomes a
+   static row above the canvas, so it stops covering the nodes it
+   describes. Placed after the base legend rules so it wins. */
 @media (max-width: 720px) {
-  .graph-legend { top: var(--space-2); bottom: auto; left: var(--space-2); transform: none; flex-wrap: nowrap; overflow-x: auto; max-width: calc(100% - var(--space-4)); }
+  .page { overflow-y: auto; }
+  .page-foot > p { display: none; }
+  .graph-canvas { display: flex; flex-direction: column; }
+  .graph-legend { position: relative; z-index: 1; transform: none; order: -1; flex-wrap: nowrap; overflow-x: auto; max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, relativeTime, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -123,8 +123,29 @@ test('mergeEmptyRails keeps a single empty side rail and non-empty side rails', 
 test('typeLabel capitalises known types and passes others through', () => {
   assert.equal(typeLabel('epic'), 'Epic');
   assert.equal(typeLabel('task'), 'Task');
+  assert.equal(typeLabel('story'), 'Story');
   assert.equal(typeLabel('weird-kind'), 'weird-kind');
   assert.equal(typeLabel(undefined), undefined);
+});
+
+test('displayStatus speaks one vocabulary on read surfaces', () => {
+  assert.equal(displayStatus('open'), 'Ready');
+  assert.equal(displayStatus('ready'), 'Ready');
+  assert.equal(displayStatus('in_progress'), 'In progress');
+  assert.equal(displayStatus('hooked'), 'In progress');
+  assert.equal(displayStatus('review'), 'In review');
+  assert.equal(displayStatus('closed'), 'Done');
+  assert.equal(displayStatus('blocked'), 'Blocked');
+  assert.equal(displayStatus('deferred'), 'Backlog');
+  assert.equal(displayStatus('pinned'), 'Pinned');
+  assert.equal(displayStatus('triaged'), 'triaged');
+});
+
+test('priorityLabel spells the priority out', () => {
+  assert.equal(priorityLabel(0), 'P0 · urgent');
+  assert.equal(priorityLabel(2), 'P2 · medium');
+  assert.equal(priorityLabel(4), 'P4 · lowest');
+  assert.equal(priorityLabel(9), 'P9');
 });
 
 test('viewControls shows only the current view controls in the top bar', () => {
@@ -143,12 +164,13 @@ test('syncFilterValue keeps a current value still present and clears a stale one
 
 test('drawerStatusOptions prepends an unknown or closed status as a display-only option', () => {
   assert.deepEqual(drawerStatusOptions('closed').map((entry) => [entry.value, entry.displayOnly]), [
-    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['blocked', false], ['deferred', false], ['pinned', false], ['review', false],
+    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['deferred', false], ['pinned', false], ['review', false],
   ]);
-  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
   assert.equal(drawerStatusOptions('triaged')[0].displayOnly, true);
-  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
-  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('blocked').map((entry) => [entry.value, entry.displayOnly])[0], ['blocked', true]);
+  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
 });
 
 test('groupByColumn orders columns and inserts unknown statuses between review and blocked', () => {

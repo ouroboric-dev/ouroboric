@@ -44,13 +44,36 @@ export function statusLabel(status) {
 
 const TYPE_LABELS = {
   task: 'Task', bug: 'Bug', feature: 'Feature', epic: 'Epic',
-  chore: 'Chore', decision: 'Decision', spike: 'Spike', gate: 'Gate',
+  chore: 'Chore', decision: 'Decision', spike: 'Spike', gate: 'Gate', story: 'Story',
 };
 
 // Human words for issue types; unknown values show as-is.
 export function typeLabel(type) {
   if (!present(type)) return undefined;
   return TYPE_LABELS[type] ?? String(type);
+}
+
+// The one vocabulary read surfaces (cards, graph nodes, drawer rows)
+// use, matching the column heads: open and ready are the same Ready
+// column, closed is Done. The edit select keeps statusLabel, where
+// Open and Ready must stay distinct because they write differently.
+const DISPLAY_STATUSES = {
+  open: 'Ready', ready: 'Ready', in_progress: 'In progress', hooked: 'In progress',
+  review: 'In review', closed: 'Done', blocked: 'Blocked',
+  deferred: 'Backlog', pinned: 'Pinned',
+};
+
+export function displayStatus(status) {
+  if (!present(status)) return '';
+  return DISPLAY_STATUSES[status] ?? String(status);
+}
+
+const PRIORITY_LABELS = { 0: 'urgent', 1: 'high', 2: 'medium', 3: 'low', 4: 'lowest' };
+
+export function priorityLabel(priority) {
+  if (!present(priority)) return '';
+  const word = PRIORITY_LABELS[Number(priority)];
+  return word ? `P${priority} · ${word}` : `P${priority}`;
 }
 
 // The status a card shows: a derived Blocked issue (raw `open` with an
@@ -140,7 +163,7 @@ export function emptyState(text) {
 }
 
 function columnName(key) {
-  if (key === 'other') return 'Other';
+  if (key === 'other') return 'Other · Backlog & Pinned';
   const known = COLUMNS.find((column) => column.id === key);
   if (known) return known.name;
   return key.startsWith('status:') ? key.slice('status:'.length) : key;
@@ -182,14 +205,18 @@ function cardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = statusLabel(shownStatus);
+  status.textContent = displayStatus(shownStatus);
   meta.append(status);
   if (present(model.type)) meta.append(textSpan(typeLabel(model.type)));
-  if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
-  if (present(model.assignee)) meta.append(textSpan(String(model.assignee)));
+  if (present(model.priority)) {
+    const priority = textSpan(`P${model.priority}`);
+    priority.setAttribute('aria-label', `Priority ${model.priority}`);
+    meta.append(priority);
+  }
+  if (present(model.assignee) && model.assignee !== 'agent') meta.append(textSpan(String(model.assignee)));
   if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
-  if (model.dependencyCount !== undefined) meta.append(textSpan(`${model.dependencyCount} blocker${model.dependencyCount === 1 ? '' : 's'}`));
-  if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} waiting`));
+  if (model.dependencyCount) meta.append(textSpan(`${model.dependencyCount} blocker${model.dependencyCount === 1 ? '' : 's'}`));
+  if (model.dependentCount) meta.append(textSpan(`${model.dependentCount} waiting`));
   if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
   card.append(meta);
   if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
@@ -240,12 +267,6 @@ function columnElement(key, issues, byId) {
   count.className = 'column-count';
   count.textContent = String(issues.length);
   head.append(heading, count);
-  if (key === 'ready') {
-    const note = document.createElement('span');
-    note.className = 'column-note';
-    note.textContent = 'open · ready';
-    head.append(note);
-  }
   const cards = document.createElement('div');
   cards.className = 'column-cards';
   if (issues.length === 0) {
@@ -260,6 +281,19 @@ function columnElement(key, issues, byId) {
   return section;
 }
 
+function filtersActive(filters) {
+  return ['q', 'status', 'type', 'priority', 'epic'].some((key) => present(filters?.[key]));
+}
+
+function clearFilters() {
+  state.filters = { q: '', status: '', type: '', priority: '', epic: '' };
+  for (const id of ['search', 'filter-status', 'filter-type', 'filter-priority', 'filter-epic']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  render();
+}
+
 export function renderBoard(container, issues, byId, filters) {
   const scroll = new Map();
   for (const el of container.querySelectorAll('.column-cards')) {
@@ -268,29 +302,23 @@ export function renderBoard(container, issues, byId, filters) {
   const visible = filterIssues(issues ?? [], filters);
   const resultCount = document.getElementById('result-count');
   if (resultCount) {
-    resultCount.textContent = present(filters?.q) || present(filters?.status) || present(filters?.type) || present(filters?.epic)
+    resultCount.textContent = filtersActive(filters)
       ? ` · ${visible.length} of ${issues?.length ?? 0} issues`
       : '';
   }
+  const filterBar = document.getElementById('filter-bar');
+  if (filterBar) filterBar.hidden = !filtersActive(filters);
   // Derivation uses the unfiltered byId, so filtered-out blockers and
   // children still place their issues correctly.
   const groups = groupByColumn(visible, byId);
   container.replaceChildren();
-  if (visible.length === 0 && (issues ?? []).length > 0
-    && (present(filters?.q) || present(filters?.status) || present(filters?.type) || present(filters?.epic))) {
+  if (visible.length === 0 && (issues ?? []).length > 0 && filtersActive(filters)) {
     const empty = emptyState('No issues match these filters');
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'btn';
     clear.textContent = 'Clear filters';
-    clear.addEventListener('click', () => {
-      state.filters = { q: '', status: '', type: '', epic: '' };
-      for (const id of ['search', 'filter-status', 'filter-type', 'filter-epic']) {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-      }
-      render();
-    });
+    clear.addEventListener('click', clearFilters);
     empty.append(clear);
     container.append(empty);
     return;
@@ -341,7 +369,7 @@ function needsYouCardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = statusLabel(effectiveStatus(issue, byId));
+  status.textContent = displayStatus(effectiveStatus(issue, byId));
   meta.append(status);
   const type = issue?.issue_type ?? issue?.type;
   if (present(type)) meta.append(textSpan(typeLabel(type)));
@@ -458,8 +486,33 @@ export function graphViewKey(nodes, options = {}) {
   return `${options.scope ?? ''}|${options.liveOnly ? 1 : 0}|${list.length}|${bounds}`;
 }
 
+const GRAPH_PREFS_KEY = 'board-graph-prefs';
+
+function persistGraphPrefs() {
+  try {
+    globalThis.sessionStorage?.setItem(GRAPH_PREFS_KEY, JSON.stringify({
+      scope: state.graph?.scope, scopeTouched: state.graph?.scopeTouched,
+      liveOnly: state.graph?.liveOnly, spotlight: state.graph?.spotlight,
+    }));
+  } catch { /* storage unavailable: prefs stay for the session only */ }
+}
+
+function restoreGraphPrefs() {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(GRAPH_PREFS_KEY);
+    if (!raw) return;
+    const prefs = JSON.parse(raw);
+    if (typeof prefs?.scope === 'string') state.graph.scope = prefs.scope;
+    state.graph.scopeTouched = prefs?.scopeTouched === true;
+    if (typeof prefs?.liveOnly === 'boolean') state.graph.liveOnly = prefs.liveOnly;
+    if (typeof prefs?.spotlight === 'boolean') state.graph.spotlight = prefs.spotlight;
+  } catch { /* corrupt or unavailable: fall back to defaults */ }
+}
+
 export function renderGraph(container, issues, byId, controlsContainer) {
+  const freshGraph = state.graph === undefined;
   state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false };
+  if (freshGraph) restoreGraphPrefs();
   const list = issues ?? [];
   // Until the user picks a scope, default to the smallest epic by
   // scope size (priority, then id, breaks ties): the unscoped hairball
@@ -514,9 +567,16 @@ export function renderGraph(container, issues, byId, controlsContainer) {
       state.graph.scope = scope.value;
       state.graph.scopeTouched = true;
       state.graph.focusId = null;
+      persistGraphPrefs();
       rerender();
     });
-    controlsContainer.append(scope);
+    const scopeField = document.createElement('label');
+    scopeField.className = 'select';
+    const scopeLabel = document.createElement('span');
+    scopeLabel.className = 'small';
+    scopeLabel.textContent = 'Scope';
+    scopeField.append(scopeLabel, scope);
+    controlsContainer.append(scopeField);
     const checkbox = (id, labelText, checked, onChange) => {
       const label = document.createElement('label');
       label.className = 'graph-check';
@@ -533,15 +593,18 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     controlsContainer.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
       state.graph.spotlight = event.target.checked;
       state.graph.focusId = null;
+      persistGraphPrefs();
       rerender();
     }));
     controlsContainer.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
       state.graph.liveOnly = event.target.checked;
       state.graph.focusId = null;
+      persistGraphPrefs();
       rerender();
     }));
     const center = document.createElement('button');
     center.type = 'button';
+    center.id = 'graph-center';
     center.className = 'btn';
     center.textContent = 'Center';
     center.addEventListener('click', () => fitRef.fn());
@@ -558,7 +621,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
   subtitle.className = 'graph-subtitle';
   subtitle.textContent = state.graph.spotlight
     ? 'Select an issue to highlight its blocking and parent-child chains; select it again to open it.'
-    : 'Select an issue to open it. Drag to pan, scroll to zoom.';
+    : 'Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom.';
   if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked issues are hidden.';
   subtitle.append(document.createTextNode(` · ${layout.nodes.length} issues shown`));
   if (!effectiveScope && layout.nodes.length > 50) {
@@ -684,7 +747,7 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     nodeTitle.className = 'graph-node-title';
     nodeTitle.textContent = graphDisplayTitle(issue.title);
     card.append(nodeTitle);
-    const metaParts = [statusLabel(effectiveStatus(issue, byId)), typeLabel(type)].filter(present);
+    const metaParts = [displayStatus(effectiveStatus(issue, byId)), typeLabel(type)].filter(present);
     if (metaParts.length) {
       const meta = document.createElement('p');
       meta.className = 'graph-node-meta';
@@ -741,8 +804,9 @@ export function renderGraph(container, issues, byId, controlsContainer) {
     const bboxH = maxY - minY;
     if (!(bboxW > 0 && bboxH > 0)) return;
     // Never shrink below 0.5: on a phone the canvas pans instead of
-  // becoming an unreadable strip of sub-44px nodes.
-  view.k = Math.min(1, Math.max(0.5, Math.min(w / bboxW, h / bboxH) * 0.8));
+  // becoming an unreadable strip of sub-44px nodes. Small layouts
+  // fit tighter so the right half does not sit empty.
+  view.k = Math.min(1, Math.max(0.5, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 0.95 : 0.8)));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
@@ -851,7 +915,7 @@ const state = {
   loaded: false,
   loadFailed: false,
   byId: new Map(),
-  filters: { q: '', status: '', type: '', epic: '' },
+  filters: { q: '', status: '', type: '', priority: '', epic: '' },
   graph: { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false },
   view: 'board',
   drawerId: undefined,
@@ -863,6 +927,7 @@ function currentFilters() {
     q: read('search'),
     status: read('filter-status'),
     type: read('filter-type'),
+    priority: read('filter-priority'),
     epic: read('filter-epic'),
   };
 }
@@ -904,8 +969,13 @@ function populateFilters() {
   const types = [...new Set(state.issues.map((i) => i.issue_type ?? i.type).filter(present))];
   state.filters.type = populateSelect(
     document.getElementById('filter-type'),
-    types.map((value) => ({ value })),
+    types.map((value) => ({ value, text: typeLabel(value) })),
     state.filters.type,
+  );
+  state.filters.priority = populateSelect(
+    document.getElementById('filter-priority'),
+    [0, 1, 2, 3, 4].map((value) => ({ value: String(value), text: `P${value}` })),
+    state.filters.priority,
   );
   const epics = state.issues.filter((i) => (i.issue_type ?? i.type) === 'epic');
   state.filters.epic = populateSelect(
@@ -920,7 +990,9 @@ function render() {
   // focused control/card, then focus its replacement.
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   const focusKey = active instanceof Element
-    ? (active.id ? `#${CSS.escape(active.id)}` : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"]` : null)
+    ? (active.id ? `#${CSS.escape(active.id)}`
+      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"]`
+      : null)
     : null;
   populateFilters();
   const container = document.getElementById('board');
@@ -1021,8 +1093,10 @@ export function dropAction(columnId, issue) {
 }
 
 export const DRAWER_STATUSES = Object.freeze([
-  'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review',
+  'open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review',
 ]);
+// `blocked` is deliberately absent: it is derived from open blockers,
+// never written. A derived status shows display-only, like `closed`.
 
 // The drawer status select's options: a current status that is not in
 // DRAWER_STATUSES (e.g. `closed`, or an unknown status) is prepended
@@ -1160,13 +1234,27 @@ const ACTION_SUCCESS = {
   close: 'Issue closed.',
 };
 
-function showActionSuccess(action) {
+function showActionSuccess(action, undo) {
   const text = ACTION_SUCCESS[action?.kind];
   if (!text) return;
   const el = noticeElement('action-success');
   if (!el) return;
-  el.textContent = text;
-  setTimeout(() => removeNotice('action-success'), 4000);
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = text;
+  el.append(message);
+  if (undo?.apply) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = 'Undo';
+    button.addEventListener('click', async () => {
+      el.remove();
+      await undo.apply();
+    });
+    el.append(button);
+  }
+  setTimeout(() => removeNotice('action-success'), undo?.apply ? 8000 : 4000);
 }
 
 function removeNotice(className) {
@@ -1204,7 +1292,7 @@ function showActionError(text, target, tone = 'error') {
   el.append(message, dismiss);
   if (tone === 'note') {
     setTimeout(() => el.remove(), 4000);
-  } else if (target) {
+  } else {
     el.tabIndex = -1;
     el.focus({ preventScroll: true });
   }
@@ -1264,7 +1352,7 @@ function showPendingBanner(storage) {
 // server message is shown and nothing changes; on `502` the tracker is
 // reported unreachable.
 export async function performAction(action, options = {}) {
-  if (!action || typeof action.kind !== 'string') return;
+  if (!action || typeof action.kind !== 'string') return false;
   const api = options.api ?? state.api;
   const storage = pendingStorage(api, options);
   const isRetry = options.isRetry ?? false;
@@ -1276,15 +1364,15 @@ export async function performAction(action, options = {}) {
         await api.create(action.body);
         break;
       case 'update':
-        if (action.id === undefined || action.id === null) return;
+        if (action.id === undefined || action.id === null) return false;
         await api.update(action.id, action.body);
         break;
       case 'close':
-        if (action.id === undefined || action.id === null) return;
+        if (action.id === undefined || action.id === null) return false;
         await api.close(action.id, action.body?.reason);
         break;
       default:
-        return;
+        return false;
     }
   } catch (error) {
     if (isSignInNeeded(error)) {
@@ -1295,34 +1383,30 @@ export async function performAction(action, options = {}) {
       } else {
         storePendingAction(storage, action);
         showSignInPrompt();
+        showPendingBanner(storage);
         if (errorTarget) {
           showActionError('Sign in with GitHub to make changes. Your change is saved and will retry after sign-in.', errorTarget);
         }
       }
-      return;
+      return false;
     }
     if (error instanceof ApiError && error.status === 422) {
       showActionError(error.message, errorTarget);
-      return;
+      return false;
     }
-    if (error instanceof ApiError && error.status === 502) {
-      showActionError('The tracker could not be reached.', errorTarget);
-      return;
-    }
-    if (error instanceof ApiError) {
-      showActionError(error.message, errorTarget);
-      return;
-    }
-    showActionError('The tracker could not be reached.', errorTarget);
-    return;
+    // Any other status gets plain language; server text is kept only
+    // for 422, where it names the field that failed.
+    showActionError('The tracker could not be reached. Try again.', errorTarget);
+    return false;
   }
   if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
     clearPendingAction(storage);
   }
   removeNotice('signin-prompt');
   removeNotice('pending-banner');
-  showActionSuccess(action);
+  showActionSuccess(action, options.undo);
   await refresh();
+  return true;
 }
 
 const DEP_KIND_LABELS = {
@@ -1410,12 +1494,32 @@ async function fetchDrawer(id) {
   }
 }
 
+function renderDrawerLoading(id) {
+  const drawer = document.getElementById('drawer');
+  if (!drawer) return;
+  state.drawerId = id;
+  drawer.replaceChildren();
+  drawer.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'drawer-head';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Loading issue…';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn';
+  close.textContent = 'Close drawer';
+  close.addEventListener('click', closeOverlays);
+  head.append(heading, close);
+  drawer.append(head);
+}
+
 export async function openDrawer(id) {
   if (id === undefined || id === null) return;
   if (typeof document !== 'undefined' && document.activeElement instanceof Element) {
     state.invoker = document.activeElement;
   }
   state.drawerId = id;
+  renderDrawerLoading(id);
   await fetchDrawer(id);
 }
 
@@ -1451,8 +1555,8 @@ function renderDrawer(issue) {
   const type = issue?.issue_type ?? issue?.type;
   if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
   if (present(type)) drawer.append(drawerRow('Type', typeLabel(type)));
-  if (present(issue?.status)) drawer.append(drawerRow('Status', statusLabel(issue.status)));
-  if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
+  if (present(issue?.status)) drawer.append(drawerRow('Status', displayStatus(issue.status)));
+  if (present(issue?.priority)) drawer.append(drawerRow('Priority', priorityLabel(issue.priority)));
   if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
   if (present(issue?.created_by)) drawer.append(drawerRow('Created by', issue.created_by));
   if (present(issue?.description)) drawer.append(drawerRow('Description', issue.description));
@@ -1512,7 +1616,10 @@ function renderDrawer(issue) {
     }
     save.disabled = true;
     try {
-      await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer });
+      const undo = body.status && body.status !== issue?.status
+        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: issue.status } }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
+        : undefined;
+      await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer, undo });
     } finally {
       save.disabled = false;
     }
@@ -1560,7 +1667,7 @@ function renderDrawer(issue) {
         armed = true;
         closeButton.textContent = `Confirm close ${issue.id}`;
         confirmNote.hidden = false;
-        reasonInput.focus();
+        closeButton.focus();
         return;
       }
       const reason = reasonInput.value.trim();
@@ -1613,8 +1720,8 @@ function renderNewForm() {
   const type = document.createElement('select');
   type.id = 'new-type';
   type.append(new Option('Choose type (optional)', ''));
-  for (const value of ['task', 'bug', 'feature', 'epic', 'chore', 'decision', 'spike', 'gate']) {
-    type.append(new Option(value, value));
+  for (const value of ['task', 'bug', 'feature', 'epic', 'chore', 'decision', 'spike', 'gate', 'story']) {
+    type.append(new Option(typeLabel(value), value));
   }
   body.append(field('Type', type));
   const priority = document.createElement('select');
@@ -1787,7 +1894,7 @@ function wire() {
       }, SEARCH_DEBOUNCE_MS);
     });
   }
-  for (const id of ['filter-status', 'filter-type', 'filter-epic']) {
+  for (const id of ['filter-status', 'filter-type', 'filter-priority', 'filter-epic']) {
     document.getElementById(id)?.addEventListener('change', () => {
       state.filters = currentFilters();
       render();
@@ -1817,7 +1924,12 @@ function wire() {
     document.getElementById('done-confirm-yes')?.addEventListener('click', async () => {
       const pendingId = doneConfirm?.dataset.issueId;
       hideDoneConfirm();
-      if (pendingId) await performAction({ kind: 'close', id: pendingId, body: {}, target: 'done' });
+      if (pendingId) {
+        await performAction(
+          { kind: 'close', id: pendingId, body: {}, target: 'done' },
+          { undo: { apply: () => performAction({ kind: 'update', id: pendingId, body: { status: 'open' } }) } },
+        );
+      }
     });
     boardEl.addEventListener('drop', async (event) => {
       const section = dropSection(event);
@@ -1854,9 +1966,13 @@ function wire() {
         return;
       }
       hideDoneConfirm();
-      await performAction({ ...action, id: issue.id, target: section.dataset.column });
+      const undo = action.kind === 'update' && present(action.body?.status) && action.body.status !== issue.status
+        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: issue.status } }) }
+        : undefined;
+      await performAction({ ...action, id: issue.id, target: section.dataset.column }, { undo });
     });
   }
+  document.getElementById('clear-filters')?.addEventListener('click', clearFilters);
   showPendingBanner();
   document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
   document.getElementById('new-issue')?.addEventListener('click', openNew);
@@ -1868,6 +1984,7 @@ function wire() {
     const target = event.target;
     const typing = target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
     if (event.key === 'Escape') {
+      document.getElementById('done-confirm')?.setAttribute('hidden', '');
       closeOverlays();
       return;
     }
