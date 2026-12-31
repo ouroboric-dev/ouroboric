@@ -141,23 +141,23 @@ function parseBlocks(text: string): Block[] {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="space-y-3">
+    <div className="max-w-[70ch]">
       {parseBlocks(text).map((block, i) => {
         if (block.kind === "heading") {
           const level = Math.min(block.level, 6);
           const content = renderInline(block.text, `h${i}`);
           // Distinct steps per level, so structure reads at a glance
           // instead of every heading at one size.
-          if (level === 1) return <h2 key={i} className="font-heading text-h2 leading-heading">{content}</h2>;
-          if (level === 2) return <h3 key={i} className="font-heading text-h3 leading-heading">{content}</h3>;
-          if (level === 3) return <h4 key={i} className="text-body font-semibold">{content}</h4>;
-          if (level === 4) return <h5 key={i} className="text-body font-medium">{content}</h5>;
-          return <h6 key={i} className="text-body font-medium">{content}</h6>;
+          if (level === 1) return <h2 key={i} className="mt-6 first:mt-0 font-heading text-h2 leading-heading">{content}</h2>;
+          if (level === 2) return <h3 key={i} className="mt-6 first:mt-0 font-heading text-h3 leading-heading">{content}</h3>;
+          if (level === 3) return <h4 key={i} className="mt-4 first:mt-0 text-body font-semibold">{content}</h4>;
+          if (level === 4) return <h5 key={i} className="mt-4 first:mt-0 text-body font-medium">{content}</h5>;
+          return <h6 key={i} className="mt-4 first:mt-0 text-body font-medium">{content}</h6>;
         }
         if (block.kind === "ul" || block.kind === "ol") {
           const List = block.kind === "ul" ? "ul" : "ol";
           return (
-            <List key={i} className={block.kind === "ul" ? "list-disc space-y-1 pl-6" : "list-decimal space-y-1 pl-6"}>
+            <List key={i} className={`mt-4 first:mt-0 ${block.kind === "ul" ? "list-disc space-y-1 pl-6" : "list-decimal space-y-1 pl-6"}`}>
               {block.items.map((item, j) => {
                 const task = /^\[( |x|X)\]\s+(.*)$/.exec(item);
                 return (
@@ -174,7 +174,7 @@ export function Markdown({ text }: { text: string }) {
             </List>
           );
         }
-        return <p key={i} className="leading-body">{renderInline(block.text, `p${i}`)}</p>;
+        return <p key={i} className="mt-4 first:mt-0 leading-body">{renderInline(block.text, `p${i}`)}</p>;
       })}
     </div>
   );
