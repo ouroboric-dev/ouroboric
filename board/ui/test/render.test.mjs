@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusLabel, statusTone, syncFilterValue, viewControls, graphViewKey } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, drawerStatusOptions, effectiveStatus, groupByColumn, relativeTime, statusLabel, statusTone, syncFilterValue, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -88,6 +88,20 @@ test('graphViewKey changes with scope, liveOnly or the node bounds, not with nod
   assert.notEqual(graphViewKey(nodes.slice(0, 1), { scope: '', liveOnly: false }), base);
 });
 
+test('depKindLabel renders human dependency kinds', () => {
+  assert.equal(depKindLabel('blocks'), 'Blocked by');
+  assert.equal(depKindLabel('parent-child'), 'Child of');
+  assert.equal(depKindLabel('unknown-kind'), 'unknown-kind');
+  assert.equal(depKindLabel(undefined), 'Depends on');
+});
+
+test('relativeTime renders recent dates in words', () => {
+  assert.equal(relativeTime(new Date().toISOString()), 'today');
+  assert.equal(relativeTime(new Date(Date.now() - 86_400_000).toISOString()), 'yesterday');
+  assert.equal(relativeTime(new Date(Date.now() - 5 * 86_400_000).toISOString()), '5 days ago');
+  assert.equal(relativeTime('not-a-date'), 'not-a-date');
+});
+
 test('viewControls shows only the current view controls in the top bar', () => {
   assert.deepEqual(viewControls('board'), { board: true, graph: false });
   assert.deepEqual(viewControls('graph'), { board: false, graph: true });
@@ -128,7 +142,7 @@ test('groupByColumn orders columns and inserts unknown statuses between review a
   const groups = groupByColumn(issues, byIdOf(issues));
   assert.deepEqual(
     [...groups.keys()],
-    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'status:triaged', 'blocked', 'done'],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'status:triaged', 'done'],
   );
   assert.deepEqual(groups.get('ready').map((i) => i.id), ['ready', 'blocker']);
   assert.deepEqual(groups.get('blocked').map((i) => i.id), ['blocked']);
@@ -139,7 +153,7 @@ test('groupByColumn includes every column even when empty', () => {
   const groups = groupByColumn([], new Map());
   assert.deepEqual(
     [...groups.keys()],
-    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'blocked', 'done'],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'done'],
   );
   for (const column of groups.values()) assert.deepEqual(column, []);
 });

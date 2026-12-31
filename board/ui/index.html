@@ -33,7 +33,6 @@
     <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
 </svg>
 <header class="bar">
-  <h1 class="visually-hidden">Board</h1>
   <div class="brand">
     <img class="logo" data-logo="light" src="logo/ouroboric-logo-horizontal.svg" alt="Ouroboric">
     <img class="logo" data-logo="dark" src="logo/ouroboric-logo-horizontal-dark.svg" alt="Ouroboric">
@@ -67,7 +66,7 @@
   </div>
   <div id="graph-controls" hidden></div>
   <div class="actions">
-    <span class="small" id="last-updated" aria-live="polite"></span>
+    <span class="small" id="last-updated"></span>
     <button type="button" class="btn" id="refresh">Refresh</button>
     <button type="button" class="btn btn-primary" id="new-issue">
       <svg class="icon icon-16" aria-hidden="true"><use href="#icon-plus"></use></svg> New
@@ -86,6 +85,10 @@
     </nav>
   </aside>
   <main class="page">
+    <div class="page-head">
+      <h1>Board</h1>
+      <p class="page-head-sub">The company tracker. Follow open work, or sign in with GitHub to change it. <span id="result-count" aria-live="polite"></span></p>
+    </div>
     <section class="view" id="view-board" aria-label="Board">
       <div class="board" id="board"></div>
     </section>
@@ -95,6 +98,9 @@
     <section class="view" id="view-needs-you" aria-label="Needs You" hidden>
       <div class="panel" id="needs-you"></div>
     </section>
+    <footer class="page-foot">
+      <p>Keyboard: <kbd>/</kbd> search · <kbd>n</kbd> new issue · <kbd>Esc</kbd> close. Drag cards, or open a card to edit it. Graph: arrow keys pan, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit.</p>
+    </footer>
   </main>
 </div>
 <aside class="drawer" id="drawer" aria-label="Issue detail" hidden></aside>
