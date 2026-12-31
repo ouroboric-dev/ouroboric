@@ -194,7 +194,7 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
       <DialogContent
         aria-label={current.title ?? current.id}
         onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
-        className="right-0 top-0 h-full max-h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none overflow-y-auto p-6"
+        className="right-0 top-0 left-auto h-full max-h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none overflow-y-auto p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <DialogTitle className="text-h2">{current.title ?? ""}</DialogTitle>
