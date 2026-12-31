@@ -33,17 +33,13 @@ function DroppableColumn({ columnKey, issues, byId, allIssues, onOpen, isOver }:
   const droppable = isDroppableColumn(columnKey);
   const { setNodeRef, isOver: innerOver } = useDroppable({ id: columnKey, disabled: !droppable });
   const over = isOver || innerOver;
-  // The merged empty Backlog+Pinned "Other" rail is a placeholder, not a
-  // working column: slim it so it does not claim a full column's width.
-  const slim = columnKey === "other" && issues.length === 0;
   return (
-    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className={slim ? "flex w-48 max-w-48 shrink-0 flex-col rounded-lg border border-control-border bg-surface" : "flex min-w-72 flex-1 flex-col rounded-lg border border-control-border bg-surface"}>
+    <section data-column={columnKey} data-droppable={String(droppable)} aria-label={columnName(columnKey)} className="flex min-w-64 flex-1 snap-start flex-col rounded-lg border border-control-border bg-surface">
       <div className="flex items-center justify-between px-3 py-2">
-        <h2 className="font-medium">{columnName(columnKey)}</h2>
+        <h2 className="font-heading text-h3 leading-heading">{columnName(columnKey)}</h2>
         <span className="text-small text-muted">{issues.length}</span>
       </div>
       {!droppable ? <p className="px-3 pb-2 text-small text-muted">You can't drop cards here</p> : null}
-      {columnKey === "other" ? <p className="px-3 pb-2 text-small text-muted">Backlog and Pinned, both empty</p> : null}
       <div ref={setNodeRef} className={`flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-3 ${over && droppable ? "bg-border/40 ring-2 ring-accent" : ""}`}>
         {issues.length === 0 ? <p className="text-small text-muted">No issues</p> : issues.map((issue) => <IssueCard key={issue.id} issue={issue} byId={byId} allIssues={allIssues} onOpen={onOpen} />)}
       </div>
@@ -214,7 +210,7 @@ export function Board() {
           </select>
         </div>
         <div className="flex items-end">
-          <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
+          <Button type="button" variant="outline" aria-pressed={showDone} onClick={() => setShowDone((v) => !v)}>{query.isPending ? (showDone ? "Hide Done" : "Show Done") : showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`}</Button>
         </div>
       </div>
       <div className="mt-3 flex items-center gap-2">
@@ -241,7 +237,7 @@ export function Board() {
           </div>
         </div>
       ) : null}
-      <p aria-live="polite" className="mt-2 text-small text-muted">{active ? `${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} active · ${visible.length} of ${issues.length} issues` : `${issues.length} issues`}</p>
+      {!query.isPending ? <p aria-live="polite" className="mt-2 text-small text-muted">{active ? `${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} active · ${visible.length} of ${issues.length} issues` : `${issues.length} issues`}</p> : null}
 
       {query.isPending ? <p className="mt-6 text-muted">Loading issues…</p> : null}
 
@@ -255,8 +251,8 @@ export function Board() {
       {!query.isPending && !(query.isError && query.data === undefined) && !(visible.length === 0 && issues.length > 0 && active) ? (
         <DndContext sensors={sensors} onDragOver={onDragOver} onDragEnd={onDragEnd}>
           <div className="relative">
-            <div ref={railRef} data-testid="board-rail" onScroll={onRailScroll} className="mt-4 flex gap-3 overflow-x-auto pb-4">
-              {[...merged.entries()].filter(([key]) => key !== "done" || showDone).map(([key, columnIssues]) => (
+            <div ref={railRef} data-testid="board-rail" onScroll={onRailScroll} className="mt-4 flex snap-x snap-mandatory scroll-smooth gap-3 overflow-x-auto pb-4">
+              {[...merged.entries()].filter(([key, columnIssues]) => (key !== "done" || showDone) && !(key === "other" && columnIssues.length === 0)).map(([key, columnIssues]) => (
                 <DroppableColumn key={key} columnKey={key} issues={[...columnIssues].sort(sortCards)} byId={byId} allIssues={issues} onOpen={setDrawerId} isOver={overId === key} />
               ))}
             </div>
