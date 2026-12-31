@@ -193,15 +193,17 @@ function columnElement(key, issues, byId) {
   count.className = 'column-count';
   count.textContent = String(issues.length);
   head.append(heading, count);
-  section.append(head);
+  const cards = document.createElement('div');
+  cards.className = 'column-cards';
   if (issues.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'column-empty';
     empty.textContent = 'No issues';
-    section.append(empty);
+    cards.append(empty);
   } else {
-    for (const issue of issues) section.append(cardElement(issue, byId));
+    for (const issue of issues) cards.append(cardElement(issue, byId));
   }
+  section.append(head, cards);
   return section;
 }
 

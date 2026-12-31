@@ -6,7 +6,8 @@
 
 * { box-sizing: border-box; margin: 0; }
 body {
-  min-height: 100vh;
+  display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+  min-height: 100dvh;
   background: var(--color-bg);
   color: var(--color-text);
   font: var(--weight-body) var(--text-small)/var(--leading-body) var(--font-body);
@@ -42,6 +43,7 @@ h3 { font-size: var(--text-h3); }
 
 /* The top bar: logo and brand, search and filters, the view switcher, and the actions. */
 .bar {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -86,18 +88,20 @@ h3 { font-size: var(--text-h3); }
 }
 
 /* The views. */
-.page { padding: var(--space-4) var(--space-3); max-width: var(--bp-3); margin: 0 auto; }
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--space-4) var(--space-3); max-width: var(--bp-3); margin: 0 auto; }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .view[hidden] { display: none; }
 .empty { display: grid; gap: var(--space-1); padding: var(--space-4) 0; color: var(--color-muted); }
 .empty h2 { color: var(--color-text); }
 
 /* Board columns: horizontal scroll below the width where five columns fit. */
-.board { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-3); }
+.board { flex: 1; min-height: 0; display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-3); }
 .column {
-  flex: 1 1 0; min-width: 240px; display: grid; gap: var(--space-2); align-content: start;
+  flex: 1 1 0; min-width: 240px; min-height: 0; display: flex; flex-direction: column;
   background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-2);
 }
-.column-head { display: flex; align-items: baseline; gap: var(--space-1); }
+.column-head { flex: none; display: flex; align-items: baseline; gap: var(--space-1); }
+.column-cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--space-2); align-content: start; }
 .column-head h2 { font: var(--weight-ui-strong) var(--text-small) var(--font-ui); }
 .column-count { font: var(--weight-mono) var(--text-small) var(--font-mono); color: var(--color-muted); }
 .card {
@@ -118,6 +122,7 @@ h3 { font-size: var(--text-h3); }
 /* Graph and Needs You placeholders keep the same surface language. */
 .panel { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .panel h2 { font: var(--weight-heading) var(--text-h2)/var(--leading-heading) var(--font-heading); }
+#view-needs-you .panel { flex: 1; min-height: 0; overflow-y: auto; }
 
 /* A drop target is the one place orange marks an affordance, not a
    status: the accent border only, on the column's own surface. */
