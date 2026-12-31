@@ -64,7 +64,7 @@ export function IssueCard({ issue, byId, allIssues, onOpen }: IssueCardProps) {
         <>
           <p className="text-small text-muted">{progress.closed}/{progress.total} closed</p>
           <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-surface">
-            <div className="h-full bg-accent" style={{ width: `${Math.round((progress.closed / progress.total) * 100)}%` }} />
+            <div className="h-full bg-text" style={{ width: `${Math.round((progress.closed / progress.total) * 100)}%` }} />
           </div>
         </>
       ) : null}

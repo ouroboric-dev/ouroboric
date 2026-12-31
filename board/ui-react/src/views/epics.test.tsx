@@ -122,7 +122,7 @@ describe("Epics tree", () => {
     expect(finished.querySelector(".task-row-meta")?.className).not.toContain("text-muted");
     expect(screen.queryByText("No epic")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Open Loose/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Epics$/ }));
+    fireEvent.click(screen.getByRole("link", { name: /^Epics$/ }));
     expect(useUiStore.getState().epicsId).toBeNull();
   });
 });

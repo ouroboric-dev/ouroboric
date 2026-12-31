@@ -4,8 +4,12 @@ import { X } from "lucide-react";
 import { useCloseIssue, useUpdateIssue } from "../api/hooks";
 import { ApiError, clearPendingAction, getApi, isSignInNeeded, takePendingAction } from "../api/client";
 import type { UpdateBody } from "../api/client";
-import { drawerFields, drawerStatusOptions, displayStatus, patchBody, priorityLabel, typeLabel } from "../model/model";
+import {
+  childrenOf, depKindLabel, drawerFields, drawerStatusOptions, displayStatus,
+  effectiveStatus, issueDependencies, patchBody, priorityLabel, typeLabel,
+} from "../model/model";
 import type { Issue } from "../model/types";
+import { useUiStore } from "../store/ui";
 import { Markdown } from "./Markdown";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -53,6 +57,7 @@ export interface DrawerProps {
 export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProps) {
   const update = useUpdateIssue();
   const close = useCloseIssue();
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [moveValue, setMoveValue] = useState("open");
   const [labels, setLabels] = useState("");
@@ -254,13 +259,13 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
           {(current as { created_by?: unknown }).created_by ? <Fact label="Created by" value={String((current as { created_by?: unknown }).created_by)} /> : null}
           {present(current.description) ? (
             <section className="space-y-1">
-              <p className="text-muted text-small">Description</p>
+              <h2 className="font-heading text-h3 leading-heading">Description</h2>
               <Markdown text={String(current.description)} />
             </section>
           ) : null}
           {present(current.notes) ? (
             <section className="space-y-1">
-              <p className="text-muted text-small">Notes</p>
+              <h2 className="font-heading text-h3 leading-heading">Notes</h2>
               <Markdown text={String(current.notes)} />
             </section>
           ) : null}
@@ -271,6 +276,64 @@ export function Drawer({ issue, open, onOpenChange, allIssues = [] }: DrawerProp
           {present((current as { closed_at?: unknown }).closed_at) ? <Fact label="Closed" value={formatDate((current as { closed_at?: unknown }).closed_at)} /> : null}
           {reason ? <Fact label="Close reason" value={reason} /> : null}
         </div>
+
+        {(() => {
+          const byId = new Map(allIssues.map((i) => [i.id, i]));
+          const { blockers, dependents } = issueDependencies(current, allIssues);
+          const children = childrenOf(current.id, allIssues);
+          return (
+            <>
+              {blockers.length ? (
+                <section className="mt-4">
+                  <h2 className="font-heading text-h3 leading-heading">Blockers</h2>
+                  <ul className="mt-2 space-y-1">
+                    {blockers.map((entry) => (
+                      <li key={`${entry.id}:${entry.kind}`}>
+                        <Link to="/issue/$id" params={{ id: entry.id }} className="text-accent-text underline">
+                          {present(entry.title) ? `${entry.title} (${entry.id})` : entry.id}
+                        </Link>
+                        <span> · {depKindLabel(entry.kind)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {dependents.length ? (
+                <section className="mt-4">
+                  <h2 className="font-heading text-h3 leading-heading">Dependents</h2>
+                  <ul className="mt-2 space-y-1">
+                    {dependents.map((entry) => (
+                      <li key={`${entry.id}:${entry.kind}`}>
+                        <Link to="/issue/$id" params={{ id: entry.id }} className="text-accent-text underline">
+                          {present(entry.title) ? `${entry.title} (${entry.id})` : entry.id}
+                        </Link>
+                        <span> · {present(entry.status) ? displayStatus(entry.status) : depKindLabel(entry.kind)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {children.length ? (
+                <section className="mt-4">
+                  <h2 className="font-heading text-h3 leading-heading">Children</h2>
+                  <div className="mt-2 space-y-2">
+                    {children.map((child) => (
+                      <button
+                        key={child.id} type="button" data-id={child.id}
+                        className="flex min-h-11 w-full items-baseline justify-between gap-4 rounded-md border border-border bg-surface px-4 py-2 text-left"
+                        aria-label={`Open ${child.title ?? child.id} — ${displayStatus(effectiveStatus(child, byId))}`}
+                        onClick={() => setDrawerId(child.id)}
+                      >
+                        <span className={child.status === "closed" ? "text-muted" : "text-text"}>{child.title ?? ""}</span>
+                        <span className="shrink-0 text-small text-text">{[child.id, displayStatus(effectiveStatus(child, byId)), priorityLabel(child.priority)].filter(present).join(" · ")}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+            </>
+          );
+        })()}
 
         <form onSubmit={onSave} className="space-y-3">
           <div className="flex flex-col gap-1">
