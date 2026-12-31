@@ -174,13 +174,16 @@ test('syncFilterValue keeps a current value still present and clears a stale one
 
 test('drawerStatusOptions prepends an unknown or closed status as a display-only option', () => {
   assert.deepEqual(drawerStatusOptions('closed').map((entry) => [entry.value, entry.displayOnly]), [
-    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['deferred', false], ['pinned', false], ['review', false],
+    ['closed', true], ['open', false], ['in_progress', false], ['hooked', false], ['deferred', false], ['pinned', false], ['review', false],
   ]);
-  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
   assert.equal(drawerStatusOptions('triaged')[0].displayOnly, true);
   assert.deepEqual(drawerStatusOptions('blocked').map((entry) => [entry.value, entry.displayOnly])[0], ['blocked', true]);
-  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
-  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  // One Ready option writes `open`; a stored `ready` is the same Ready.
+  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('ready').map((entry) => entry.value), ['open', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'in_progress', 'hooked', 'deferred', 'pinned', 'review']);
+  assert.equal(drawerStatusOptions('open')[0].label, 'Ready');
 });
 
 test('groupByColumn orders columns and inserts unknown statuses between review and blocked', () => {
