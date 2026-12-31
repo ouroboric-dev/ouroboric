@@ -7,15 +7,30 @@ export const COLUMNS = Object.freeze([
   Object.freeze({ id: 'backlog', name: 'Backlog', droppable: true, dropStatus: 'deferred' }),
   Object.freeze({ id: 'pinned', name: 'Pinned', droppable: true, dropStatus: 'pinned' }),
   Object.freeze({ id: 'ready', name: 'Ready', droppable: true, dropStatus: 'open' }),
-  Object.freeze({ id: 'in_progress', name: 'In Progress', droppable: true, dropStatus: 'in_progress' }),
-  Object.freeze({ id: 'review', name: 'Review', droppable: true, dropStatus: 'review' }),
-  Object.freeze({ id: 'unknown', name: 'Unknown', droppable: false }),
   Object.freeze({ id: 'blocked', name: 'Blocked', droppable: false }),
+  Object.freeze({ id: 'in_progress', name: 'In progress', droppable: true, dropStatus: 'in_progress' }),
+  Object.freeze({ id: 'review', name: 'In review', droppable: true, dropStatus: 'review' }),
+  Object.freeze({ id: 'unknown', name: 'Unknown', droppable: false }),
   Object.freeze({ id: 'done', name: 'Done', droppable: true }),
 ]);
 
 const BLOCKING_TYPES = new Set(['blocks', 'conditional-blocks', 'waits-for']);
 const LAYERING_TYPES = new Set([...BLOCKING_TYPES, 'parent-child']);
+
+// The one vocabulary read surfaces use, matching the column heads:
+// open and ready are the same Ready column, closed is Done. The
+// status filter compares display words, so one Ready option covers
+// both raw values.
+export const DISPLAY_STATUSES = Object.freeze({
+  open: 'Ready', ready: 'Ready', in_progress: 'In progress', hooked: 'In progress',
+  review: 'In review', closed: 'Done', blocked: 'Blocked',
+  deferred: 'Backlog', pinned: 'Pinned',
+});
+
+export function displayStatus(status) {
+  if (status === undefined || status === null || status === '') return '';
+  return DISPLAY_STATUSES[status] ?? String(status);
+}
 
 export function blockingDeps(issue, byId) {
   if (!issue || !Array.isArray(issue.dependencies)) return [];
@@ -159,7 +174,8 @@ export function graphDisplayTitle(title) {
 
 export function graphNodeSize(issue, outside = false) {
   const lines = Math.max(1, Math.ceil(graphDisplayTitle(issue?.title).length / 16));
-  return { width: 170, height: 82 + 18 * lines + (outside ? 24 : 0) };
+  // +18 for the status · type meta line under the title.
+  return { width: 170, height: 100 + 18 * lines + (outside ? 24 : 0) };
 }
 
 export function graphChildren(parentId, issues) {
@@ -196,18 +212,23 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
   const edgeIds = new Set();
   const upSet = new Set();
   const downSet = new Set();
-  if (!focus || !visible.has(focusId) || focus.status === 'closed') {
+  if (!focus || !visible.has(focusId)) {
     return { all, up: 0, down: 0, edgeIds };
   }
-  const eligible = (issue) => issue && visible.has(issue.id) && issue.status !== 'closed';
+  // Spotlight follows blocking and parent-child chains over the visible
+  // beads, closed ones included: a closed epic's children and an open
+  // bead's closed prerequisite are part of the chain the user clicked.
+  // Related and discovered-from links stay visible context, not chains.
+  const chainTypes = new Set([...BLOCKING_TYPES, 'parent-child']);
+  const eligible = (issue) => issue && visible.has(issue.id);
   all.add(focusId);
-  // Upstream: follow flow-type records from a node to its prerequisites.
+  // Upstream: follow chain records from a node to its prerequisites.
   const upstreamQueue = [focusId];
   const upstreamSeen = new Set([focusId]);
   for (let head = 0; head < upstreamQueue.length; head += 1) {
     const current = byId.get(upstreamQueue[head]);
     for (const dep of depRecords(current)) {
-      if (!BLOCKING_TYPES.has(dep.type)) continue;
+      if (!chainTypes.has(dep.type)) continue;
       const target = byId.get(dep.dependsOnId);
       if (!eligible(target) || upstreamSeen.has(dep.dependsOnId)) continue;
       upstreamSeen.add(dep.dependsOnId);
@@ -217,7 +238,7 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
       upstreamQueue.push(dep.dependsOnId);
     }
   }
-  // Downstream: walk issues holding a flow-type record to the node.
+  // Downstream: walk issues holding a chain record to the node.
   const downstreamQueue = [focusId];
   const downstreamSeen = new Set([focusId]);
   for (let head = 0; head < downstreamQueue.length; head += 1) {
@@ -225,7 +246,7 @@ export function graphNeighborhood(issues, visibleIds, focusId) {
     for (const issue of list) {
       if (!eligible(issue) || downstreamSeen.has(issue.id)) continue;
       for (const dep of depRecords(issue)) {
-        if (!BLOCKING_TYPES.has(dep.type) || dep.dependsOnId !== currentId) continue;
+        if (!chainTypes.has(dep.type) || dep.dependsOnId !== currentId) continue;
         downstreamSeen.add(issue.id);
         downSet.add(issue.id);
         all.add(issue.id);
@@ -373,13 +394,15 @@ export function graphLayout(issues, options = {}) {
     }
     const nodes = [];
     const byId = new Map();
+    // Small scopes read better with a tighter layer pitch.
+    const pitch = scope.nodes.length <= 10 ? 230 : 270;
     for (const layer of [...byLayer.keys()].sort((a, b) => a - b)) {
       let y = 0;
       for (const issue of [...byLayer.get(layer)].sort(byPriorityThenId)) {
         const outside = scope.outsideIds.has(issue.id);
         const size = graphNodeSize(issue, outside);
         const node = {
-          issue, id: issue.id, layer, x: layer * 270, y,
+          issue, id: issue.id, layer, x: layer * pitch, y,
           width: size.width, height: size.height, outside,
         };
         byId.set(issue.id, node);
@@ -459,10 +482,19 @@ export function filterIssues(issues, filters) {
   const descendants = present(f.epic) ? descendantsOf(f.epic, list) : null;
   return list.filter((issue) => {
     if (present(f.q)) {
-      const title = typeof issue.title === 'string' ? issue.title : '';
-      if (!title.toLowerCase().includes(String(f.q).toLowerCase())) return false;
+      const needle = String(f.q).toLowerCase();
+      const haystacks = [
+        issue.title,
+        issue.id,
+        issue.assignee ?? issue.owner,
+        issue.description,
+        issue.notes,
+        issue.parent,
+        ...(Array.isArray(issue.labels) ? issue.labels : []),
+      ];
+      if (!haystacks.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle))) return false;
     }
-    if (present(f.status) && issue.status !== f.status) return false;
+    if (present(f.status) && displayStatus(issue.status) !== f.status) return false;
     if (present(f.type) && (issue.issue_type ?? issue.type) !== f.type) return false;
     if (present(f.priority) && (!present(issue.priority) || String(issue.priority) !== String(f.priority))) return false;
     if (present(f.assignee) && (issue.assignee ?? issue.owner) !== f.assignee) return false;

@@ -1,7 +1,9 @@
 // The board page: fetch once, derive columns through the pure model,
 // render the board, graph, Needs You inbox, drawer and New form, and
 // wire the top-bar filters.
-import { COLUMNS, columnOf, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, isBlocked, needsYou } from './model.mjs';
+import { COLUMNS, blockingDeps, columnOf, displayStatus, epicProgress, filterIssues, graphDisplayTitle, graphLayout, graphNeighborhood, graphScope, isBlocked, needsYou } from './model.mjs';
+
+export { displayStatus };
 import { ApiError, BoardApi, clearPendingAction, isSignInNeeded, storePendingAction, takePendingAction } from './api.mjs';
 
 export const DEFAULT_CACHE_TTL_MS = 31_000;
@@ -22,6 +24,50 @@ export function statusTone(status) {
   if (status === 'blocked') return 'warn';
   if (status === 'in_progress' || status === 'hooked' || status === 'review') return 'accent';
   return 'muted';
+}
+
+const STATUS_LABELS = {
+  open: 'Open',
+  ready: 'Ready',
+  in_progress: 'In progress',
+  hooked: 'Claimed',
+  blocked: 'Blocked',
+  deferred: 'Deferred',
+  pinned: 'Pinned',
+  review: 'In review',
+  closed: 'Closed',
+};
+
+// Human words for the machine status values; unknown values show as-is.
+export function statusLabel(status) {
+  if (!present(status)) return '';
+  return STATUS_LABELS[status] ?? String(status);
+}
+
+const TYPE_LABELS = {
+  task: 'Task', bug: 'Bug', feature: 'Feature', epic: 'Epic',
+  chore: 'Chore', decision: 'Decision', spike: 'Spike', gate: 'Gate', story: 'Story',
+};
+
+// Human words for issue types; unknown values show as-is.
+export function typeLabel(type) {
+  if (!present(type)) return undefined;
+  return TYPE_LABELS[type] ?? String(type);
+}
+
+// Status filter options group raw values under one display word:
+// one Ready option covers both open and ready.
+export function statusFilterOptions(statuses) {
+  return [...new Set((statuses ?? []).map((value) => displayStatus(value)).filter(Boolean))]
+    .map((label) => ({ value: label, text: label }));
+}
+
+const PRIORITY_LABELS = { 0: 'urgent', 1: 'high', 2: 'medium', 3: 'low', 4: 'lowest' };
+
+export function priorityLabel(priority) {
+  if (!present(priority)) return '';
+  const word = PRIORITY_LABELS[Number(priority)];
+  return word ? `P${priority} · ${word}` : `P${priority}`;
 }
 
 // The status a card shows: a derived Blocked issue (raw `open` with an
@@ -84,6 +130,23 @@ export function groupByColumn(issues, byId) {
   return groups;
 }
 
+// The side rails (backlog, pinned, unknown-status groups) are usually
+// empty; two or more of them empty collapse into one slim "Other" rail
+// so the board fits more real columns at desktop widths. A single
+// empty rail stays as itself, and a non-empty rail is never merged.
+export function mergeEmptyRails(groups) {
+  const sideKeys = ['backlog', 'pinned', 'unknown', ...[...groups.keys()].filter((key) => key.startsWith('status:'))];
+  const empty = sideKeys.filter((key) => groups.has(key) && groups.get(key).length === 0);
+  if (empty.length < 2) return groups;
+  const merged = new Map();
+  for (const [key, issues] of groups) {
+    if (key === empty[0]) merged.set('other', []);
+    if (empty.includes(key)) continue;
+    merged.set(key, issues);
+  }
+  return merged;
+}
+
 export function emptyState(text) {
   const el = document.createElement('div');
   el.className = 'empty';
@@ -94,6 +157,7 @@ export function emptyState(text) {
 }
 
 function columnName(key) {
+  if (key === 'other') return 'Other';
   const known = COLUMNS.find((column) => column.id === key);
   if (known) return known.name;
   return key.startsWith('status:') ? key.slice('status:'.length) : key;
@@ -107,7 +171,7 @@ function cardElement(issue, byId) {
   card.draggable = true;
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)}`);
+  card.setAttribute('aria-label', `Open ${String(model.title ?? model.id)} — ${displayStatus(effectiveStatus(issue, byId))}${present(model.type) ? `, ${typeLabel(model.type)}` : ''}${present(model.priority) ? `, ${priorityLabel(model.priority)}` : ''}`);
   card.addEventListener('click', () => { void openDrawer(model.id); });
   card.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -127,6 +191,8 @@ function cardElement(issue, byId) {
   if (present(model.id)) card.append(cardIdLine(model.id));
   if (present(model.parent)) card.append(cardParentLine(model.parent));
 
+  // Two lines at most: status + priority, then type, assignee and the
+  // blocked-by count. Labels and waiting counts live in the drawer.
   const meta = document.createElement('p');
   meta.className = 'card-meta';
   const shownStatus = effectiveStatus(issue, byId);
@@ -135,16 +201,18 @@ function cardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = shownStatus ?? '';
+  status.textContent = displayStatus(shownStatus);
   meta.append(status);
-  if (present(model.type)) meta.append(textSpan(String(model.type)));
-  if (present(model.priority)) meta.append(textSpan(`P${model.priority}`));
-  if (present(model.assignee)) meta.append(textSpan(String(model.assignee)));
-  if (model.labels?.length) meta.append(textSpan(model.labels.join(', ')));
-  if (model.dependencyCount !== undefined) meta.append(textSpan(`${model.dependencyCount} dep`));
-  if (model.dependentCount !== undefined) meta.append(textSpan(`${model.dependentCount} dependent`));
-  if (model.epicProgress) meta.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
+  if (present(model.priority)) meta.append(textSpan(priorityLabel(model.priority)));
   card.append(meta);
+  const meta2 = document.createElement('p');
+  meta2.className = 'card-meta';
+  if (present(model.type)) meta2.append(textSpan(typeLabel(model.type)));
+  if (present(model.assignee) && model.assignee !== 'agent') meta2.append(textSpan(String(model.assignee)));
+  const blockerCount = blockingDeps(issue, byId).length;
+  if (blockerCount) meta2.append(textSpan(`Blocked by ${blockerCount}`));
+  if (model.epicProgress) meta2.append(textSpan(`${model.epicProgress.closed}/${model.epicProgress.total} closed`));
+  if (meta2.childNodes.length) card.append(meta2);
   if (model.epicProgress) card.append(epicProgressBar(model.epicProgress));
   return card;
 }
@@ -182,39 +250,99 @@ function epicProgressBar(progress) {
 
 function columnElement(key, issues, byId) {
   const section = document.createElement('section');
-  section.className = 'column';
+  section.className = issues.length === 0 ? 'column column--empty' : 'column';
   section.dataset.column = key;
   section.dataset.droppable = isDroppableColumn(key) ? 'true' : 'false';
   const head = document.createElement('div');
   head.className = 'column-head';
   const heading = document.createElement('h2');
   heading.textContent = columnName(key);
+  if (key === 'other') {
+    heading.setAttribute('aria-label', 'Backlog and Pinned, both empty');
+    heading.title = 'Backlog and Pinned, both empty';
+  }
   const count = document.createElement('span');
   count.className = 'column-count';
   count.textContent = String(issues.length);
   head.append(heading, count);
+  const railNote = key === 'other' ? (() => {
+    const note = document.createElement('p');
+    note.className = 'column-note';
+    note.textContent = 'Backlog and Pinned, both empty';
+    return note;
+  })() : null;
   const cards = document.createElement('div');
   cards.className = 'column-cards';
-  if (issues.length === 0) {
+  if (issues.length === 0 && !railNote) {
     const empty = document.createElement('p');
     empty.className = 'column-empty';
     empty.textContent = 'No issues';
     cards.append(empty);
-  } else {
+  } else if (issues.length) {
     for (const issue of issues) cards.append(cardElement(issue, byId));
   }
-  section.append(head, cards);
+  section.append(head, ...(railNote ? [railNote] : []), cards);
   return section;
 }
 
+function filtersActive(filters) {
+  return ['q', 'status', 'type', 'priority', 'epic'].some((key) => present(filters?.[key]));
+}
+
+function clearFilters() {
+  state.filters = { q: '', status: '', type: '', priority: '', epic: '' };
+  for (const id of ['search', 'filter-status', 'filter-type', 'filter-priority', 'filter-epic']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  render();
+}
+
 export function renderBoard(container, issues, byId, filters) {
+  const scroll = new Map();
+  for (const el of container.querySelectorAll('.column-cards')) {
+    if (el.scrollTop > 0) scroll.set(el.closest('.column')?.dataset.column, el.scrollTop);
+  }
   const visible = filterIssues(issues ?? [], filters);
+  const resultCount = document.getElementById('result-count');
+  if (resultCount) {
+    resultCount.textContent = filtersActive(filters)
+      ? ` · ${visible.length} of ${issues?.length ?? 0} issues`
+      : '';
+  }
+  const filterBar = document.getElementById('filter-bar');
+  if (filterBar) filterBar.hidden = !filtersActive(filters);
   // Derivation uses the unfiltered byId, so filtered-out blockers and
   // children still place their issues correctly.
   const groups = groupByColumn(visible, byId);
   container.replaceChildren();
-  for (const [key, columnIssues] of groups) {
-    container.append(columnElement(key, columnIssues, byId));
+  if (visible.length === 0 && (issues ?? []).length > 0 && filtersActive(filters)) {
+    const empty = emptyState('No issues match these filters');
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'btn';
+    clear.textContent = 'Clear filters';
+    clear.addEventListener('click', clearFilters);
+    empty.append(clear);
+    container.append(empty);
+    return;
+  }
+  const doneToggle = document.getElementById('done-toggle');
+  if (doneToggle) {
+    const doneCount = groups.get('done')?.length ?? 0;
+    doneToggle.textContent = state.showDone ? `Hide Done (${doneCount})` : `Show Done (${doneCount})`;
+    doneToggle.setAttribute('aria-pressed', String(Boolean(state.showDone)));
+  }
+  for (const [key, columnIssues] of mergeEmptyRails(groups)) {
+    if (key === 'done' && !state.showDone) continue;
+    // Priority first, then id: a stable scan order within a column.
+    const ordered = [...columnIssues].sort((a, b) =>
+      ((a?.priority ?? 2) - (b?.priority ?? 2)) || String(a?.id).localeCompare(String(b?.id)));
+    container.append(columnElement(key, ordered, byId));
+  }
+  for (const el of container.querySelectorAll('.column-cards')) {
+    const top = scroll.get(el.closest('.column')?.dataset.column);
+    if (top) el.scrollTop = top;
   }
 }
 
@@ -232,7 +360,7 @@ function needsYouCardElement(issue, byId) {
   card.dataset.id = String(issue?.id);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)}`);
+  card.setAttribute('aria-label', `Open ${String(issue?.title ?? issue?.id)} — ${displayStatus(effectiveStatus(issue, byId))}`);
   card.addEventListener('click', () => { void openDrawer(issue?.id); });
   card.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -255,12 +383,12 @@ function needsYouCardElement(issue, byId) {
   dot.setAttribute('aria-hidden', 'true');
   meta.append(dot);
   const status = document.createElement('span');
-  status.textContent = effectiveStatus(issue, byId) ?? '';
+  status.textContent = displayStatus(effectiveStatus(issue, byId));
   meta.append(status);
   const type = issue?.issue_type ?? issue?.type;
-  if (present(type)) meta.append(textSpan(String(type)));
-  if (present(issue?.assignee ?? issue?.owner)) meta.append(textSpan(String(issue.assignee ?? issue.owner)));
-  if (Array.isArray(issue?.labels) && issue.labels.length) meta.append(textSpan(issue.labels.join(', ')));
+  if (present(type)) meta.append(textSpan(typeLabel(type)));
+  const needsAssignee = issue?.assignee ?? issue?.owner;
+  if (present(needsAssignee) && needsAssignee !== 'agent') meta.append(textSpan(String(needsAssignee)));
   card.append(meta);
 
   if (present(issue?.description)) {
@@ -292,9 +420,9 @@ function renderNeedsYouEmpty(container) {
   const el = document.createElement('div');
   el.className = 'empty';
   const heading = document.createElement('h2');
-  heading.textContent = 'Nothing needs you';
+  heading.textContent = 'Nothing is waiting on you';
   const note = document.createElement('p');
-  note.textContent = 'Work arrives here when a gate awaits a human, or an issue is flagged needs-human or human.';
+  note.textContent = 'This is where a human decision is needed: a gate that pauses a build, or an issue flagged for a person. Right now, nothing is.';
   el.append(heading, note);
   container.append(el);
 }
@@ -306,6 +434,10 @@ export function renderNeedsYou(container, issues, byId) {
     return;
   }
   container.replaceChildren();
+  const note = document.createElement('p');
+  note.className = 'small';
+  note.textContent = 'The board shows gates and flags; the decision itself happens in the factory run — an automated build session that pauses for a person — not here.';
+  container.append(note);
   if (gates.length) container.append(needsYouSection('Gates', gates, byId));
   if (flagged.length) container.append(needsYouSection('Flagged', flagged, byId));
 }
@@ -335,8 +467,9 @@ function graphZoom(viewport, view, factor, cx, cy) {
 
 // The graph is read-only against `GET /api/issues`. Nodes are cards
 // in `<foreignObject>` elements inside the pan/zoom SVG viewport; the
-// header (scope select, Spotlight and Live checkboxes, Center) is
-// built here. Pan by dragging the background or the arrow keys, zoom
+// scope select, Spotlight and Live checkboxes and Center live in the
+// top bar (`#graph-controls`), the panel keeps only its heading,
+// subtitle and canvas. Pan by dragging the background or the arrow keys, zoom
 // by wheel or `+`/`-`; with Spotlight off, selecting a node opens the
 // drawer; with it on, selecting spotlights and double-clicking opens
 // the drawer.
@@ -351,10 +484,65 @@ const GRAPH_TYPE_ICONS = {
   gate: 'clock',
 };
 
-export function renderGraph(container, issues, byId) {
-  state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null };
+// What a saved pan/zoom belongs to: the scope and liveOnly flag plus
+// the node bounds and count. A refresh that leaves these alone keeps
+// the user's pan and zoom; a scope or layout change re-fits.
+export function graphViewKey(nodes, options = {}) {
+  const list = nodes ?? [];
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const node of list) {
+    minX = Math.min(minX, node.x);
+    minY = Math.min(minY, node.y);
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + node.height);
+  }
+  const bounds = list.length ? `${minX},${minY},${maxX},${maxY}` : 'empty';
+  return `${options.scope ?? ''}|${options.liveOnly ? 1 : 0}|${list.length}|${bounds}`;
+}
+
+const GRAPH_PREFS_KEY = 'board-graph-prefs';
+
+function persistGraphPrefs() {
+  try {
+    globalThis.sessionStorage?.setItem(GRAPH_PREFS_KEY, JSON.stringify({
+      scope: state.graph?.scope, scopeTouched: state.graph?.scopeTouched,
+      liveOnly: state.graph?.liveOnly, spotlight: state.graph?.spotlight,
+    }));
+  } catch { /* storage unavailable: prefs stay for the session only */ }
+}
+
+function restoreGraphPrefs() {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(GRAPH_PREFS_KEY);
+    if (!raw) return;
+    const prefs = JSON.parse(raw);
+    if (typeof prefs?.scope === 'string') state.graph.scope = prefs.scope;
+    state.graph.scopeTouched = prefs?.scopeTouched === true;
+    if (typeof prefs?.liveOnly === 'boolean') state.graph.liveOnly = prefs.liveOnly;
+    if (typeof prefs?.spotlight === 'boolean') state.graph.spotlight = prefs.spotlight;
+  } catch { /* corrupt or unavailable: fall back to defaults */ }
+}
+
+export function renderGraph(container, issues, byId, controlsContainer) {
+  const freshGraph = state.graph === undefined;
+  state.graph ??= { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false };
+  if (freshGraph) restoreGraphPrefs();
   const list = issues ?? [];
-  const layout = graphLayout(list, { epicId: state.graph.scope || undefined, liveOnly: state.graph.liveOnly });
+  // Until the user picks a scope, default to the smallest epic by
+  // scope size (priority, then id, breaks ties): the unscoped hairball
+  // of every issue is not readable, and a first-by-priority epic can
+  // be a 97-issue mega-epic. A scoped layering is the view the graph
+  // is for.
+  const firstEpicId = list
+    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
+      && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
+    .sort((a, b) => (graphScope(list, a.id).nodes.length - graphScope(list, b.id).nodes.length)
+      || ((a.priority ?? 2) - (b.priority ?? 2))
+      || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))[0]?.id;
+  const effectiveScope = state.graph.scopeTouched
+    ? (state.graph.scope || undefined)
+    : (state.graph.scope || firstEpicId || undefined);
+  const layout = graphLayout(list, { epicId: effectiveScope, liveOnly: state.graph.liveOnly });
   const nodeIds = new Set(layout.nodes.map((node) => node.id));
   const spotlightActive = state.graph.spotlight && present(state.graph.focusId) && nodeIds.has(state.graph.focusId);
   const focus = spotlightActive
@@ -363,86 +551,145 @@ export function renderGraph(container, issues, byId) {
   const active = spotlightActive
     ? (focus.all.size ? focus.all : new Set([state.graph.focusId]))
     : null;
-  const rerender = () => renderGraph(container, list, byId);
+  const rerender = () => renderGraph(container, list, byId, controlsContainer);
+  // The fit is defined once the SVG exists, below; the Center button in
+  // the top-bar controls calls through this ref so it can be built first.
+  const fitRef = { fn: () => {} };
+  const zoomRef = { fn: () => {} };
+
+  if (controlsContainer) {
+    controlsContainer.replaceChildren();
+    const scope = document.createElement('select');
+    scope.id = 'graph-scope';
+    scope.setAttribute('aria-label', 'Graph scope');
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = 'All issues';
+    scope.append(allOption);
+    const epics = list
+      .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
+        && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
+      .sort((a, b) => ((a.priority ?? 2) - (b.priority ?? 2))
+        || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    for (const epic of epics) {
+      const option = document.createElement('option');
+      option.value = String(epic.id);
+      option.textContent = `${epic.id} · ${epic.title ?? epic.id}`;
+      scope.append(option);
+    }
+    scope.value = effectiveScope ?? '';
+    scope.addEventListener('change', () => {
+      state.graph.scope = scope.value;
+      state.graph.scopeTouched = true;
+      state.graph.focusId = null;
+      persistGraphPrefs();
+      rerender();
+    });
+    const scopeField = document.createElement('label');
+    scopeField.className = 'select';
+    const scopeLabel = document.createElement('span');
+    scopeLabel.className = 'small';
+    scopeLabel.textContent = 'Scope';
+    scopeField.append(scopeLabel, scope);
+    controlsContainer.append(scopeField);
+    const checkbox = (id, labelText, checked, onChange, hint) => {
+      const label = document.createElement('label');
+      label.className = 'graph-check';
+      if (hint) label.title = hint;
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = id;
+      input.checked = checked;
+      input.addEventListener('change', onChange);
+      const text = document.createElement('span');
+      text.textContent = labelText;
+      label.append(input, text);
+      if (!hint) return label;
+      // Visible hint, not just a hover tooltip: touch has no hover.
+      const wrap = document.createElement('span');
+      wrap.className = 'graph-check-wrap';
+      const hintEl = document.createElement('span');
+      hintEl.className = 'graph-check-hint';
+      hintEl.textContent = hint;
+      wrap.append(label, hintEl);
+      return wrap;
+    };
+    controlsContainer.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
+      state.graph.spotlight = event.target.checked;
+      state.graph.focusId = null;
+      persistGraphPrefs();
+      rerender();
+    }, 'Highlight chains'));
+    controlsContainer.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
+      state.graph.liveOnly = event.target.checked;
+      state.graph.focusId = null;
+      persistGraphPrefs();
+      rerender();
+    }, 'Hide closed & unlinked'));
+    const center = document.createElement('button');
+    center.type = 'button';
+    center.id = 'graph-center';
+    center.className = 'btn';
+    center.textContent = 'Center';
+    center.addEventListener('click', () => fitRef.fn());
+    const zoomReadout = document.createElement('span');
+    zoomReadout.id = 'graph-zoom';
+    zoomReadout.className = 'small';
+    zoomReadout.setAttribute('aria-label', 'Graph zoom');
+    zoomReadout.setAttribute('aria-live', 'polite');
+    const zoomOut = document.createElement('button');
+    zoomOut.type = 'button';
+    zoomOut.className = 'btn';
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+    const minusIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    minusIcon.setAttribute('class', 'icon icon-16');
+    minusIcon.setAttribute('aria-hidden', 'true');
+    const minusUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    minusUse.setAttribute('href', '#icon-minus');
+    minusIcon.append(minusUse);
+    zoomOut.append(minusIcon);
+    zoomOut.addEventListener('click', () => zoomRef.fn(1 / 1.25));
+    const zoomIn = document.createElement('button');
+    zoomIn.type = 'button';
+    zoomIn.className = 'btn';
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    const plusIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    plusIcon.setAttribute('class', 'icon icon-16');
+    plusIcon.setAttribute('aria-hidden', 'true');
+    const plusUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    plusUse.setAttribute('href', '#icon-plus');
+    plusIcon.append(plusUse);
+    zoomIn.append(plusIcon);
+    zoomIn.addEventListener('click', () => zoomRef.fn(1.25));
+    const zoomGroup = document.createElement('span');
+    zoomGroup.className = 'graph-zoom-group';
+    zoomGroup.append(zoomOut, zoomIn, center, zoomReadout);
+    controlsContainer.append(zoomGroup);
+  }
 
   container.replaceChildren();
-
   const header = document.createElement('div');
   header.className = 'graph-header';
   const heading = document.createElement('h2');
   heading.textContent = 'Dependency graph';
   header.append(heading);
-
   const subtitle = document.createElement('span');
   subtitle.className = 'graph-subtitle';
   subtitle.textContent = state.graph.spotlight
-    ? 'Click a bead to highlight its blocking chains.'
-    : 'Click a bead to open it.';
-  if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked beads are hidden.';
-  subtitle.append(document.createTextNode(` · ${layout.nodes.length} beads shown`));
+    ? 'Select an issue to highlight its blocked-by and parent-child chains; select it again to open it.'
+    : 'Select an issue to open it. Drag to pan, scroll to zoom. Tab to the graph, then arrow keys pan and +/− zoom.';
+  if (state.graph.liveOnly) subtitle.textContent += ' Live dependencies only: closed and unlinked issues are hidden.';
+  subtitle.append(document.createTextNode(` · ${layout.nodes.length} issues shown`));
+  if (!effectiveScope && layout.nodes.length > 50) {
+    subtitle.append(document.createTextNode(' · Scope to an epic to read the graph.'));
+  }
   if (layout.hidden > 0) {
     const hidden = document.createElement('span');
     hidden.textContent = ` · ${layout.hidden} hidden by filter`;
-    hidden.title = 'Turn off Live dependencies only to include closed and unlinked beads.';
+    hidden.title = 'Turn off Live dependencies only to include closed and unlinked issues.';
     subtitle.append(hidden);
   }
   header.append(subtitle);
-
-  const scope = document.createElement('select');
-  scope.id = 'graph-scope';
-  scope.setAttribute('aria-label', 'Graph scope');
-  const allOption = document.createElement('option');
-  allOption.value = '';
-  allOption.textContent = 'All beads';
-  scope.append(allOption);
-  const epics = list
-    .filter((issue) => issue && (issue.issue_type ?? issue.type) === 'epic'
-      && !(Array.isArray(issue.labels) && issue.labels.includes('archived')))
-    .sort((a, b) => ((a.priority ?? 2) - (b.priority ?? 2))
-      || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
-  for (const epic of epics) {
-    const option = document.createElement('option');
-    option.value = String(epic.id);
-    option.textContent = `${epic.id} · ${epic.title ?? epic.id}`;
-    scope.append(option);
-  }
-  scope.value = state.graph.scope ?? '';
-  scope.addEventListener('change', () => {
-    state.graph.scope = scope.value;
-    state.graph.focusId = null;
-    rerender();
-  });
-  header.append(scope);
-
-  const checkbox = (id, labelText, checked, onChange) => {
-    const label = document.createElement('label');
-    label.className = 'graph-check';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.id = id;
-    input.checked = checked;
-    input.addEventListener('change', onChange);
-    const text = document.createElement('span');
-    text.textContent = labelText;
-    label.append(input, text);
-    return label;
-  };
-  header.append(checkbox('graph-spotlight', 'Spotlight dependencies', state.graph.spotlight, (event) => {
-    state.graph.spotlight = event.target.checked;
-    state.graph.focusId = null;
-    rerender();
-  }));
-  header.append(checkbox('graph-live', 'Live dependencies only', state.graph.liveOnly, (event) => {
-    state.graph.liveOnly = event.target.checked;
-    state.graph.focusId = null;
-    rerender();
-  }));
-
-  const center = document.createElement('button');
-  center.type = 'button';
-  center.className = 'btn';
-  center.textContent = 'Center';
-  header.append(center);
   container.append(header);
 
   if (state.graph.spotlight) {
@@ -459,10 +706,16 @@ export function renderGraph(container, issues, byId) {
         rerender();
       });
       row.append(clear);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn';
+      open.textContent = `Open ${state.graph.focusId}`;
+      open.addEventListener('click', () => { void openDrawer(state.graph.focusId); });
+      row.append(open);
     } else {
       const hint = document.createElement('p');
       hint.className = 'graph-spotlight-hint';
-      hint.textContent = 'Choose a bead to highlight its blocking chains.';
+      hint.textContent = 'Choose an issue to highlight its blocked-by and parent-child chains.';
       row.append(hint);
     }
     container.append(row);
@@ -475,12 +728,12 @@ export function renderGraph(container, issues, byId) {
   if (layout.nodes.length === 0) {
     const empty = emptyState(state.graph.liveOnly && layout.considered > 0
       ? 'No live dependencies'
-      : 'No beads to show');
+      : 'No issues to show');
     if (state.graph.liveOnly && layout.considered > 0) {
       const showAll = document.createElement('button');
       showAll.type = 'button';
       showAll.className = 'btn';
-      showAll.textContent = 'Show all beads';
+      showAll.textContent = 'Show all issues';
       showAll.addEventListener('click', () => {
         state.graph.liveOnly = false;
         rerender();
@@ -493,7 +746,9 @@ export function renderGraph(container, issues, byId) {
 
   const svg = svgElement('svg', { class: 'graph-svg', role: 'group', 'aria-label': 'Dependency graph' });
   svg.setAttribute('tabindex', '0');
-  const view = { x: 0, y: 0, k: 1 };
+  const viewKey = graphViewKey(layout.nodes, { scope: effectiveScope, liveOnly: state.graph.liveOnly });
+  const view = state.graphView && state.graphViewKey === viewKey ? { ...state.graphView } : { x: 0, y: 0, k: 1 };
+  const saveView = () => { state.graphView = { ...view }; state.graphViewKey = viewKey; };
   const viewport = svgElement('g', { class: 'graph-viewport' });
   svg.append(viewport);
 
@@ -512,7 +767,7 @@ export function renderGraph(container, issues, byId) {
 
   for (const node of layout.nodes) {
     const issue = node.issue;
-    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': `Open ${String(issue.title ?? node.id)}` });
+    const group = svgElement('g', { class: 'graph-node', 'data-id': String(node.id), tabindex: '0', role: 'button', 'aria-label': state.graph.spotlight ? `Spotlight ${String(issue.title ?? node.id)}` : `Open ${String(issue.title ?? node.id)}` });
     if (spotlightActive && node.id === state.graph.focusId) group.classList.add('is-selected');
     if (active && !active.has(node.id)) group.style.opacity = '0.2';
     const title = svgElement('title');
@@ -548,12 +803,24 @@ export function renderGraph(container, issues, byId) {
     nodeTitle.className = 'graph-node-title';
     nodeTitle.textContent = graphDisplayTitle(issue.title);
     card.append(nodeTitle);
+    const metaParts = [displayStatus(effectiveStatus(issue, byId)), typeLabel(type)].filter(present);
+    if (metaParts.length) {
+      const meta = document.createElement('p');
+      meta.className = 'graph-node-meta';
+      meta.textContent = metaParts.join(' · ');
+      card.append(meta);
+    }
     foreign.append(card);
     group.append(foreign);
     const activate = () => {
       if (state.graph.spotlight) {
-        state.graph.focusId = node.id;
-        rerender();
+        // First selection spotlights; selecting the focused issue again
+        // (click or Enter/Space) opens it, so the drawer needs no mouse.
+        if (state.graph.focusId === node.id) void openDrawer(node.id);
+        else {
+          state.graph.focusId = node.id;
+          rerender();
+        }
       } else {
         void openDrawer(node.id);
       }
@@ -568,15 +835,25 @@ export function renderGraph(container, issues, byId) {
     viewport.append(group);
   }
 
+  const syncZoom = () => {
+    const readout = document.getElementById('graph-zoom');
+    if (readout) readout.textContent = `Zoom ${Math.round(view.k * 100)}%`;
+  };
+  const zoom = (...args) => { graphZoom(...args); syncZoom(); saveView(); };
   const panBy = (dx, dy) => {
     view.x += dx;
     view.y += dy;
     graphApplyTransform(viewport, view);
+    saveView();
   };
-  const fit = () => {
+  const fit = (force = false) => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!(w > 0 && h > 0) || layout.nodes.length === 0) return;
+    if (!force && state.graphView && state.graphViewKey === viewKey) {
+      graphApplyTransform(viewport, view);
+      return;
+    }
     let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
     for (const node of layout.nodes) {
       minX = Math.min(minX, node.x);
@@ -587,29 +864,54 @@ export function renderGraph(container, issues, byId) {
     const bboxW = maxX - minX;
     const bboxH = maxY - minY;
     if (!(bboxW > 0 && bboxH > 0)) return;
-    view.k = Math.min(1, Math.max(0.02, Math.min(w / bboxW, h / bboxH) * 0.8));
+    // On a phone the canvas pans instead of becoming an unreadable
+  // strip; narrow canvases may go lower so something is visible.
+  // Small layouts fit tighter so the right half does not sit empty.
+  view.k = Math.min(1, Math.max(w < 480 ? (layout.nodes.length <= 10 ? 0.5 : 0.25) : 0.7, Math.min(w / bboxW, h / bboxH) * (layout.nodes.length <= 10 ? 1 : 0.8)));
     view.x = (w - bboxW * view.k) / 2 - minX * view.k;
     view.y = (h - bboxH * view.k) / 2 - minY * view.k;
     graphApplyTransform(viewport, view);
+    saveView();
   };
-  center.addEventListener('click', fit);
+  fitRef.fn = () => fit(true);
+  zoomRef.fn = (factor) => zoom(viewport, view, factor, canvas.clientWidth / 2, canvas.clientHeight / 2);
 
   let drag = null;
   let dragged = false;
+  const pointers = new Map();
   svg.addEventListener('pointerdown', (event) => {
     if (event.target !== svg && event.target !== background) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     drag = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y };
     dragged = false;
     svg.setPointerCapture?.(event.pointerId);
   });
   svg.addEventListener('pointermove', (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    const previous = pointers.get(event.pointerId);
+    const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2 && other) {
+      // Two pointers: pinch zoom about the midpoint, no pan.
+      const oldDist = Math.hypot(other.x - previous.x, other.y - previous.y);
+      const newDist = Math.hypot(other.x - event.clientX, other.y - event.clientY);
+      if (oldDist > 0) {
+        const rect = svg.getBoundingClientRect();
+        zoom(viewport, view, newDist / oldDist, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
+      }
+      dragged = true;
+      return;
+    }
     if (!drag) return;
     if (Math.abs(event.clientX - drag.startX) > 3 || Math.abs(event.clientY - drag.startY) > 3) dragged = true;
     view.x = drag.x + (event.clientX - drag.startX);
     view.y = drag.y + (event.clientY - drag.startY);
     graphApplyTransform(viewport, view);
   });
-  const endDrag = () => { drag = null; };
+  const endDrag = () => {
+    drag = null;
+    if (pointers.size <= 1) pointers.clear();
+  };
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('click', (event) => {
@@ -622,7 +924,7 @@ export function renderGraph(container, issues, byId) {
   svg.addEventListener('wheel', (event) => {
     event.preventDefault();
     const rect = svg.getBoundingClientRect();
-    graphZoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
+    zoom(viewport, view, event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false });
   svg.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 96 : 24;
@@ -631,9 +933,9 @@ export function renderGraph(container, issues, byId) {
       case 'ArrowRight': event.preventDefault(); panBy(-step, 0); break;
       case 'ArrowUp': event.preventDefault(); panBy(0, step); break;
       case 'ArrowDown': event.preventDefault(); panBy(0, -step); break;
-      case '+': case '=': event.preventDefault(); graphZoom(viewport, view, 1.1, 0, 0); break;
-      case '-': case '_': event.preventDefault(); graphZoom(viewport, view, 1 / 1.1, 0, 0); break;
-      case '0': event.preventDefault(); view.x = 0; view.y = 0; view.k = 1; graphApplyTransform(viewport, view); break;
+      case '+': case '=': event.preventDefault(); zoom(viewport, view, 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); break;
+      case '-': case '_': event.preventDefault(); zoom(viewport, view, 1 / 1.1, canvas.clientWidth / 2, canvas.clientHeight / 2); break;
+      case '0': event.preventDefault(); fit(true); break;
       default: break;
     }
   });
@@ -641,11 +943,12 @@ export function renderGraph(container, issues, byId) {
 
   const legend = document.createElement('div');
   legend.className = 'graph-legend';
-  legend.setAttribute('aria-hidden', 'true');
+  legend.setAttribute('role', 'img');
+  legend.setAttribute('aria-label', 'Edge kinds: blocked by, parent-child, related');
   for (const [swatchClass, label] of [
-    ['graph-legend-swatch-blocking', 'blocks'],
-    ['graph-legend-swatch-parent-child', 'parent-child'],
-    ['graph-legend-swatch-related', 'related'],
+    ['graph-legend-swatch-blocking', 'Blocked by'],
+    ['graph-legend-swatch-parent-child', 'Child of'],
+    ['graph-legend-swatch-related', 'Related'],
   ]) {
     const item = document.createElement('span');
     item.className = 'graph-legend-item';
@@ -654,34 +957,66 @@ export function renderGraph(container, issues, byId) {
     item.append(swatch, document.createTextNode(label));
     legend.append(item);
   }
-  canvas.append(legend);
+  // A static row below the canvas, never an overlay on the nodes.
+  container.append(legend);
 
+  const restored = Boolean(state.graphView && state.graphViewKey === viewKey);
   fit();
+  syncZoom();
+  // The first fit can run before the flex layout settles (the canvas
+  // height grows as the page lays out), leaving the nodes top-aligned.
+  // Refit once, on the next frame, only when this render did not
+  // restore a saved view — a user's pan is never reset.
+  if (!restored && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { fit(true); syncZoom(); });
+  }
 }
 
-function showFetchError(container, error) {
-  let banner = container.querySelector('.fetch-error');
+function showFetchError(error) {
+  // Above the views in the page column, so it shows whichever view is
+  // active — not only the board.
+  const host = document.querySelector?.('.page') ?? document.body;
+  let banner = host.querySelector?.('.fetch-error');
   if (!banner) {
     banner = document.createElement('p');
     banner.className = 'fetch-error';
     banner.setAttribute('role', 'alert');
-    container.prepend(banner);
+    host.prepend(banner);
   }
-  banner.textContent = error?.status === 502
-    ? 'The tracker could not be reached.'
-    : 'Could not load issues.';
+  banner.replaceChildren();
+  const message = document.createElement('span');
+  const status = error?.status;
+  if (!state.loaded) {
+    message.textContent = 'Could not load issues. Check your connection and try again.';
+  } else {
+    message.textContent = (status === 502 || status === undefined)
+      ? 'The tracker could not be reached. Showing the last loaded issues.'
+      : status >= 500
+        ? 'The tracker returned an error. Showing the last loaded issues.'
+        : 'Could not load issues. Showing the last loaded issues.';
+  }
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn';
+  retry.textContent = 'Retry';
+  retry.addEventListener('click', () => { void load(); });
+  banner.append(message, retry);
 }
 
-function clearFetchError(container) {
-  container.querySelector('.fetch-error')?.remove();
+function clearFetchError() {
+  document.querySelector?.('.page .fetch-error')?.remove();
 }
 
 const state = {
   api: new BoardApi(),
   issues: [],
+  loaded: false,
+  lastUpdated: undefined,
+  signedIn: false,
+  loadFailed: false,
   byId: new Map(),
-  filters: { q: '', status: '', type: '', epic: '' },
-  graph: { scope: '', liveOnly: false, spotlight: false, focusId: null },
+  filters: { q: '', status: '', type: '', priority: '', epic: '' },
+  graph: { scope: '', liveOnly: false, spotlight: false, focusId: null, scopeTouched: false },
   view: 'board',
   drawerId: undefined,
 };
@@ -692,6 +1027,7 @@ function currentFilters() {
     q: read('search'),
     status: read('filter-status'),
     type: read('filter-type'),
+    priority: read('filter-priority'),
     epic: read('filter-epic'),
   };
 }
@@ -727,14 +1063,19 @@ function populateFilters() {
   const statuses = [...new Set(state.issues.map((i) => i.status).filter(present))];
   state.filters.status = populateSelect(
     document.getElementById('filter-status'),
-    statuses.map((value) => ({ value })),
+    statusFilterOptions(statuses),
     state.filters.status,
   );
   const types = [...new Set(state.issues.map((i) => i.issue_type ?? i.type).filter(present))];
   state.filters.type = populateSelect(
     document.getElementById('filter-type'),
-    types.map((value) => ({ value })),
+    types.map((value) => ({ value, text: typeLabel(value) })),
     state.filters.type,
+  );
+  state.filters.priority = populateSelect(
+    document.getElementById('filter-priority'),
+    [0, 1, 2, 3, 4].map((value) => ({ value: String(value), text: priorityLabel(value) })),
+    state.filters.priority,
   );
   const epics = state.issues.filter((i) => (i.issue_type ?? i.type) === 'epic');
   state.filters.epic = populateSelect(
@@ -745,33 +1086,70 @@ function populateFilters() {
 }
 
 function render() {
+  // Preserve keyboard focus across the full rebuild: remember the
+  // focused control/card, then focus its replacement.
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const focusKey = active instanceof Element
+    ? (active.id ? `#${CSS.escape(active.id)}`
+      : active.dataset?.id ? `.card[data-id="${CSS.escape(active.dataset.id)}"], .graph-node[data-id="${CSS.escape(active.dataset.id)}"]`
+      : null)
+    : null;
   populateFilters();
   const container = document.getElementById('board');
   if (container) {
     clearFetchError(container);
-    renderBoard(container, state.issues, state.byId, state.filters);
+    if (!state.loaded) {
+      container.replaceChildren(emptyState(state.loadFailed ? 'Could not load issues' : 'Loading issues…'));
+    } else {
+      renderBoard(container, state.issues, state.byId, state.filters);
+    }
   }
   const graphContainer = document.getElementById('graph');
-  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
+  if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   const needsYouContainer = document.getElementById('needs-you');
   if (needsYouContainer) renderNeedsYou(needsYouContainer, state.issues, state.byId);
   const count = document.getElementById('needs-you-count');
-  if (count) count.textContent = String(needsYouCount(state.issues, state.byId));
+  if (count) {
+    const n = needsYouCount(state.issues, state.byId);
+    count.textContent = String(n);
+    count.classList.toggle('has-items', n > 0);
+  }
+  if (focusKey) {
+    const replacement = document.querySelector(focusKey);
+    if (replacement && replacement !== active) replacement.focus({ preventScroll: true });
+  }
 }
 
 async function load() {
+  const refreshButton = document.getElementById('refresh');
+  const updated = document.getElementById('last-updated');
+  if (refreshButton) refreshButton.disabled = true;
+  if (updated) updated.textContent = 'Updating…';
   try {
     const result = await state.api.list();
     const issues = Array.isArray(result) ? result : result?.issues ?? [];
     state.issues = issues;
     state.byId = new Map(issues.map((issue) => [issue.id, issue]));
+    state.loaded = true;
+    state.lastUpdated = new Date();
+    if (updated) updated.textContent = `Updated ${state.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     render();
     return true;
   } catch (error) {
-    // Keep the previous list; only report the failure.
-    const container = document.getElementById('board');
-    if (container) showFetchError(container, error);
+    // Keep the previous list; only report the failure. On the first
+    // load there is nothing to keep, so the Loading state gives way
+    // to the error state instead of spinning forever.
+    state.loadFailed = !state.loaded;
+    if (updated) {
+      updated.textContent = state.lastUpdated
+        ? `Update failed — last updated ${state.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '';
+    }
+    render();
+    showFetchError(error);
     return false;
+  } finally {
+    if (refreshButton) refreshButton.disabled = false;
   }
 }
 
@@ -816,18 +1194,27 @@ export function dropAction(columnId, issue) {
   return null;
 }
 
+// One option per read-surface word: `ready` writes `open` (the
+// dropStatus precedent), so Open and Ready are never separate choices
+// in the UI. `blocked` is deliberately absent: it is derived from open
+// blockers, never written. A derived status shows display-only, like
+// `closed`.
 export const DRAWER_STATUSES = Object.freeze([
-  'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review',
+  { value: 'open', label: 'Ready' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'deferred', label: 'Backlog' },
+  { value: 'pinned', label: 'Pinned' },
+  { value: 'review', label: 'In review' },
 ]);
 
 // The drawer status select's options: a current status that is not in
 // DRAWER_STATUSES (e.g. `closed`, or an unknown status) is prepended
 // as a display-only option so the select is never blank; patchBody
-// still refuses to send `closed`.
+// still refuses to send `closed`. A stored `ready` is the Ready option.
 export function drawerStatusOptions(current) {
-  const options = DRAWER_STATUSES.map((value) => ({ value, displayOnly: false }));
-  if (present(current) && !DRAWER_STATUSES.includes(String(current))) {
-    return [{ value: String(current), displayOnly: true }, ...options];
+  const options = DRAWER_STATUSES.map((entry) => ({ ...entry, displayOnly: false }));
+  if (present(current) && String(current) !== 'ready' && !DRAWER_STATUSES.some((entry) => entry.value === String(current))) {
+    return [{ value: String(current), label: displayStatus(current), displayOnly: true }, ...options];
   }
   return options;
 }
@@ -882,7 +1269,8 @@ export function patchBody(changes, current) {
   if (!changes || typeof changes !== 'object') return body;
   if (present(changes.status) && changes.status !== 'closed') {
     const currentStatus = current === undefined ? undefined : (current.status ?? 'open');
-    if (currentStatus === undefined || changes.status !== currentStatus) body.status = changes.status;
+    const sameStatus = (a, b) => (a === 'ready' ? 'open' : a) === (b === 'ready' ? 'open' : b);
+    if (currentStatus === undefined || !sameStatus(changes.status, currentStatus)) body.status = changes.status;
   }
   if (changes.labels !== undefined) {
     if (current === undefined || !labelsEqual(changes.labels, current.labels)) body.labels = changes.labels;
@@ -892,6 +1280,27 @@ export function patchBody(changes, current) {
     if (currentAssignee === undefined || changes.assignee !== currentAssignee) body.assignee = changes.assignee;
   }
   return body;
+}
+
+// A datalist of values already in the loaded list, so assignee and
+// label fields suggest without forbidding free text.
+function suggestionList(id, values) {
+  const list = document.createElement('datalist');
+  list.id = id;
+  for (const value of values) {
+    const option = document.createElement('option');
+    option.value = value;
+    list.append(option);
+  }
+  return list;
+}
+
+function assigneeSuggestions() {
+  return [...new Set((state.issues ?? []).map((issue) => issue?.assignee ?? issue?.owner).filter((value) => typeof value === 'string' && value))].sort();
+}
+
+function labelSuggestions() {
+  return [...new Set((state.issues ?? []).flatMap((issue) => Array.isArray(issue?.labels) ? issue.labels : []))].sort();
 }
 
 // The POST /api/issues body from raw form values: exactly the contract's
@@ -916,8 +1325,11 @@ export function createBody(values) {
 }
 
 function defaultPendingStorage() {
-  if (typeof globalThis.sessionStorage !== 'undefined' && globalThis.sessionStorage) {
-    return globalThis.sessionStorage;
+  // localStorage survives a tab close, so a "change waiting" promise
+  // holds after it; sessionStorage was the fallback of last resort.
+  for (const name of ['localStorage', 'sessionStorage']) {
+    const store = globalThis[name];
+    if (store) return store;
   }
   const data = new Map();
   return {
@@ -941,9 +1353,46 @@ function noticeElement(className) {
     el = document.createElement('p');
     el.className = className;
     el.setAttribute('role', 'alert');
-    document.body.prepend(el);
+    // Inside the page column, above the views, not above the header.
+    (document.querySelector('.page') ?? document.body).prepend(el);
   }
   return el;
+}
+
+const ACTION_SUCCESS = {
+  create: 'Issue created.',
+  update: 'Saved.',
+  close: 'Issue closed.',
+};
+
+function showActionSuccess(action, undo) {
+  const text = ACTION_SUCCESS[action?.kind];
+  if (!text) return;
+  const el = noticeElement('action-success');
+  if (!el) return;
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = text;
+  el.append(message);
+  if (undo?.apply) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = 'Undo';
+    button.addEventListener('click', async () => {
+      el.remove();
+      await undo.apply();
+    });
+    el.append(button);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'btn';
+    dismiss.textContent = 'Dismiss';
+    dismiss.addEventListener('click', () => removeNotice('action-success'));
+    el.append(dismiss);
+  } else {
+    setTimeout(() => removeNotice('action-success'), 4000);
+  }
 }
 
 function removeNotice(className) {
@@ -951,9 +1400,40 @@ function removeNotice(className) {
   document.querySelector(`.${className}`)?.remove();
 }
 
-function showActionError(text) {
-  const el = noticeElement('action-error');
-  if (el) el.textContent = text;
+// Errors land inside the drawer or sheet that produced them (so they
+// are visible while it is open), or in the page column when there is
+// no such surface. Dismissable; focused when rendered in a surface.
+// A `note` tone (no-op saves, same-column drops) is green and fades.
+function showActionError(text, target, tone = 'error') {
+  if (typeof document === 'undefined') return;
+  const className = tone === 'note' ? 'action-note' : 'action-error';
+  const parent = target ?? document.querySelector('.page') ?? document.body;
+  if (!parent) return;
+  let el = target
+    ? target.querySelector(`:scope > .${className}`)
+    : document.querySelector(`.${className}`);
+  if (!el) {
+    el = document.createElement('p');
+    el.className = className;
+    if (tone === 'error') el.setAttribute('role', 'alert');
+    parent.prepend(el);
+  }
+  el.replaceChildren();
+  const message = document.createElement('span');
+  message.textContent = text;
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'btn';
+  dismiss.textContent = 'Dismiss';
+  dismiss.setAttribute('aria-label', tone === 'note' ? 'Dismiss message' : 'Dismiss error');
+  dismiss.addEventListener('click', () => el.remove());
+  el.append(message, dismiss);
+  if (tone === 'note') {
+    setTimeout(() => el.remove(), 4000);
+  } else {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  }
 }
 
 function showSignInPrompt() {
@@ -973,7 +1453,7 @@ function showSignInPrompt() {
     el.append(link);
   } else {
     const hint = document.createElement('span');
-    hint.textContent = 'Sign in through Cloudflare Access and return.';
+    hint.textContent = '1. Open this board’s main address in your browser — Cloudflare Access will ask you to sign in with GitHub. 2. Come back here and press Retry.';
     el.append(hint);
   }
 }
@@ -989,7 +1469,7 @@ function showPendingBanner(storage) {
   if (!el) return;
   el.replaceChildren();
   const message = document.createElement('span');
-  message.textContent = 'You have a change waiting. ';
+  message.textContent = `You have a change waiting: ${describePending(pending)}.${pendingCount(storage ?? pendingStorage(state.api, {})) > 1 ? ' More are queued behind it.' : ''} `;
   el.append(message);
   const retry = document.createElement('button');
   retry.type = 'button';
@@ -1000,6 +1480,35 @@ function showPendingBanner(storage) {
     showPendingBanner(storage);
   });
   el.append(retry);
+  const discard = document.createElement('button');
+  discard.type = 'button';
+  discard.className = 'btn';
+  discard.textContent = 'Discard';
+  let discardArmed = false;
+  discard.addEventListener('click', () => {
+    if (!discardArmed) {
+      discardArmed = true;
+      discard.textContent = 'Confirm discard';
+      discard.focus();
+      return;
+    }
+    clearPendingAction(storage ?? pendingStorage(state.api, {}));
+    showPendingBanner(storage);
+  });
+  el.append(discard);
+}
+
+function syncSignInButton() {
+  if (typeof document === 'undefined') return;
+  const button = document.getElementById('signin');
+  if (button) button.textContent = state.signedIn ? 'Signed in' : 'Sign in';
+  try { sessionStorage.setItem('board-signed-in', state.signedIn ? '1' : ''); } catch { /* private mode */ }
+}
+
+function restoreSignInFlag() {
+  try {
+    if (sessionStorage.getItem('board-signed-in') === '1') { state.signedIn = true; syncSignInButton(); }
+  } catch { /* private mode */ }
 }
 
 // The shared write path for drag-and-drop, the drawer and the New form.
@@ -1009,61 +1518,123 @@ function showPendingBanner(storage) {
 // and reports that sign-in did not grant write access. On `422` the
 // server message is shown and nothing changes; on `502` the tracker is
 // reported unreachable.
+// How many changes are queued in storage (the pending queue).
+function pendingCount(storage) {
+  if (!storage || typeof storage.getItem !== 'function') return 1;
+  try {
+    const parsed = JSON.parse(storage.getItem('board-pending-action'));
+    return Array.isArray(parsed) ? parsed.length : (parsed ? 1 : 0);
+  } catch { return 1; }
+}
+
+// A plain-language name for a queued change, so the banner says what
+// is waiting instead of only that something is.
+export function describePending(action) {
+  if (!action || typeof action !== 'object') return 'a change';
+  const who = present(action.id) ? String(action.id) : 'an issue';
+  switch (action.kind) {
+    case 'create': return `create “${String(action.body?.title ?? 'an issue')}”`;
+    case 'close': return `close ${who}`;
+    case 'update': return present(action.body?.status) ? `move ${who} to ${displayStatus(action.body.status)}` : `update ${who}`;
+    default: return 'a change';
+  }
+}
+
 export async function performAction(action, options = {}) {
-  if (!action || typeof action.kind !== 'string') return;
+  if (!action || typeof action.kind !== 'string') return false;
   const api = options.api ?? state.api;
   const storage = pendingStorage(api, options);
   const isRetry = options.isRetry ?? false;
   const refresh = options.refresh ?? refreshAfterWrite;
+  const errorTarget = options.errorTarget ?? null;
+  let result;
   try {
     switch (action.kind) {
       case 'create':
-        await api.create(action.body);
+        result = await api.create(action.body);
         break;
       case 'update':
-        if (action.id === undefined || action.id === null) return;
-        await api.update(action.id, action.body);
+        if (action.id === undefined || action.id === null) return false;
+        result = await api.update(action.id, action.body);
         break;
       case 'close':
-        if (action.id === undefined || action.id === null) return;
-        await api.close(action.id, action.body?.reason);
+        if (action.id === undefined || action.id === null) return false;
+        result = await api.close(action.id, action.body?.reason);
         break;
       default:
-        return;
+        return false;
     }
   } catch (error) {
     if (isSignInNeeded(error)) {
+      state.signedIn = false;
+      syncSignInButton();
       if (isRetry) {
         clearPendingAction(storage);
         removeNotice('pending-banner');
-        showActionError('Sign-in did not grant write access.');
+        showActionError('Sign-in did not grant write access.', errorTarget);
       } else {
         storePendingAction(storage, action);
         showSignInPrompt();
+        showPendingBanner(storage);
+        if (errorTarget) {
+          showActionError('Sign in with GitHub to make changes. Your change is saved and will retry after sign-in.', errorTarget);
+        }
       }
-      return;
+      return false;
     }
     if (error instanceof ApiError && error.status === 422) {
-      showActionError(error.message);
-      return;
+      showActionError(error.message, errorTarget);
+      return false;
     }
-    if (error instanceof ApiError && error.status === 502) {
-      showActionError('The tracker could not be reached.');
-      return;
-    }
-    if (error instanceof ApiError) {
-      showActionError(error.message);
-      return;
-    }
-    showActionError('The tracker could not be reached.');
-    return;
+    // Any other status gets plain language; server text is kept only
+    // for 422, where it names the field that failed.
+    const status = error instanceof ApiError ? error.status : undefined;
+    showActionError(
+      status === 403 ? 'You do not have permission to change this.'
+        : status === 404 ? 'Issue not found.'
+        : status === 409 ? 'The tracker changed since you loaded it. Refresh and try again.'
+        : status >= 500 ? 'The tracker returned an error. Try again.'
+        : 'The tracker could not be reached. Try again.',
+      errorTarget);
+    return false;
   }
   if (isRetry || JSON.stringify(takePendingAction(storage)) === JSON.stringify(action)) {
     clearPendingAction(storage);
   }
   removeNotice('signin-prompt');
   removeNotice('pending-banner');
+  state.signedIn = true;
+  syncSignInButton();
+  const undo = options.undo ?? (typeof options.undoFactory === 'function' ? options.undoFactory(result) : undefined);
+  showActionSuccess(action, undo);
   await refresh();
+  return result ?? true;
+}
+
+const DEP_KIND_LABELS = {
+  'parent-child': 'Child of',
+  blocks: 'Blocked by',
+  'conditional-blocks': 'Conditionally blocked by',
+  'waits-for': 'Waits for',
+  related: 'Related to',
+  'relates-to': 'Related to',
+  'discovered-from': 'Discovered from',
+};
+
+export function depKindLabel(kind) {
+  if (!present(kind)) return 'Depends on';
+  return DEP_KIND_LABELS[kind] ?? String(kind);
+}
+
+export function relativeTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  if (days < 0) return date.toLocaleDateString();
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  return date.toLocaleDateString();
 }
 
 function drawerRow(label, value) {
@@ -1105,8 +1676,10 @@ async function refreshDrawerAndBoard() {
 
 async function fetchDrawer(id) {
   try {
-    const issue = await state.api.show(id);
-    renderDrawer(issue);
+    const result = await state.api.show(id);
+    // `bd show --json` returns an array of one issue; the Worker may
+    // return the object directly. Render the issue, never the array.
+    renderDrawer(Array.isArray(result) ? result[0] : result?.issues?.[0] ?? result);
     return true;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -1114,13 +1687,35 @@ async function fetchDrawer(id) {
       const drawer = document.getElementById('drawer');
       if (drawer) drawer.hidden = true;
       showActionError('Issue not found.');
-    } else if (error instanceof ApiError) {
-      showActionError(error.message);
     } else {
-      showActionError('The tracker could not be reached.');
+      showActionError('The tracker could not be reached. Try again.');
     }
     return false;
   }
+}
+
+function renderDrawerLoading(id) {
+  const drawer = document.getElementById('drawer');
+  if (!drawer) return;
+  state.drawerId = id;
+  drawer.replaceChildren();
+  drawer.hidden = false;
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-modal', 'true');
+  drawer.setAttribute('aria-labelledby', 'drawer-heading');
+  const head = document.createElement('div');
+  head.className = 'drawer-head';
+  const heading = document.createElement('h2');
+  heading.id = 'drawer-heading';
+  heading.textContent = 'Loading issue…';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn';
+  close.textContent = 'Close';
+  close.setAttribute('aria-label', 'Close drawer');
+  close.addEventListener('click', closeOverlays);
+  head.append(heading, close);
+  drawer.append(head);
 }
 
 export async function openDrawer(id) {
@@ -1129,6 +1724,7 @@ export async function openDrawer(id) {
     state.invoker = document.activeElement;
   }
   state.drawerId = id;
+  renderDrawerLoading(id);
   await fetchDrawer(id);
 }
 
@@ -1139,33 +1735,47 @@ function renderDrawer(issue) {
   const wasHidden = drawer.hidden;
   drawer.replaceChildren();
   drawer.hidden = false;
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-modal', 'true');
+  drawer.setAttribute('aria-labelledby', 'drawer-heading');
 
   const head = document.createElement('div');
   head.className = 'drawer-head';
   const heading = document.createElement('h2');
+  heading.id = 'drawer-heading';
   heading.textContent = issue?.title ?? '';
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'btn';
-  close.textContent = 'Close drawer';
+  close.textContent = 'Close';
+  close.setAttribute('aria-label', 'Close drawer');
   close.addEventListener('click', closeOverlays);
   head.append(heading, close);
   drawer.append(head);
 
+  const isGate = (issue?.issue_type ?? issue?.type) === 'gate'
+    || (Array.isArray(issue?.labels) && issue.labels.some((label) => label === 'needs-human' || label === 'human'));
+  if (isGate) {
+    const banner = document.createElement('p');
+    banner.className = 'drawer-gate-note';
+    banner.textContent = 'This needs a human decision in a factory run — an automated build session that pauses for a person. The board shows it; it cannot decide it. Ask the operator to decide it in the factory run; flagging it here does not pause the build.';
+    drawer.append(banner);
+  }
+
   const type = issue?.issue_type ?? issue?.type;
   if (present(issue?.id)) drawer.append(drawerRow('ID', issue.id));
-  if (present(type)) drawer.append(drawerRow('Type', type));
-  if (present(issue?.status)) drawer.append(drawerRow('Status', issue.status));
-  if (present(issue?.priority)) drawer.append(drawerRow('Priority', `P${issue.priority}`));
+  if (present(type)) drawer.append(drawerRow('Type', typeLabel(type)));
+  if (present(issue?.status)) drawer.append(drawerRow('Status', displayStatus(issue.status)));
+  if (present(issue?.priority)) drawer.append(drawerRow('Priority', priorityLabel(issue.priority)));
   if (present(issue?.assignee ?? issue?.owner)) drawer.append(drawerRow('Assignee', issue.assignee ?? issue.owner));
   if (present(issue?.created_by)) drawer.append(drawerRow('Created by', issue.created_by));
   if (present(issue?.description)) drawer.append(drawerRow('Description', issue.description));
   if (present(issue?.notes)) drawer.append(drawerRow('Notes', issue.notes));
   if (Array.isArray(issue?.labels) && issue.labels.length) drawer.append(drawerRow('Labels', issue.labels.join(', ')));
-  if (present(issue?.created_at)) drawer.append(drawerRow('Created', issue.created_at));
-  if (present(issue?.updated_at)) drawer.append(drawerRow('Updated', issue.updated_at));
-  if (present(issue?.started_at)) drawer.append(drawerRow('Started', issue.started_at));
-  if (present(issue?.closed_at)) drawer.append(drawerRow('Closed', issue.closed_at));
+  if (present(issue?.created_at)) drawer.append(drawerRow('Created', relativeTime(issue.created_at)));
+  if (present(issue?.updated_at)) drawer.append(drawerRow('Updated', relativeTime(issue.updated_at)));
+  if (present(issue?.started_at)) drawer.append(drawerRow('Started', relativeTime(issue.started_at)));
+  if (present(issue?.closed_at)) drawer.append(drawerRow('Closed', relativeTime(issue.closed_at)));
   const { closeReason } = drawerFields(issue);
   if (present(closeReason)) drawer.append(drawerRow('Close reason', closeReason));
 
@@ -1176,7 +1786,7 @@ function renderDrawer(issue) {
     drawer.append(headingEl);
     for (const dep of blockers) {
       const label = present(dep.targetTitle) ? `${dep.targetId} (${dep.targetTitle})` : String(dep.targetId);
-      drawer.append(drawerRow(present(dep.kind) ? String(dep.kind) : 'depends on', label));
+      drawer.append(drawerRow(depKindLabel(dep.kind), label));
     }
   }
 
@@ -1188,16 +1798,22 @@ function renderDrawer(issue) {
   for (const entry of drawerStatusOptions(issue?.status)) {
     const option = document.createElement('option');
     option.value = entry.value;
-    option.textContent = entry.value;
+    option.textContent = entry.label ?? displayStatus(entry.value);
     if (entry.displayOnly) option.disabled = true;
     statusSelect.append(option);
   }
-  statusSelect.value = present(issue?.status) ? String(issue.status) : 'open';
-  editForm.append(field('Status', statusSelect));
+  statusSelect.value = present(issue?.status) && !['ready', 'hooked'].includes(issue.status) ? String(issue.status) : (issue?.status === 'hooked' ? 'in_progress' : 'open');
+  editForm.append(field('Move to', statusSelect));
   const labelsInput = textInput('drawer-labels', Array.isArray(issue?.labels) ? issue.labels.join(', ') : '', 'Comma-separated labels');
-  editForm.append(field('Labels', labelsInput));
+  labelsInput.setAttribute('list', 'drawer-label-suggestions');
+  editForm.append(field('Labels', labelsInput), suggestionList('drawer-label-suggestions', labelSuggestions()));
   const assigneeInput = textInput('drawer-assignee', issue?.assignee ?? issue?.owner, 'Assignee');
-  editForm.append(field('Assignee', assigneeInput));
+  assigneeInput.setAttribute('list', 'drawer-assignee-suggestions');
+  editForm.append(field('Assignee', assigneeInput), suggestionList('drawer-assignee-suggestions', assigneeSuggestions()));
+  const moveHint = document.createElement('p');
+  moveHint.className = 'graph-check-hint';
+  moveHint.textContent = 'Blocked is derived from open blockers — it cannot be chosen.';
+  editForm.append(moveHint);
   const save = document.createElement('button');
   save.type = 'submit';
   save.className = 'btn btn-primary';
@@ -1210,29 +1826,88 @@ function renderDrawer(issue) {
       { status: statusSelect.value, labels, assignee: assigneeInput.value },
       { status: issue?.status, labels: Array.isArray(issue?.labels) ? issue.labels : undefined, assignee: issue?.assignee ?? issue?.owner },
     );
-    if (!Object.keys(body).length) return;
-    await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard });
+    if (!Object.keys(body).length) {
+      showActionError('No changes to save.', drawer, 'note');
+      return;
+    }
+    save.disabled = true;
+    try {
+      const previous = {};
+      if ('status' in body) previous.status = issue?.status;
+      if ('labels' in body) previous.labels = Array.isArray(issue?.labels) ? [...issue.labels] : [];
+      if ('assignee' in body) previous.assignee = issue?.assignee ?? issue?.owner ?? '';
+      const undo = Object.keys(previous).length
+        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: previous }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) }
+        : undefined;
+      await performAction({ kind: 'update', id: issue.id, body }, { refresh: refreshDrawerAndBoard, errorTarget: drawer, undo });
+    } finally {
+      save.disabled = false;
+    }
   });
   drawer.append(editForm);
 
-  const closeSection = document.createElement('form');
-  closeSection.className = 'form';
-  const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
-  closeSection.append(field('Close reason', reasonInput));
-  const closeButton = document.createElement('button');
-  closeButton.type = 'submit';
-  closeButton.className = 'btn';
-  closeButton.textContent = 'Close issue';
-  closeSection.append(closeButton);
-  closeSection.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const reason = reasonInput.value.trim();
-    await performAction(
-      { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
-      { refresh: async () => { closeOverlays(); await load(); } },
-    );
-  });
-  drawer.append(closeSection);
+  if (issue?.status === 'closed') {
+    const reopen = document.createElement('button');
+    reopen.type = 'button';
+    reopen.className = 'btn';
+    reopen.textContent = 'Reopen issue';
+    reopen.addEventListener('click', async () => {
+      reopen.disabled = true;
+      try {
+        await performAction(
+          { kind: 'update', id: issue.id, body: { status: 'open' } },
+          { refresh: refreshDrawerAndBoard, errorTarget: drawer },
+        );
+      } finally {
+        reopen.disabled = false;
+      }
+    });
+    drawer.append(reopen);
+  } else {
+    const closeSection = document.createElement('form');
+    closeSection.className = 'form';
+    const reasonInput = textInput('drawer-close-reason', '', 'Reason (optional)');
+    closeSection.append(field('Close reason', reasonInput));
+    const closeButton = document.createElement('button');
+    closeButton.type = 'submit';
+    closeButton.className = 'btn';
+    closeButton.textContent = 'Close issue';
+    closeSection.append(closeButton);
+    const confirmNote = document.createElement('p');
+    confirmNote.className = 'small';
+    confirmNote.hidden = true;
+    confirmNote.textContent = `This closes ${issue.id}. You can reopen it from the drawer.`;
+    closeSection.append(confirmNote);
+    let armed = false;
+    closeSection.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      // Closing is one-way without a reopen, so the first submit only
+      // arms the confirmation, naming the issue and the consequence.
+      if (!armed) {
+        armed = true;
+        closeButton.textContent = `Confirm close ${issue.id}`;
+        confirmNote.hidden = false;
+        closeButton.focus();
+        return;
+      }
+      const reason = reasonInput.value.trim();
+      closeButton.disabled = true;
+      try {
+        // Keep the drawer open on the closed issue so Reopen is right
+        // there, instead of hiding the recovery behind a reopen.
+        await performAction(
+          { kind: 'close', id: issue.id, body: reason ? { reason } : {} },
+          {
+            refresh: refreshDrawerAndBoard, errorTarget: drawer,
+            undo: { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: 'open' } }, { refresh: refreshDrawerAndBoard, errorTarget: drawer }) },
+          },
+        );
+      } finally {
+        closeButton.disabled = false;
+      }
+    });
+    drawer.append(closeSection);
+  }
   if (wasHidden && typeof close.focus === 'function') close.focus();
 }
 
@@ -1240,24 +1915,53 @@ function renderNewForm() {
   const form = document.getElementById('new-form');
   if (!form || form.childElementCount) return;
   form.replaceChildren();
+  form.setAttribute('role', 'dialog');
+  form.setAttribute('aria-modal', 'true');
+  form.setAttribute('aria-labelledby', 'new-form-heading');
   const heading = document.createElement('h2');
+  heading.id = 'new-form-heading';
   heading.textContent = 'New issue';
-  form.append(heading);
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'btn';
+  cancel.textContent = 'Cancel';
+  cancel.addEventListener('click', closeOverlays);
+  form.append(heading, cancel);
   const body = document.createElement('form');
   body.className = 'form';
   const title = textInput('new-title', '', 'Title');
-  body.append(field('Title', title));
+  const titleError = document.createElement('p');
+  titleError.id = 'new-title-error';
+  titleError.className = 'field-error';
+  titleError.hidden = true;
+  titleError.textContent = 'A title is required.';
+  body.append(field('Title', title), titleError);
+  title.setAttribute('aria-describedby', titleError.id);
+  title.addEventListener('input', () => {
+    titleError.hidden = true;
+    title.removeAttribute('aria-invalid');
+  });
   const description = document.createElement('textarea');
   description.id = 'new-description';
   body.append(field('Description', description));
-  const type = textInput('new-type', '', 'Type');
+  const type = document.createElement('select');
+  type.id = 'new-type';
+  type.append(new Option('Choose type (optional)', ''));
+  for (const value of ['task', 'bug', 'feature', 'epic', 'chore', 'decision', 'spike', 'gate', 'story']) {
+    type.append(new Option(typeLabel(value), value));
+  }
   body.append(field('Type', type));
-  const priority = textInput('new-priority', '', 'Priority');
+  const priority = document.createElement('select');
+  priority.id = 'new-priority';
+  priority.append(new Option('Choose priority (optional)', ''));
+  for (const value of [0, 1, 2, 3, 4]) priority.append(new Option(priorityLabel(value), String(value)));
   body.append(field('Priority', priority));
   const labels = textInput('new-labels', '', 'Comma-separated labels');
-  body.append(field('Labels', labels));
+  labels.setAttribute('list', 'new-label-suggestions');
+  body.append(field('Labels', labels), suggestionList('new-label-suggestions', labelSuggestions()));
   const assignee = textInput('new-assignee', '', 'Assignee');
-  body.append(field('Assignee', assignee));
+  assignee.setAttribute('list', 'new-assignee-suggestions');
+  body.append(field('Assignee', assignee), suggestionList('new-assignee-suggestions', assigneeSuggestions()));
   const notes = document.createElement('textarea');
   notes.id = 'new-notes';
   body.append(field('Notes', notes));
@@ -1279,41 +1983,79 @@ function renderNewForm() {
     };
     const payload = createBody(values);
     if (!payload.title) {
-      showActionError('A title is required.');
+      titleError.hidden = false;
+      title.setAttribute('aria-invalid', 'true');
+      title.focus();
       return;
     }
+    title.removeAttribute('aria-invalid');
+    titleError.hidden = true;
+    submit.disabled = true;
     // The refresh runs only on success, so clearing here keeps the
     // entered values on 422/401 (performAction returns before refresh).
-    await performAction({ kind: 'create', body: payload }, {
-      refresh: async () => {
-        title.value = '';
-        description.value = '';
-        type.value = '';
-        priority.value = '';
-        labels.value = '';
-        assignee.value = '';
-        notes.value = '';
-        closeOverlays();
-        await load();
-      },
-    });
+    try {
+      await performAction({ kind: 'create', body: payload }, {
+        errorTarget: form,
+        undoFactory: (created) => {
+          const issue = Array.isArray(created) ? created[0] : created?.issues?.[0] ?? created;
+          return issue?.id ? { apply: () => performAction({ kind: 'close', id: issue.id, body: {} }) } : undefined;
+        },
+        refresh: async () => {
+          title.value = '';
+          description.value = '';
+          type.value = '';
+          priority.value = '';
+          labels.value = '';
+          assignee.value = '';
+          notes.value = '';
+          closeOverlays();
+          await load();
+        },
+      });
+    } finally {
+      submit.disabled = false;
+    }
   });
   form.append(body);
 }
 
+// The top bar controls the current view: the board's search and
+// filters on the board, the graph's scope and checkboxes on the
+// graph, and neither on Needs You (it is built unfiltered).
+export function viewControls(view) {
+  if (view === 'graph') return { board: false, graph: true };
+  if (view === 'needs-you') return { board: false, graph: false };
+  return { board: true, graph: false };
+}
+
+const VIEW_SUBTITLES = {
+  board: 'The company tracker. Guests read freely; sign in with GitHub to change anything.',
+  graph: 'How issues depend on each other. Read-only: scope to an epic to read the layers.',
+  'needs-you': 'Gates and flags waiting on a human decision. The board shows them; decisions happen in the factory run.',
+};
+
 function showView(view) {
   state.view = view;
+  const heading = document.querySelector('.page-head h1');
+  if (heading) heading.textContent = view === 'needs-you' ? 'Needs You' : view === 'graph' ? 'Graph' : 'Board';
+  const sub = document.getElementById('page-head-sub');
+  if (sub) sub.textContent = VIEW_SUBTITLES[view] ?? VIEW_SUBTITLES.board;
   for (const name of ['board', 'graph', 'needs-you']) {
     const section = document.getElementById(`view-${name}`);
     if (section) section.hidden = name !== view;
   }
+  const controls = viewControls(view);
+  const boardControls = document.getElementById('board-controls');
+  if (boardControls) boardControls.hidden = !controls.board;
+  const graphControls = document.getElementById('graph-controls');
+  if (graphControls) graphControls.hidden = !controls.graph;
   for (const button of document.querySelectorAll('.view-btn')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
   if (view === 'graph') {
     const graphContainer = document.getElementById('graph');
-    if (graphContainer) renderGraph(graphContainer, state.issues, state.byId);
+    if (graphContainer) renderGraph(graphContainer, state.issues, state.byId, document.getElementById('graph-controls'));
   }
 }
 
@@ -1335,7 +2077,7 @@ function openNew() {
 
 function closeOverlays() {
   state.drawerId = undefined;
-  for (const id of ['drawer', 'new-form']) {
+  for (const id of ['drawer', 'new-form', 'about-sheet']) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
   }
@@ -1343,6 +2085,34 @@ function closeOverlays() {
     state.invoker.focus();
   }
   state.invoker = undefined;
+}
+
+// Keep Tab inside an open dialog surface; Esc already closes it.
+function trapTab(container, event) {
+  if (event.key !== 'Tab') return;
+  const focusables = [...container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => !el.disabled && el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+
+// The toggle shows the mode it will switch to: moon while light (or
+// system-light), sun while dark.
+function syncThemeIcon() {
+  if (typeof BoardMode === 'undefined') return;
+  const saved = BoardMode.saved();
+  const dark = saved === 'dark' || (saved === 'system' && (globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false));
+  const use = document.querySelector('#theme-toggle use');
+  if (use) use.setAttribute('href', dark ? '#icon-sun' : '#icon-moon');
+  const button = document.getElementById('theme-toggle');
+  if (button) {
+    const next = saved === 'light' ? 'dark' : saved === 'dark' ? 'system' : (dark ? 'light' : 'dark');
+    button.setAttribute('aria-label', `Theme: ${saved}. Switch to ${next}.`);
+    button.title = `Theme: ${saved} — switch to ${next}`;
+  }
 }
 
 function toggleTheme() {
@@ -1354,6 +2124,7 @@ function toggleTheme() {
     const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     BoardMode.choose(systemDark ? 'light' : 'dark');
   }
+  syncThemeIcon();
 }
 
 function wire() {
@@ -1368,7 +2139,7 @@ function wire() {
       }, SEARCH_DEBOUNCE_MS);
     });
   }
-  for (const id of ['filter-status', 'filter-type', 'filter-epic']) {
+  for (const id of ['filter-status', 'filter-type', 'filter-priority', 'filter-epic']) {
     document.getElementById(id)?.addEventListener('change', () => {
       state.filters = currentFilters();
       render();
@@ -1392,20 +2163,87 @@ function wire() {
       if (section && event.relatedTarget instanceof Node && section.contains(event.relatedTarget)) return;
       section?.classList.remove('drop-target');
     });
+    const doneConfirm = document.getElementById('done-confirm');
+    const hideDoneConfirm = () => { if (doneConfirm) doneConfirm.hidden = true; };
+    document.getElementById('done-confirm-no')?.addEventListener('click', hideDoneConfirm);
+    document.getElementById('done-confirm-yes')?.addEventListener('click', async () => {
+      const pendingId = doneConfirm?.dataset.issueId;
+      hideDoneConfirm();
+      if (pendingId) {
+        await performAction(
+          { kind: 'close', id: pendingId, body: {}, target: 'done' },
+          { undo: { apply: () => performAction({ kind: 'update', id: pendingId, body: { status: 'open' } }) } },
+        );
+      }
+    });
     boardEl.addEventListener('drop', async (event) => {
       const section = dropSection(event);
-      if (!section || !isDroppableColumn(section.dataset.column)) return;
+      if (!section) return;
       event.preventDefault();
       section.classList.remove('drop-target');
+      if (!isDroppableColumn(section.dataset.column)) {
+        hideDoneConfirm();
+        showActionError(section.dataset.column === 'blocked'
+          ? 'Blocked is derived from open blockers and cannot be dropped on.'
+          : 'That column cannot be dropped on.');
+        return;
+      }
       const id = event.dataTransfer?.getData('text/plain') ?? '';
       const issue = state.issues.find((entry) => String(entry.id) === id);
       if (!issue) return;
       const action = dropAction(section.dataset.column, issue);
-      if (!action) return;
-      await performAction({ ...action, id: issue.id, target: section.dataset.column });
+      if (!action) {
+        // Same column (or a status the drop cannot write): say so
+        // instead of returning silently.
+        const name = COLUMNS.find((column) => column.id === section.dataset.column)?.name ?? section.dataset.column;
+        showActionError(`Already in ${name}.`, null, 'note');
+        return;
+      }
+      if (action.kind === 'close') {
+        // Done closes, the drawer Close's rule: ask first, naming it.
+        if (doneConfirm) {
+          doneConfirm.dataset.issueId = String(issue.id);
+          document.getElementById('done-confirm-text').textContent =
+            `Close ${issue.id} and move it to Done?`;
+          doneConfirm.hidden = false;
+          document.getElementById('done-confirm-yes')?.focus();
+        }
+        return;
+      }
+      hideDoneConfirm();
+      const undo = action.kind === 'update' && present(action.body?.status) && action.body.status !== issue.status
+        ? { apply: () => performAction({ kind: 'update', id: issue.id, body: { status: issue.status } }) }
+        : undefined;
+      await performAction({ ...action, id: issue.id, target: section.dataset.column }, { undo });
     });
   }
+  document.getElementById('clear-filters')?.addEventListener('click', clearFilters);
+  document.getElementById('done-toggle')?.addEventListener('click', () => {
+    state.showDone = !state.showDone;
+    render();
+  });
+  restoreSignInFlag();
   showPendingBanner();
+  document.getElementById('signin')?.addEventListener('click', () => {
+    const url = document.documentElement?.getAttribute('data-signin-url') ?? '';
+    if (url) { window.location.assign(url); return; }
+    showSignInPrompt();
+  });
+  document.getElementById('about-link')?.addEventListener('click', () => {
+    const sheet = document.getElementById('about-sheet');
+    const body = document.getElementById('about-sheet-body');
+    const about = document.getElementById('about');
+    if (sheet && body && about) {
+      body.replaceChildren(...[...about.querySelectorAll('p')].map((node) => node.cloneNode(true)));
+      sheet.hidden = false;
+      document.getElementById('about-close')?.focus();
+    }
+  });
+  document.getElementById('about-close')?.addEventListener('click', () => {
+    const sheet = document.getElementById('about-sheet');
+    if (sheet) sheet.hidden = true;
+    document.getElementById('about-link')?.focus();
+  });
   document.getElementById('refresh')?.addEventListener('click', () => { void load(); });
   document.getElementById('new-issue')?.addEventListener('click', openNew);
   document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
@@ -1416,15 +2254,37 @@ function wire() {
     const target = event.target;
     const typing = target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
     if (event.key === 'Escape') {
+      document.getElementById('done-confirm')?.setAttribute('hidden', '');
       closeOverlays();
+      return;
+    }
+    if (event.key === 'Tab') {
+      for (const id of ['drawer', 'new-form', 'about-sheet']) {
+        const overlay = document.getElementById(id);
+        if (overlay && !overlay.hidden && overlay.contains(document.activeElement)) {
+          trapTab(overlay, event);
+          return;
+        }
+      }
       return;
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === '/') {
+      if (document.getElementById('board-controls')?.hidden) return;
       event.preventDefault();
       document.getElementById('search')?.focus();
     } else if (event.key === 'n') {
       openNew();
+    } else if (event.key === '1') {
+      showView('board');
+    } else if (event.key === '2') {
+      showView('graph');
+    } else if (event.key === '3') {
+      showView('needs-you');
+    } else if (event.key === 'r') {
+      void load();
+    } else if (event.key === 't') {
+      toggleTheme();
     }
   });
   const needsYouContainer = document.getElementById('needs-you');
@@ -1435,8 +2295,19 @@ function wire() {
 
 function init() {
   wire();
+  syncThemeIcon();
+  render();
   void load();
-  setInterval(() => { void load(); }, REFRESH_INTERVAL_MS);
+  setInterval(() => {
+    // Do not yank the board out from under an open drawer or New form,
+    // or while the user is focused inside the board, graph or filters.
+    if (document.getElementById('drawer')?.hidden === false
+      || document.getElementById('new-form')?.hidden === false) return;
+    const active = document.activeElement;
+    if (active instanceof Element
+      && active.closest('#board, .graph-canvas, .bar, .sidebar')) return;
+    void load();
+  }, REFRESH_INTERVAL_MS);
 }
 
 if (typeof document !== 'undefined') {

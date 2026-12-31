@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REFRESH_INTERVAL_MS, cardModel, drawerStatusOptions, effectiveStatus, groupByColumn, statusTone, syncFilterValue } from '../js/page.js';
+import { REFRESH_INTERVAL_MS, cardModel, depKindLabel, displayStatus, drawerStatusOptions, effectiveStatus, groupByColumn, mergeEmptyRails, priorityLabel, relativeTime, statusFilterOptions, statusLabel, statusTone, syncFilterValue, typeLabel, viewControls, graphViewKey } from '../js/page.js';
 
 function issue(overrides = {}) {
   return { id: 'ou-1', title: 'First issue', status: 'open', ...overrides };
@@ -71,6 +71,99 @@ test('the periodic refresh interval is 60 seconds', () => {
   assert.equal(REFRESH_INTERVAL_MS, 60_000);
 });
 
+test('statusLabel renders human status words and falls back to the raw value', () => {
+  assert.equal(statusLabel('in_progress'), 'In progress');
+  assert.equal(statusLabel('open'), 'Open');
+  assert.equal(statusLabel('closed'), 'Closed');
+  assert.equal(statusLabel('weird-status'), 'weird-status');
+  assert.equal(statusLabel(undefined), '');
+});
+
+test('graphViewKey changes with scope, liveOnly or the node bounds, not with node order', () => {
+  const nodes = [{ x: 0, y: 0, width: 170, height: 100 }, { x: 270, y: 0, width: 170, height: 100 }];
+  const base = graphViewKey(nodes, { scope: '', liveOnly: false });
+  assert.equal(graphViewKey([...nodes].reverse(), { scope: '', liveOnly: false }), base);
+  assert.notEqual(graphViewKey(nodes, { scope: 'ou-1', liveOnly: false }), base);
+  assert.notEqual(graphViewKey(nodes, { scope: '', liveOnly: true }), base);
+  assert.notEqual(graphViewKey(nodes.slice(0, 1), { scope: '', liveOnly: false }), base);
+});
+
+test('depKindLabel renders human dependency kinds', () => {
+  assert.equal(depKindLabel('blocks'), 'Blocked by');
+  assert.equal(depKindLabel('parent-child'), 'Child of');
+  assert.equal(depKindLabel('unknown-kind'), 'unknown-kind');
+  assert.equal(depKindLabel(undefined), 'Depends on');
+});
+
+test('relativeTime renders recent dates in words', () => {
+  assert.equal(relativeTime(new Date().toISOString()), 'today');
+  assert.equal(relativeTime(new Date(Date.now() - 86_400_000).toISOString()), 'yesterday');
+  assert.equal(relativeTime(new Date(Date.now() - 5 * 86_400_000).toISOString()), '5 days ago');
+  assert.equal(relativeTime('not-a-date'), 'not-a-date');
+});
+
+test('mergeEmptyRails merges two or more empty side rails into one Other', () => {
+  const groups = new Map([
+    ['backlog', []], ['pinned', []], ['ready', [{ id: 'r' }]], ['blocked', []],
+    ['in_progress', [{ id: 'w' }]], ['review', []], ['unknown', []], ['done', [{ id: 'd' }]],
+  ]);
+  assert.deepEqual([...mergeEmptyRails(groups).keys()],
+    ['other', 'ready', 'blocked', 'in_progress', 'review', 'done']);
+});
+
+test('mergeEmptyRails keeps a single empty side rail and non-empty side rails', () => {
+  const groups = new Map([
+    ['backlog', [{ id: 'b' }]], ['pinned', []], ['ready', [{ id: 'r' }]], ['blocked', []],
+    ['in_progress', []], ['review', []], ['unknown', [{ id: 'u' }]], ['done', []],
+  ]);
+  assert.deepEqual([...mergeEmptyRails(groups).keys()],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'unknown', 'done']);
+});
+
+test('typeLabel capitalises known types and passes others through', () => {
+  assert.equal(typeLabel('epic'), 'Epic');
+  assert.equal(typeLabel('task'), 'Task');
+  assert.equal(typeLabel('story'), 'Story');
+  assert.equal(typeLabel('weird-kind'), 'weird-kind');
+  assert.equal(typeLabel(undefined), undefined);
+});
+
+test('displayStatus speaks one vocabulary on read surfaces', () => {
+  assert.equal(displayStatus('open'), 'Ready');
+  assert.equal(displayStatus('ready'), 'Ready');
+  assert.equal(displayStatus('in_progress'), 'In progress');
+  assert.equal(displayStatus('hooked'), 'In progress');
+  assert.equal(displayStatus('review'), 'In review');
+  assert.equal(displayStatus('closed'), 'Done');
+  assert.equal(displayStatus('blocked'), 'Blocked');
+  assert.equal(displayStatus('deferred'), 'Backlog');
+  assert.equal(displayStatus('pinned'), 'Pinned');
+  assert.equal(displayStatus('triaged'), 'triaged');
+});
+
+test('statusFilterOptions group raw values under one display word', () => {
+  assert.deepEqual(statusFilterOptions(['open', 'ready', 'in_progress', 'hooked', 'closed']), [
+    { value: 'Ready', text: 'Ready' },
+    { value: 'In progress', text: 'In progress' },
+    { value: 'Done', text: 'Done' },
+  ]);
+  assert.deepEqual(statusFilterOptions(['open']), [{ value: 'Ready', text: 'Ready' }]);
+});
+
+test('priorityLabel spells the priority out', () => {
+  assert.equal(priorityLabel(0), 'P0 · urgent');
+  assert.equal(priorityLabel(2), 'P2 · medium');
+  assert.equal(priorityLabel(4), 'P4 · lowest');
+  assert.equal(priorityLabel(9), 'P9');
+});
+
+test('viewControls shows only the current view controls in the top bar', () => {
+  assert.deepEqual(viewControls('board'), { board: true, graph: false });
+  assert.deepEqual(viewControls('graph'), { board: false, graph: true });
+  assert.deepEqual(viewControls('needs-you'), { board: false, graph: false });
+  assert.deepEqual(viewControls('unknown'), { board: true, graph: false });
+});
+
 test('syncFilterValue keeps a current value still present and clears a stale one', () => {
   assert.equal(syncFilterValue(['open', 'closed'], 'closed'), 'closed');
   assert.equal(syncFilterValue(['open'], 'closed'), '');
@@ -80,12 +173,19 @@ test('syncFilterValue keeps a current value still present and clears a stale one
 
 test('drawerStatusOptions prepends an unknown or closed status as a display-only option', () => {
   assert.deepEqual(drawerStatusOptions('closed').map((entry) => [entry.value, entry.displayOnly]), [
-    ['closed', true], ['open', false], ['ready', false], ['in_progress', false], ['hooked', false], ['blocked', false], ['deferred', false], ['pinned', false], ['review', false],
+    ['closed', true], ['open', false], ['in_progress', false], ['deferred', false], ['pinned', false], ['review', false],
   ]);
-  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('triaged').map((entry) => entry.value), ['triaged', 'open', 'in_progress', 'deferred', 'pinned', 'review']);
   assert.equal(drawerStatusOptions('triaged')[0].displayOnly, true);
-  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
-  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'ready', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('blocked').map((entry) => [entry.value, entry.displayOnly])[0], ['blocked', true]);
+  // One Ready option writes `open`; a stored `ready` is the same Ready.
+  // One In progress option writes `in_progress`; a stored `hooked`
+  // shows display-only and selects it.
+  assert.deepEqual(drawerStatusOptions('open').map((entry) => entry.value), ['open', 'in_progress', 'deferred', 'pinned', 'review']);
+  assert.deepEqual(drawerStatusOptions('ready').map((entry) => entry.value), ['open', 'in_progress', 'deferred', 'pinned', 'review']);
+  assert.equal(drawerStatusOptions('hooked')[0].displayOnly, true);
+  assert.deepEqual(drawerStatusOptions(undefined).map((entry) => entry.value), ['open', 'in_progress', 'deferred', 'pinned', 'review']);
+  assert.equal(drawerStatusOptions('open')[0].label, 'Ready');
 });
 
 test('groupByColumn orders columns and inserts unknown statuses between review and blocked', () => {
@@ -104,7 +204,7 @@ test('groupByColumn orders columns and inserts unknown statuses between review a
   const groups = groupByColumn(issues, byIdOf(issues));
   assert.deepEqual(
     [...groups.keys()],
-    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'status:triaged', 'blocked', 'done'],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'status:triaged', 'done'],
   );
   assert.deepEqual(groups.get('ready').map((i) => i.id), ['ready', 'blocker']);
   assert.deepEqual(groups.get('blocked').map((i) => i.id), ['blocked']);
@@ -115,7 +215,7 @@ test('groupByColumn includes every column even when empty', () => {
   const groups = groupByColumn([], new Map());
   assert.deepEqual(
     [...groups.keys()],
-    ['backlog', 'pinned', 'ready', 'in_progress', 'review', 'blocked', 'done'],
+    ['backlog', 'pinned', 'ready', 'blocked', 'in_progress', 'review', 'done'],
   );
   for (const column of groups.values()) assert.deepEqual(column, []);
 });
