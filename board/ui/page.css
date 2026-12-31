@@ -13,8 +13,6 @@ body {
   font-synthesis: none;
 }
 :focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-:focus-visible:focus:not(:focus-visible) { outline: none; }
-button:focus-visible { outline-color: var(--focus-color-on-accent); }
 .btn-primary:focus-visible { outline-color: var(--focus-color-on-accent); }
 
 h1, h2, h3 { font-family: var(--font-heading); font-weight: var(--weight-heading); line-height: var(--leading-heading); color: var(--color-text); }
@@ -131,7 +129,8 @@ h3 { font-size: var(--text-h3); }
   padding: var(--space-4) var(--space-3); z-index: 10;
 }
 .sheet[hidden] { display: none; }
-@media (max-width: var(--bp-1)) {
+/* Custom properties are not allowed in media query conditions, so the --bp-1 value (640px) is hardcoded here. */
+@media (max-width: 640px) {
   .drawer { inset: 0; width: 100%; border-right: 0; }
 }
 .form { display: grid; gap: var(--space-3); }
