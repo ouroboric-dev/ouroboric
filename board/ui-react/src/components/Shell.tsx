@@ -118,7 +118,7 @@ export function Shell({ children }: ShellProps) {
           <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
             <DialogTrigger asChild>
               <Button type="button" variant="outline" aria-label="About">
-                <Info aria-hidden="true" /> <span className="hidden min-[480px]:inline">About</span>
+                <Info aria-hidden="true" /> <span>About</span>
               </Button>
             </DialogTrigger>
             <DialogContent aria-label="About this board">
@@ -140,7 +140,7 @@ export function Shell({ children }: ShellProps) {
             </DialogContent>
           </Dialog>
           <Button type="button" variant="outline" aria-label="Refresh" onClick={handleRefresh} disabled={issuesQuery.isFetching}>
-            <RefreshCw aria-hidden="true" /> <span className="hidden min-[480px]:inline">Refresh</span>
+            <RefreshCw aria-hidden="true" /> <span>Refresh</span>
           </Button>
           <Button type="button" onClick={() => setNewIssueOpen(true)}>
             <Plus aria-hidden="true" /> New
