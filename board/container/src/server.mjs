@@ -192,6 +192,13 @@ export function createBoardServer(options = {}) {
       }
       const args = ['list', '--json'];
       const status = url.searchParams.get('status');
+      // An unfiltered bd list excludes closed and pinned issues and the
+      // done/frozen custom statuses; --all keeps them so the board's
+      // Done and Pinned columns show real data. An explicit status
+      // already bypasses those exclusions, so it takes no --all.
+      if (!status) {
+        args.push('--all');
+      }
       if (status) {
         args.push('--status', status);
       }
@@ -329,6 +336,42 @@ export function createBoardServer(options = {}) {
         args.push('--reason', parsed.body.reason);
       }
       respond(await runWrite(args, 200));
+      return;
+    }
+
+    const respondMatch = pathname.match(/^\/issues\/([^/]+)\/respond$/);
+    if (req.method === 'POST' && respondMatch) {
+      const id = parseIssueId(respondMatch[1]);
+      if (!id) {
+        sendJson(res, 422, { error: 'invalid issue id' });
+        return;
+      }
+      const parsed = await parseJsonBody(req);
+      if (parsed.error) {
+        sendJson(res, 422, { error: parsed.error });
+        return;
+      }
+      if (!isNonEmptyString(parsed.body.response)) {
+        sendJson(res, 422, { error: 'response is required' });
+        return;
+      }
+      respond(await runWrite(['human', 'respond', '--json', id, '--response', parsed.body.response], 200));
+      return;
+    }
+
+    const dismissMatch = pathname.match(/^\/issues\/([^/]+)\/dismiss$/);
+    if (req.method === 'POST' && dismissMatch) {
+      const id = parseIssueId(dismissMatch[1]);
+      if (!id) {
+        sendJson(res, 422, { error: 'invalid issue id' });
+        return;
+      }
+      const parsed = await parseJsonBody(req);
+      if (parsed.error) {
+        sendJson(res, 422, { error: parsed.error });
+        return;
+      }
+      respond(await runWrite(['human', 'dismiss', '--json', id], 200));
       return;
     }
 

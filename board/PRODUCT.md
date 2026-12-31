@@ -67,13 +67,14 @@ gets `401` before the Container is called.
 - Board, graph and Needs You views, all derived from one unfiltered
   `GET /api/issues` fetch; filtering, Ready/Blocked derivation and
   epic progress happen client-side.
-- Writes: create, update status/labels/assignee, close with a reason.
-  No comment, dependency-edit, respond or dismiss routes exist yet
-  (`ou-b7s.14`); answering Needs You from the board is out of v1.
+- Writes: create, update status/labels/assignee, close with a reason,
+  and respond to or dismiss human flags (`ou-b7s.14`). No comment or
+  dependency-edit routes exist yet; answering Needs You from the board
+  is out of v1.
 - The UI cannot observe sign-in state: there is no identity route.
   Write controls are shown to everyone; a `401` becomes a sign-in
   prompt with a manual retry.
-- The UI calls only the five routes in `board/api-contract.md`, with
+- The UI calls only the seven routes in `board/api-contract.md`, with
   only the query parameters and request fields the contract lists.
 - Undecided: the sign-in URL for the `401` prompt is deployment
   configuration, set by `ou-9s6.3`.
