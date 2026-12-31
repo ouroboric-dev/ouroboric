@@ -151,6 +151,11 @@ interface UiState {
   epicsId: string | null;
   setEpicsId: (id: string | null) => void;
 
+  /** Issue shown in the Drawer, shared by every view so opening the
+   * command palette can close the drawer regardless of the view. */
+  drawerId: string | null;
+  setDrawerId: (id: string | null) => void;
+
   pendingCount: number;
   pendingBannerVisible: boolean;
   setPendingCount: (count: number) => void;
@@ -198,6 +203,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   epicsId: null,
   setEpicsId: (id) => set({ epicsId: id }),
+
+  drawerId: null,
+  setDrawerId: (id) => set({ drawerId: id }),
 
   pendingCount: 0,
   pendingBannerVisible: false,

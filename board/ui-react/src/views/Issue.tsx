@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { useIssue, useIssues } from "../api/hooks";
@@ -8,6 +8,7 @@ import {
   issueShowFailureMessage, priorityLabel, typeLabel,
 } from "../model/model";
 import type { Issue as IssueType } from "../model/types";
+import { useUiStore } from "../store/ui";
 import { Drawer } from "../components/Drawer";
 import { Markdown } from "../components/Markdown";
 import { Button } from "../components/ui/button";
@@ -53,7 +54,8 @@ export function Issue({ id }: { id: string }) {
   const query = useIssue(id);
   const listQuery = useIssues();
   const navigate = useNavigate();
-  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const drawerId = useUiStore((s) => s.drawerId);
+  const setDrawerId = useUiStore((s) => s.setDrawerId);
 
   const issues: IssueType[] = useMemo(() => listQuery.data ?? [], [listQuery.data]);
   const byId = useMemo(() => new Map(issues.map((i) => [i.id, i])), [issues]);

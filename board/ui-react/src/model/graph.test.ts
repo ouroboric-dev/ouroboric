@@ -304,6 +304,12 @@ describe("computeGraphFit (P1: no zoom floor above the fit)", () => {
     expect(fit.k).toBeLessThan(0.25);
   });
 
+  it("centres vertically at the narrow 390x420 canvas height", () => {
+    const fit = computeGraphFit(nodes, 390, 420, 24)!;
+    expect(fit.y).toBeCloseTo((420 - 118 * fit.k) / 2);
+    expect(fit.x).toBeCloseTo((390 - 440 * fit.k) / 2);
+  });
+
   it("returns null for an empty layout or a degenerate canvas", () => {
     expect(computeGraphFit([], 800, 600)).toBeNull();
     expect(computeGraphFit(nodes, 0, 600)).toBeNull();

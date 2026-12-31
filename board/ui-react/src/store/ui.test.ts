@@ -174,6 +174,15 @@ describe("graph prefs keying", () => {
   });
 });
 
+describe("drawerId store state", () => {
+  it("setDrawerId sets and clears the drawer issue id", () => {
+    useUiStore.getState().setDrawerId("ou-1");
+    expect(useUiStore.getState().drawerId).toBe("ou-1");
+    useUiStore.getState().setDrawerId(null);
+    expect(useUiStore.getState().drawerId).toBeNull();
+  });
+});
+
 describe("epicsId and pending queue UI state", () => {
   it("setEpicsId sets and clears the selected epic", () => {
     useUiStore.getState().setEpicsId("ou-9s6");

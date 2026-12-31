@@ -106,6 +106,16 @@ describe("Graph prefs restore and persistence", () => {
     expect(screen.getByLabelText(/Spotlight dependencies/)).toBeChecked();
   });
 
+  it("Center with a zero-size canvas leaves the view unmoved", async () => {
+    issues = fixture;
+    renderGraph();
+    await screen.findByTestId("graph-canvas");
+    fireEvent.click(await screen.findByRole("button", { name: "Center" }));
+    expect(screen.getByText("Zoom 100%")).toBeInTheDocument();
+    const layout = graphLayout(issues, { epicId: "epic" });
+    expect(useUiStore.getState().getGraphPrefs(graphViewKey("epic", false, layout.nodes)).view).toBeUndefined();
+  });
+
   it("writing a new scope persists it through setGraphPrefs", async () => {
     issues = fixture;
     renderGraph();

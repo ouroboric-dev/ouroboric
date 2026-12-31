@@ -97,6 +97,28 @@ describe("NewIssueForm", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the form open and shows a tracker-error alert on 500", async () => {
+    const onOpenChange = vi.fn();
+    render(<NewIssueForm open onOpenChange={onOpenChange} />);
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "New thing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
+    const callbacks = createMutate.mock.calls[0][1];
+    await act(async () => { callbacks.onError(new ApiError(500, "server boom")); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The tracker returned an error. Try again.");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the form open and shows a network-error alert on a non-ApiError failure", async () => {
+    const onOpenChange = vi.fn();
+    render(<NewIssueForm open onOpenChange={onOpenChange} />);
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "New thing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
+    const callbacks = createMutate.mock.calls[0][1];
+    await act(async () => { callbacks.onError(new Error("Failed to fetch")); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The tracker could not be reached. Try again.");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it("renders type and priority options with labels", async () => {
     await openForm();
     const type = screen.getByLabelText("Type") as HTMLSelectElement;

@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 
 /**
  * Safe markdown subset, built with React elements only: headings,
- * unordered/ordered lists, task checkboxes, inline code and links.
+ * unordered/ordered lists, task checkboxes, inline code, links and
+ * `**bold**` / `*italic*` emphasis.
  * Input is never injected as HTML — every string becomes a text
  * child, so markup in the source renders literally.
  */
@@ -15,9 +16,62 @@ function safeHref(url: string): string | null {
   return null; // protocol-relative, javascript:, data:, empty, and anything else
 }
 
+const isWordChar = (ch: string | undefined) => ch !== undefined && /[A-Za-z0-9_]/.test(ch);
+
+/** `**bold**` and `*italic*` in a plain-text segment. `**` is tried
+ * first; emphasis never nests and unmatched markers stay literal.
+ * A single `*` only opens emphasis when preceded by the start of the
+ * segment, whitespace or punctuation, and only closes when followed by
+ * the end, whitespace or punctuation — so `2 * 3`, `a*b` and
+ * `*foo*bar` stay literal. Emphasis content may not start or end with
+ * whitespace, so `* 3 *` (multiplication) does not misfire either. */
+function renderEmphasis(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let plainStart = 0;
+  let keyIndex = 0;
+  const flushPlain = (end: number) => {
+    if (end > plainStart) nodes.push(text.slice(plainStart, end));
+  };
+  for (let i = 0; i < text.length; i++) {
+    if (text.startsWith("**", i)) {
+      const close = text.indexOf("**", i + 2);
+      const content = close === -1 ? "" : text.slice(i + 2, close);
+      if (content && !content.includes("*")) {
+        flushPlain(i);
+        nodes.push(<strong key={`${keyPrefix}-${keyIndex++}`}>{content}</strong>);
+        i = close + 1; // loop increment lands past the closing `**`
+        plainStart = i + 1;
+        continue;
+      }
+      continue;
+    }
+    if (text[i] === "*" && !isWordChar(text[i - 1]) && !/\s/.test(text[i + 1] ?? "") && text[i + 1] !== "*") {
+      // Find a closing `*` with a boundary after it and non-space edges.
+      let close = -1;
+      for (let j = i + 1; j < text.length; j++) {
+        if (text[j] !== "*") continue;
+        const content = text.slice(i + 1, j);
+        if (content && !content.includes("*") && !/\s/.test(content[0]) && !/\s/.test(content[content.length - 1]) && !isWordChar(text[j + 1])) {
+          close = j;
+          break;
+        }
+      }
+      if (close !== -1) {
+        flushPlain(i);
+        nodes.push(<em key={`${keyPrefix}-${keyIndex++}`}>{text.slice(i + 1, close)}</em>);
+        i = close;
+        plainStart = i + 1;
+      }
+    }
+  }
+  flushPlain(text.length);
+  return nodes;
+}
+
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  // Split on inline code spans first so their contents stay literal.
+  // Split on inline code spans first so their contents stay literal,
+  // including any `**` / `*` markers inside them.
   const parts = text.split(/(`[^`]+`)/g);
   let index = 0;
   for (const part of parts) {
@@ -25,21 +79,22 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<code key={`${keyPrefix}-c${index++}`}>{part.slice(1, -1)}</code>);
       continue;
     }
-    // Links in the remaining plain text.
+    // Links in the remaining plain text; emphasis applies to the text
+    // around links and inside link labels, never inside a href.
     const linkPattern = /\[([^\]]+)\]\(([^)\s]+)\)/g;
     let cursor = 0;
     let match: RegExpExecArray | null;
     while ((match = linkPattern.exec(part)) !== null) {
-      if (match.index > cursor) nodes.push(part.slice(cursor, match.index));
+      if (match.index > cursor) nodes.push(...renderEmphasis(part.slice(cursor, match.index), `${keyPrefix}-p${index++}`));
       const href = safeHref(match[2]);
       nodes.push(href ? (
-        <a key={`${keyPrefix}-l${index++}`} href={href} rel="noreferrer">{match[1]}</a>
+        <a key={`${keyPrefix}-l${index++}`} href={href} rel="noreferrer" className="text-accent-text underline underline-offset-4">{renderEmphasis(match[1], `${keyPrefix}-lbl${index}`)}</a>
       ) : (
-        <span key={`${keyPrefix}-t${index++}`}>{match[1]}</span>
+        <span key={`${keyPrefix}-t${index++}`}>{renderEmphasis(match[1], `${keyPrefix}-bad${index}`)}</span>
       ));
       cursor = match.index + match[0].length;
     }
-    if (cursor < part.length) nodes.push(part.slice(cursor));
+    if (cursor < part.length) nodes.push(...renderEmphasis(part.slice(cursor), `${keyPrefix}-r${index++}`));
   }
   return nodes;
 }
