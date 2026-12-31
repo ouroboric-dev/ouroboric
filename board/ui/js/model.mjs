@@ -15,6 +15,7 @@ export const COLUMNS = Object.freeze([
 ]);
 
 const BLOCKING_TYPES = new Set(['blocks', 'conditional-blocks', 'waits-for']);
+const LAYERING_TYPES = new Set([...BLOCKING_TYPES, 'parent-child']);
 
 export function blockingDeps(issue, byId) {
   if (!issue || !Array.isArray(issue.dependencies)) return [];
@@ -132,6 +133,111 @@ function dependencyEdges(issue) {
   return edges;
 }
 
+// Normalised dependency records for one issue: `{ dependsOnId, type }`
+// from either record shape (`depends_on_id` / `type` or `id` /
+// `dependency_type`), skipping records without an id.
+function depRecords(issue) {
+  if (!issue || !Array.isArray(issue.dependencies)) return [];
+  const records = [];
+  for (const dep of issue.dependencies) {
+    if (!dep || typeof dep !== 'object') continue;
+    const dependsOnId = dep.depends_on_id ?? dep.id;
+    if (dependsOnId === undefined || dependsOnId === null || dependsOnId === '') continue;
+    records.push({ dependsOnId, type: dep.type ?? dep.dependency_type });
+  }
+  return records;
+}
+
+function isEpic(issue) {
+  return (issue?.issue_type ?? issue?.type) === 'epic';
+}
+
+export function graphDisplayTitle(title) {
+  // Strip parentheticals only, leaving surrounding whitespace untouched.
+  return String(title ?? '').replace(/\([^)]*\)/g, '');
+}
+
+export function graphNodeSize(issue, outside = false) {
+  const lines = Math.max(1, Math.ceil(graphDisplayTitle(issue?.title).length / 16));
+  return { width: 170, height: 82 + 18 * lines + (outside ? 24 : 0) };
+}
+
+export function graphChildren(parentId, issues) {
+  return (issues ?? []).filter((issue) => issue
+    && depRecords(issue).some((dep) => dep.dependsOnId === parentId && dep.type === 'parent-child'));
+}
+
+export function liveOnlyBeads(issues, alwaysVisible = new Set()) {
+  const list = (issues ?? []).filter(Boolean);
+  const always = alwaysVisible instanceof Set ? alwaysVisible : new Set(alwaysVisible ?? []);
+  // Closed beads drop out unless always-visible; epics stay (the
+  // scoped-epic case is covered by alwaysVisible, but a closed epic
+  // is kept on its own in the unscoped view too). The kept set is
+  // the reference for "live" when linking other beads.
+  const live = list.filter((issue) => issue.status !== 'closed' || always.has(issue.id) || isEpic(issue));
+  const liveIds = new Set(live.map((issue) => issue.id));
+  const linkedByNonParentChild = (issue, other) => depRecords(other)
+    .some((dep) => dep.type !== 'parent-child' && dep.dependsOnId === issue.id && liveIds.has(other.id));
+  return live.filter((issue) => {
+    if (always.has(issue.id) || isEpic(issue)) return true;
+    if (depRecords(issue).some((dep) => dep.type !== 'parent-child' && liveIds.has(dep.dependsOnId))) return true;
+    if (depRecords(issue).some((dep) => dep.type === 'parent-child' && liveIds.has(dep.dependsOnId))) return true;
+    if (live.some((other) => other.id !== issue.id && linkedByNonParentChild(issue, other))) return true;
+    return false;
+  });
+}
+
+export function graphNeighborhood(issues, visibleIds, focusId) {
+  const list = (issues ?? []).filter(Boolean);
+  const visible = visibleIds instanceof Set ? visibleIds : new Set(visibleIds ?? []);
+  const byId = new Map(list.map((issue) => [issue.id, issue]));
+  const focus = byId.get(focusId);
+  const all = new Set();
+  const edgeIds = new Set();
+  const upSet = new Set();
+  const downSet = new Set();
+  if (!focus || !visible.has(focusId) || focus.status === 'closed') {
+    return { all, up: 0, down: 0, edgeIds };
+  }
+  const eligible = (issue) => issue && visible.has(issue.id) && issue.status !== 'closed';
+  all.add(focusId);
+  // Upstream: follow flow-type records from a node to its prerequisites.
+  const upstreamQueue = [focusId];
+  const upstreamSeen = new Set([focusId]);
+  for (let head = 0; head < upstreamQueue.length; head += 1) {
+    const current = byId.get(upstreamQueue[head]);
+    for (const dep of depRecords(current)) {
+      if (!BLOCKING_TYPES.has(dep.type)) continue;
+      const target = byId.get(dep.dependsOnId);
+      if (!eligible(target) || upstreamSeen.has(dep.dependsOnId)) continue;
+      upstreamSeen.add(dep.dependsOnId);
+      upSet.add(dep.dependsOnId);
+      all.add(dep.dependsOnId);
+      edgeIds.add(`${current.id}->${dep.dependsOnId}:${dep.type}`);
+      upstreamQueue.push(dep.dependsOnId);
+    }
+  }
+  // Downstream: walk issues holding a flow-type record to the node.
+  const downstreamQueue = [focusId];
+  const downstreamSeen = new Set([focusId]);
+  for (let head = 0; head < downstreamQueue.length; head += 1) {
+    const currentId = downstreamQueue[head];
+    for (const issue of list) {
+      if (!eligible(issue) || downstreamSeen.has(issue.id)) continue;
+      for (const dep of depRecords(issue)) {
+        if (!BLOCKING_TYPES.has(dep.type) || dep.dependsOnId !== currentId) continue;
+        downstreamSeen.add(issue.id);
+        downSet.add(issue.id);
+        all.add(issue.id);
+        edgeIds.add(`${issue.id}->${dep.dependsOnId}:${dep.type}`);
+        downstreamQueue.push(issue.id);
+        break;
+      }
+    }
+  }
+  return { all, up: upSet.size, down: downSet.size, edgeIds };
+}
+
 // The read-only graph scope. With no `epicId` every issue is a node
 // and every dependency record an edge. With `epicId` the nodes are the
 // epic, its descendants and one hop of outside context — issues
@@ -140,7 +246,12 @@ function dependencyEdges(issue) {
 export function graphScope(issues, epicId) {
   const list = (issues ?? []).filter(Boolean);
   if (!present(epicId)) {
-    return { nodes: [...list], edges: list.flatMap(dependencyEdges) };
+    return {
+      nodes: [...list],
+      edges: list.flatMap(dependencyEdges),
+      insideIds: new Set(list.map((issue) => issue.id)),
+      outsideIds: new Set(),
+    };
   }
   const subtree = new Set([epicId, ...descendantsOf(epicId, list)]);
   const byId = new Map(list.map((issue) => [issue.id, issue]));
@@ -161,11 +272,13 @@ export function graphScope(issues, epicId) {
   const edges = nodes
     .flatMap(dependencyEdges)
     .filter((edge) => visible.has(edge.from) && visible.has(edge.to));
-  return { nodes, edges };
+  const insideIds = new Set(subtree);
+  const outsideIds = new Set([...visible].filter((id) => !insideIds.has(id)));
+  return { nodes, edges, insideIds, outsideIds };
 }
 
-// Layer of each node by longest path from a source, counting only
-// blocking edges. Kahn's algorithm: nodes still in a cycle never reach
+// Layer of each node by longest path from a source, counting
+// blocking and parent-child edges. Kahn's algorithm: nodes still in a cycle never reach
 // indegree zero, so they keep the layer their processed prerequisites
 // gave them (0 when none did) and the walk always terminates.
 export function graphLayers(nodes, edges) {
@@ -181,7 +294,7 @@ export function graphLayers(nodes, edges) {
   const dependents = new Map(ids.map((id) => [id, []]));
   for (const edge of edges ?? []) {
     if (!edge || !seen.has(edge.from) || !seen.has(edge.to)) continue;
-    if (edge.type !== undefined && edge.type !== null && !BLOCKING_TYPES.has(edge.type)) continue;
+    if (edge.type !== undefined && edge.type !== null && !LAYERING_TYPES.has(edge.type)) continue;
     indegree.set(edge.to, indegree.get(edge.to) + 1);
     dependents.get(edge.from).push(edge.to);
   }
@@ -196,6 +309,144 @@ export function graphLayers(nodes, edges) {
     }
   }
   return layers;
+}
+
+function edgeKind(type) {
+  if (BLOCKING_TYPES.has(type)) return 'blocking';
+  if (type === 'related' || type === 'relates-to') return 'related';
+  return 'other';
+}
+
+function byPriorityThenId(a, b) {
+  const priority = (a.priority ?? 2) - (b.priority ?? 2);
+  if (priority !== 0) return priority;
+  const aId = String(a.id);
+  const bId = String(b.id);
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
+function dedupeEdges(edges) {
+  const seen = new Set();
+  const result = [];
+  for (const edge of edges ?? []) {
+    if (!edge) continue;
+    const key = `${edge.from}\0${edge.to}\0${String(edge.type)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(edge);
+  }
+  return result;
+}
+
+// Deterministic layout, no physics loop. `archived`-labelled issues are
+// excluded first. Scoped (an `epicId` naming an issue in the list):
+// graphScope, then graphLayers at 270 px pitch, sorted by priority
+// then id within a layer, y accumulating node heights. Unscoped: each
+// epic in its own 250 px column with its parent-child children
+// stacked beneath it, then loose beads in a grid after the epic
+// columns. `liveOnly` filters the scoped/unscoped candidate set via
+// liveOnlyBeads and reports the dropped count as `hidden`. A plain
+// string `options` is accepted as `{ epicId }` for the old call site.
+// Node: `{ issue, id, x, y, width, height, outside, layer? }`; edge:
+// `{ from, to, type, kind, x1, y1, x2, y2 }`.
+export function graphLayout(issues, options = {}) {
+  const opts = typeof options === 'string' ? { epicId: options } : (options ?? {});
+  const nonArchived = (issues ?? []).filter((issue) => issue
+    && !(Array.isArray(issue.labels) && issue.labels.includes('archived')));
+  if (present(opts.epicId) && nonArchived.some((issue) => issue.id === opts.epicId)) {
+    const scope = graphScope(nonArchived, opts.epicId);
+    const considered = scope.nodes.length;
+    const visible = opts.liveOnly
+      ? liveOnlyBeads(scope.nodes, new Set([opts.epicId]))
+      : scope.nodes;
+    const visibleIds = new Set(visible.map((issue) => issue.id));
+    const layers = graphLayers(
+      visible,
+      scope.edges.filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to)),
+    );
+    const byLayer = new Map();
+    for (const issue of visible) {
+      const layer = layers.get(issue.id) ?? 0;
+      const group = byLayer.get(layer);
+      if (group) group.push(issue);
+      else byLayer.set(layer, [issue]);
+    }
+    const nodes = [];
+    const byId = new Map();
+    for (const layer of [...byLayer.keys()].sort((a, b) => a - b)) {
+      let y = 0;
+      for (const issue of [...byLayer.get(layer)].sort(byPriorityThenId)) {
+        const outside = scope.outsideIds.has(issue.id);
+        const size = graphNodeSize(issue, outside);
+        const node = {
+          issue, id: issue.id, layer, x: layer * 270, y,
+          width: size.width, height: size.height, outside,
+        };
+        byId.set(issue.id, node);
+        nodes.push(node);
+        y += size.height;
+      }
+    }
+    const edges = [];
+    for (const edge of dedupeEdges(scope.edges)) {
+      if (!visibleIds.has(edge.from) || !visibleIds.has(edge.to)) continue;
+      const from = byId.get(edge.from);
+      const to = byId.get(edge.to);
+      edges.push({
+        from: edge.from, to: edge.to, type: edge.type, kind: edgeKind(edge.type),
+        x1: from.x + from.width, y1: from.y + from.height / 2,
+        x2: to.x, y2: to.y + to.height / 2,
+      });
+    }
+    return { nodes, edges, considered, hidden: considered - visible.length };
+  }
+  const considered = nonArchived.length;
+  const visible = opts.liveOnly ? liveOnlyBeads(nonArchived) : nonArchived;
+  const placed = new Set();
+  const nodes = [];
+  const byId = new Map();
+  const place = (issue, x, y, outside = false) => {
+    const size = graphNodeSize(issue, outside);
+    const node = { issue, id: issue.id, x, y, width: size.width, height: size.height, outside };
+    byId.set(issue.id, node);
+    nodes.push(node);
+    placed.add(issue.id);
+    return node;
+  };
+  const epics = visible.filter(isEpic).sort(byPriorityThenId);
+  epics.forEach((epic, column) => {
+    const x = column * 250;
+    const epicNode = place(epic, x, 0);
+    let y = epicNode.y + epicNode.height + 20;
+    for (const child of graphChildren(epic.id, visible)) {
+      if (placed.has(child.id)) continue;
+      const childNode = place(child, x, y);
+      y = childNode.y + childNode.height + 20;
+    }
+  });
+  const loose = visible.filter((issue) => !isEpic(issue) && !placed.has(issue.id));
+  const rows = Math.max(6, Math.ceil(Math.sqrt(loose.length * 2)));
+  const columnY = new Map();
+  loose.forEach((issue, index) => {
+    const column = Math.floor(index / rows);
+    const x = (epics.length + column) * 250;
+    const y = columnY.get(column) ?? 0;
+    const node = place(issue, x, y);
+    columnY.set(column, node.y + node.height + 20);
+  });
+  const visibleIds = new Set(visible.map((issue) => issue.id));
+  const edges = [];
+  for (const edge of dedupeEdges(visible.flatMap(dependencyEdges))) {
+    if (!visibleIds.has(edge.from) || !visibleIds.has(edge.to)) continue;
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    edges.push({
+      from: edge.from, to: edge.to, type: edge.type, kind: edgeKind(edge.type),
+      x1: to.x + to.width / 2, y1: to.y + to.height,
+      x2: from.x + from.width / 2, y2: from.y,
+    });
+  }
+  return { nodes, edges, considered, hidden: considered - visible.length };
 }
 
 function present(value) {
