@@ -47,15 +47,19 @@ FAKE
 chmod +x "$T/bin/pre-commit"
 export FAKE_COMPARE='{"behind_by": 0}'
 export FAKE_LOG="$T/log" OUROBORIC_HOME="$T/home" YGG_SCRIPTS_FROM="$HERE/.." PR_OPEN_PRECOMMIT="$T/bin/pre-commit"
+# The fake cases run outside any worktree, so the --head worktree guard
+# stays silent; the $T/repo section below cds into its own repository.
+cd "$T" || exit 1
 U=https://github.com/ouroboric-dev/gleipnir/pull/7
 
 : > "$FAKE_LOG"
 out="$("$T/s/pr-open.sh" gleipnir --base main --head my-branch --title "A title" --body-file body.md 2>"$T/err")"; rc=$?
 check "success: exit 0" [ "$rc" = 0 ]
 check "success: the URL is printed" [ "$out" = "$U" ]
-check "success: read the default branch, ask the stacked setting, run pre-commit on the changed files, create, read the base, then arm, in order, all as the bot for the repo" \
+check "success: read the default branch, ask the stacked setting, compare the head with its base, run pre-commit on the changed files, create, read the base, then arm, in order, all as the bot for the repo" \
   [ "$(cat "$FAKE_LOG")" = "gleipnir gh repo view ouroboric-dev/gleipnir --json defaultBranchRef -q .defaultBranchRef.name
 --read gleipnir gh api -H X-GitHub-Api-Version: 2026-03-10 -H Accept: application/vnd.github.raw+json repos/ouroboric-dev/gleipnir/contents/.github/pull-requests.json
+--read gleipnir gh api repos/ouroboric-dev/gleipnir/compare/main...my-branch?per_page=1
 pre-commit run --from-ref main --to-ref HEAD
 gleipnir gh pr create --repo ouroboric-dev/gleipnir --base main --head my-branch --title A title --body-file body.md
 gleipnir gh pr view $U --repo ouroboric-dev/gleipnir --json baseRefName -q .baseRefName
@@ -136,8 +140,13 @@ g commit -q --allow-empty -m one; g update-ref refs/remotes/origin/other-branch 
 : > "$FAKE_LOG"
 out="$(cd "$T/repo" && "$T/s/pr-open.sh" gleipnir --base other-branch --title t 2>"$T/err")"; rc=$?
 check "no --head and no branch in the folder: exit 2, says so" bash -c "[ $rc = 2 ] && grep -q 'no --head' '$T/err' && ! grep -q 'pr create' '$FAKE_LOG'"
+g checkout -q -b my-branch
 out="$(cd "$T/repo" && FAKE_BASE=other-branch "$T/s/pr-open.sh" gleipnir --base other-branch --head my-branch --title t 2>"$T/err")"
 check "pre-commit compares with the fetched branch below, not a local one" grep -q 'pre-commit run --from-ref origin/other-branch --to-ref HEAD' "$FAKE_LOG"
+: > "$FAKE_LOG"
+out="$(cd "$T/repo" && "$T/s/pr-open.sh" gleipnir --base other-branch --head not-the-current-branch --title t 2>"$T/err")"; rc=$?
+check "a worktree on another branch than --head: exit 2, nothing is created" bash -c "[ $rc = 2 ] && ! grep -q -e 'pr create' -e '^pre-commit' '$FAKE_LOG'"
+check "a worktree on another branch than --head: says which worktree to use" bash -c "grep -q \"this worktree is on 'my-branch', not --head not-the-current-branch\" '$T/err'"
 : > "$FAKE_LOG"
 out="$(FAKE_STACKED=on FAKE_OPEN='[{"number":9,"headRefName":"theirs","isCrossRepository":true}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
 check "stacked on, only a fork's pull request open: ours is opened" [ "$rc" = 0 ]
@@ -153,7 +162,9 @@ for odd in '' '{}' '{"behind_by": "1"}' 'x'; do
 done
 : > "$FAKE_LOG"
 out="$(FAKE_COMPARE='{"behind_by": 2}' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
-check "behind the default branch is no matter of the stack: opened" bash -c "[ $rc = 0 ] && ! grep -q '/compare/' '$FAKE_LOG'"
+check "behind the default branch: exit 2, nothing is created" bash -c "[ $rc = 2 ] && ! grep -q 'pr create' '$FAKE_LOG'"
+check "behind the default branch: says how many, and prints the rebase command" \
+  bash -c "grep -q 'my-branch lacks 2 commits of main' '$T/err' && grep -q 'git fetch origin && git rebase origin/main' '$T/err'"
 
 : > "$FAKE_LOG"
 out="$(FAKE_STACKED=off FAKE_OPEN='[{"number":9,"headRefName":"other-branch"}]' "$T/s/pr-open.sh" gleipnir --base main --head my-branch --title t 2>"$T/err")"; rc=$?
