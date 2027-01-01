@@ -13,9 +13,11 @@
 # created) a second independent pull request on the default branch: open the new one stacked on the open one's
 # branch instead, then scripts/pr-stack.sh link. The setting is pr-stack.sh check's to say: exit 0 on, exit 3 off,
 # anything else refuses, since a setting that cannot be read is not a setting that is off.
-# A pull request on another branch must hold every commit of that branch, as GitHub has both. One that does not would
-# need a rebase, and a rebase after the approvals takes them away: it refuses (exit 2, nothing created) and prints the
-# rebase command. Behind the default branch is fine: merging the stack takes care of it.
+# A pull request must hold every commit of its base, as GitHub has both. One that does not would arrive stale and
+# conflict once the base moves, so it refuses (exit 2, nothing created) and prints the rebase command. The check
+# reads GitHub's compare, the remote truth, so a stale local ref cannot hide it. When --head is given and this
+# folder is a worktree, its current branch must be --head: running from another worktree would pre-commit the
+# wrong HEAD.
 # Before creating, it runs pre-commit on the files this pull request changes, so a lint or general error fails
 # fast here, not in CI after the pull request is open. Run it from the pull request's worktree, where HEAD is its
 # branch. PR_OPEN_PRECOMMIT names the pre-commit binary (default: pre-commit on PATH).
@@ -66,16 +68,27 @@ if [ -z "$base" ] || [ "$base" = "$default" ]; then
     rc=$?
     [ "$rc" = 3 ] || die "cannot tell whether stacked pull requests are on for $repo: $check_out"
   fi
-else
-  [ -n "$head" ] || head="$(git branch --show-current 2>/dev/null)" || true
+fi
+# A stacked base without --head takes the folder's branch, as before. With --head given, or a stacked base, the
+# head must be on top of its base and this folder must be its worktree.
+if [ -z "$head" ] && [ -n "$base" ] && [ "$base" != "$default" ]; then
+  head="$(git branch --show-current 2>/dev/null)" || true
   [ -n "$head" ] || die "no --head, and this folder is on no branch"
+fi
+if [ -n "$head" ]; then
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    current="$(git branch --show-current 2>/dev/null || true)"
+    [ "$current" = "$head" ] || die "this worktree is on '$current', not --head $head: run pr-open.sh from the pull request's worktree"
+  fi
+  from_base="${base:-$default}"
   behind="$("$HERE/as-bot.sh" --read "$repo" gh api \
-    "$(jq -rn --arg r "repos/$ORG/$repo" --arg b "$base" --arg h "$head" '"\($r)/compare/\($b | @uri)...\($h | @uri)?per_page=1"')" \
+    "$(jq -rn --arg r "repos/$ORG/$repo" --arg b "$from_base" --arg h "$head" '"\($r)/compare/\($b | @uri)...\($h | @uri)?per_page=1"')" \
     | jq -es 'if length == 1 and (.[0].behind_by | type) == "number" then .[0].behind_by else error("") end' 2>/dev/null)" \
-    || die "cannot compare $head with $base on GitHub: are both pushed? Nothing was created"
+    || die "cannot compare $head with $from_base on GitHub: are both pushed? Nothing was created"
   if [ "$behind" != 0 ]; then
     s=s; [ "$behind" != 1 ] || s=""
-    die "$head lacks $behind commit$s of $base, so the stack would need a rebase. Run: git fetch origin && git rebase origin/$(printf '%q' "$base"), push it under a new branch name, then pr-open.sh again with that --head; nothing was created"
+    extra=""; [ "$from_base" != "$default" ] && extra=", push it under a new branch name"
+    die "$head lacks $behind commit$s of $from_base, so the pull request would arrive stale. Run: git fetch origin && git rebase origin/$(printf '%q' "$from_base")$extra, then pr-open.sh again with that --head; nothing was created"
   fi
 fi
 
