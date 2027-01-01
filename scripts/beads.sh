@@ -85,7 +85,7 @@ usage() {
 usage: beads.sh setup [--autostart | --check-host-key]
        beads.sh agent start|stop|status|autostart on|autostart off
        beads.sh dashboard start [--port N] [--write] | stop | status
-       beads.sh sync | status
+       beads.sh sync | status | base-image
        beads.sh [bd] <bd arguments>
 EOT
 }
@@ -786,6 +786,12 @@ case "$cmd" in
     container_settings; old_mark; tend_dashboard
     sync_now ;;
   status) [ $# -eq 1 ] || bad_usage; show_status ;;
+  base-image)
+    [ $# -eq 1 ] || bad_usage
+    # The intermediate base image (build_image's first build), local
+    # and as published to GHCR by scripts/publish-beads-base.sh.
+    printf '%s\n' "localhost/$NAME-base:$RECIPE_ID" \
+      "ghcr.io/ouroboric-dev/board-beads-base:bd$BD_VERSION-$RECIPE_ID" ;;
   dashboard)
     sub="${2:-}" write=""
     shift; [ $# -eq 0 ] || shift
