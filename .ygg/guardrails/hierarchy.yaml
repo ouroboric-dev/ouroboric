@@ -7,3 +7,4 @@ children:
   - https://github.com/ouroboric-dev/.github.git
   - https://github.com/ouroboric-dev/mimir.git
   - https://github.com/ouroboric-dev/ouroboric-packages.git
+  - https://github.com/ouroboric-dev/freyja.git
