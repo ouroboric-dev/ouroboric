@@ -107,6 +107,8 @@ fit is the weakest of the nine. The flavor lists are examples: a flavor gets its
 created. The record of the decision is Yggdrasil's change proposal
 [realm leaf naming](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/2-engineering/changes/2026-10-17-realm-leaf-naming/proposal.md).
 
+**Decided 2027-01-01 (founder).** **Freyja** is the public tracker board: a React UI, a Cloudflare Worker and a bridge Container over the DoltHub tracker. Freyja practises seiðr, seeing what is hidden — the board brings hidden work into the open. Its repository is `freyja`, a submodule at `products/freyja`. Collision screening (2027-01-01, web search only): npm `freyja` is a React styles library and PyPI/Docker Hub names exist, but no software mark was found in the board's domain.
+
 **Decided 2026-10-18 (founder).** **Ginnungagap** is a realm outside the nine. Its domain is realms:
 it creates realm leaves through `ygg run`, holds the realm readiness checklist, and is the source of
 what every realm shares. Its leaf is `ginnungagap`. Graphs have descriptive names (`software`,
