@@ -4,3 +4,6 @@
 [submodule "products/asgard"]
 	path = products/asgard
 	url = https://github.com/ouroboric-dev/asgard.git
+[submodule "products/freyja"]
+	path = products/freyja
+	url = https://github.com/ouroboric-dev/freyja.git

@@ -54,6 +54,7 @@ ouroboric/                                L0  company umbrella = instance umbrel
          ├─ niflheim-local/               the local runtime
          ├─ nidavellir-go/                command-line and desktop tools (new)
          └─ asgard/                       kickstart (moves in)
+   └─ freyja/                           the public tracker board: React UI, Worker and bridge Container
 
 outside the tree
 └─ huldra/                          [M]   hidden suites, private; the operator's factory.yaml points to it
@@ -68,6 +69,7 @@ outside the tree
 | [`ouroboric`](https://github.com/ouroboric-dev/ouroboric) | company umbrella | this repo: charter, [standards](../../standards/README.md), journal, brand; the products as submodules under [`products/`](../../products/); `mimir` as an unlisted submodule at `standards/mimir`, once it is added |
 | [`yggdrasil`](https://github.com/ouroboric-dev/yggdrasil) | product umbrella | the agentic factory; its leaves are submodules (below) |
 | [`asgard`](https://github.com/ouroboric-dev/asgard) | product umbrella | the kickstart realm; becomes a leaf of `yggdrasil` after Yggdrasil v0 |
+| [`freyja`](https://github.com/ouroboric-dev/freyja) | product | the public tracker board: a React UI, a Cloudflare Worker and a bridge Container over the DoltHub tracker; submodule at `products/freyja` |
 
 `yggdrasil` and `asgard` are the only repos with issues on.
 
