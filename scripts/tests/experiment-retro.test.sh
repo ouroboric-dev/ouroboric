@@ -37,6 +37,7 @@ printf '{"noise_floor": {"available": false}}\n' > "$E/diagnostics.json"
 for c in "$E"/cells/*.json; do
   b="$(basename "$c" .json)"; arm="${b%-*}"
   r="$E/project/$b/project/.factory/runs/r-$arm"; mkdir -p "$r/transcripts"
+  printf 'endpoints: { claude: {} }\n' > "$E/project/$b/factory.yaml"
   printf '{"seq":1,"event":"output_refused","ygg.node.id":"leaf-t001-implement","ygg.note":"turn-limit"}\n' > "$r/ledger.jsonl"
   printf '{"type":"text","text":"x"}\n' > "$r/transcripts/leaf-t001-implement-1.jsonl"
 done
@@ -98,6 +99,10 @@ FAKE_RC=1 RETRO --experiment "$E" --config "$T/config.yaml" --out "$T/o6" --retr
 check "a failed run is the exit code of ygg, and its output is not claimed" bash -c "[ $rc -eq 1 ] && ! grep -q 'retro-a.json' '$T/r6.txt' && grep -q 'exit 1' '$T/r6.txt'"
 FAKE_NOOUT=1 RETRO --experiment "$E" --config "$T/config.yaml" --out "$T/o7" --retro a > "$T/r7.txt" 2>&1; rc=$?
 check "a run that is done but kept no output is an error: exit 1" bash -c "[ $rc -eq 1 ] && grep -q 'no output' '$T/r7.txt'"
+check "the config that holds the operator's endpoints is for the operator alone" [ "$(stat -c %a "$T/o7/config.yaml")" = 600 ]
+git init -q "$T/repo"; { cat "$T/config.yaml"; echo 'endpoints: { claude: {} }'; } > "$T/repo/config.yaml"
+RETRO --experiment "$E" --config "$T/repo/config.yaml" --out "$T/o8" > "$T/r8.txt" 2>&1; rc=$?
+check "a config in a repository is refused, since the copy would hide where it stands" bash -c "[ $rc -eq 2 ] && grep -q 'repo/config.yaml' '$T/r8.txt' && [ ! -e '$T/o8' ]"
 check "no run is started or answered with a terminal on standard input" stdin_none
 [ -n "${SHARD:-}" ] || check "and the runs this test is about were made: --graph" stdin_none --graph
 exit "$fail"

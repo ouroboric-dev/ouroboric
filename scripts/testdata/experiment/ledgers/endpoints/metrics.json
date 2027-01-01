@@ -1,0 +1,234 @@
+{
+  "run": "20261231-220333-2f3b34",
+  "status": "done",
+  "mode": "key-points",
+  "graph": "helheim-go",
+  "graph_version": "0.2.0",
+  "factory": [
+    "odin unknown"
+  ],
+  "config_sha256": "6948ef43878e79598d01c19e21275c015bbec7874314baba13710627a73689de",
+  "roles": {
+    "implementer": {
+      "agent": "opencode",
+      "model": "q"
+    },
+    "planner": {
+      "agent": "claude-code",
+      "model": "opus"
+    },
+    "reviewer": {
+      "agent": "opencode",
+      "model": "q"
+    }
+  },
+  "steps": {
+    "implement": {
+      "agent": "opencode",
+      "model": "q",
+      "endpoint": "home",
+      "endpoint_model": "maker/q-7b.gguf",
+      "paid": false
+    },
+    "implement-quality": {
+      "agent": "opencode",
+      "model": "q",
+      "endpoint": "rack",
+      "endpoint_model": "maker/q",
+      "paid": true
+    },
+    "plan": {
+      "agent": "claude-code",
+      "model": "opus",
+      "endpoint": "claude",
+      "endpoint_model": "opus",
+      "paid": false
+    }
+  },
+  "realms": {
+    "helheim-go": "0.2.0"
+  },
+  "time": {
+    "elapsed_ms": 2042,
+    "active_ms": 2042,
+    "approval_wait_ms": 0,
+    "stopped_ms": 0
+  },
+  "usage": {
+    "in_tokens": 10024,
+    "out_tokens": 2252,
+    "cache_read_tokens": 0,
+    "turns": 120,
+    "cost_usd": 0.01678,
+    "estimated_usd": 0.01678,
+    "billed_usd": 0.0067150000000000005,
+    "sessions": 5,
+    "local_sessions": 3,
+    "unpriced_sessions": 0
+  },
+  "by_role": {
+    "implementer opencode q at home": {
+      "in_tokens": 6000,
+      "out_tokens": 1350,
+      "cache_read_tokens": 0,
+      "turns": 72,
+      "cost_usd": 0.01005,
+      "estimated_usd": 0.01005,
+      "billed_usd": 0,
+      "sessions": 3,
+      "local_sessions": 3,
+      "unpriced_sessions": 0
+    },
+    "reviewer opencode q at rack": {
+      "in_tokens": 4000,
+      "out_tokens": 900,
+      "cache_read_tokens": 0,
+      "turns": 48,
+      "cost_usd": 0.0067,
+      "estimated_usd": 0.0067,
+      "billed_usd": 0.0067,
+      "sessions": 2,
+      "unpriced_sessions": 0
+    }
+  },
+  "small_requests": {
+    "in_tokens": 24,
+    "out_tokens": 2,
+    "cache_read_tokens": 0,
+    "turns": 0,
+    "cost_usd": 0.00003,
+    "estimated_usd": 0.00003,
+    "billed_usd": 0.000015,
+    "sessions": 0,
+    "unpriced_sessions": 0
+  },
+  "tasks": [
+    {
+      "id": "leaf-T001",
+      "title": "task leaf-T001",
+      "leaf": "repos/api",
+      "status": "done",
+      "usage": {
+        "in_tokens": 10000,
+        "out_tokens": 2250,
+        "cache_read_tokens": 0,
+        "turns": 120,
+        "cost_usd": 0.01675,
+        "estimated_usd": 0.01675,
+        "billed_usd": 0.0067,
+        "sessions": 5,
+        "local_sessions": 3,
+        "unpriced_sessions": 0
+      },
+      "size": "M",
+      "attempts": 2,
+      "findings": [
+        {
+          "source": "quality",
+          "severity": "major",
+          "raised": 1,
+          "closed": 1
+        }
+      ]
+    }
+  ],
+  "leaves": {
+    "repos/api": {
+      "tasks": 1,
+      "done": 1,
+      "blocked": 0,
+      "usage": {
+        "in_tokens": 10000,
+        "out_tokens": 2250,
+        "cache_read_tokens": 0,
+        "turns": 120,
+        "cost_usd": 0.01675,
+        "estimated_usd": 0.01675,
+        "billed_usd": 0.0067,
+        "sessions": 5,
+        "local_sessions": 3,
+        "unpriced_sessions": 0
+      }
+    }
+  },
+  "blocked_tasks": [],
+  "retries": 0,
+  "warnings": [
+    "task leaf-T001 has no line counts: open /made-up/008/l0/umbrella.yaml: no such file or directory"
+  ],
+  "loops": {
+    "finished": 1,
+    "passed": 1,
+    "gave_up": 0,
+    "first_pass": {
+      "n": 0,
+      "d": 1
+    },
+    "avg_attempts": 2
+  },
+  "review": {
+    "vetoes": {
+      "n": 1,
+      "d": 2
+    }
+  },
+  "findings": {
+    "raised_by_check": 0,
+    "raised_by_review": 1,
+    "raised_unattributed": 0,
+    "closed": 1,
+    "reopened": 0,
+    "overruled": 0,
+    "disputes_ignored": 0
+  },
+  "interventions": {
+    "rejections": 0,
+    "noted_approvals": 0,
+    "escalations": 0,
+    "items": null
+  },
+  "routing": {
+    "lookups": 0,
+    "indexes": 0
+  },
+  "setup": {
+    "roles": {
+      "implementer": {
+        "agent": "opencode",
+        "model": "q"
+      },
+      "planner": {
+        "agent": "claude-code",
+        "model": "opus"
+      },
+      "reviewer": {
+        "agent": "opencode",
+        "model": "q"
+      }
+    },
+    "graph": {
+      "helheim-go": "86ccc639261f3e1ada722f453023718ebbd1772d6665737324d502c9198f5dfb"
+    },
+    "prompts": {
+      "helheim-go:prompts/implementer.md": "e9542750b2f558c6a999709484ce34999dd7e24f641051744a2bf59594b54dc1",
+      "p.md": "a169873179f5cbbab6f97af2953e3cc11bb66a4a6d78efaea303b7a2460c33aa"
+    },
+    "skills": {},
+    "realms": {
+      "helheim-go": "86ccc639261f3e1ada722f453023718ebbd1772d6665737324d502c9198f5dfb"
+    },
+    "factory": "odin unknown"
+  },
+  "harness": {
+    "refused": {
+      "implementer opencode q at home": 1
+    },
+    "turn_limited": {},
+    "repaired": {
+      "implementer opencode q at home": 1
+    },
+    "blocked": [],
+    "notes": [],
+    "questions_left_to_spec": 0
+  }
+}

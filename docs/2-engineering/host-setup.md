@@ -58,14 +58,16 @@ The `.ouroboric/` folder inside a repository is another thing: the company's com
    If npm was missing or failed, `ygg init` printed the `npm install --prefix <work folder>/dc` command: run it, or run `ygg init` again.
 7. Check the engine: `scripts/ygg-engine.sh check`. It prints one line per check and exits 2 on the first problem.
 8. Give `ygg` the credentials a real run needs, as [Credentials](#credentials) says.
-9. Build the sandbox images: `ygg sandbox build --all --config <work folder>/factory.yaml`. Run it again after each
-   update of `ygg`. Until the images are there, `ygg doctor` reports an error for a `claude-code` role.
+9. Build the images of the sandboxes and of the gateway: `ygg sandbox build --all --config <work folder>/factory.yaml`. Run it again after each
+   update of `ygg`. Until the gateway's image is there, `ygg doctor` reports an error for each config with a role that uses an endpoint.
 10. For local models, check the GPU: `scripts/ygg-gpu.sh check`.
     - `missing: toolkit`: install the NVIDIA container toolkit as the
       [install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) says.
     - `missing: spec` or `missing: stale spec`: run `scripts/ygg-gpu.sh setup`. It runs one `sudo nvidia-ctk cdi generate`.
       Run it again after each driver update.
-11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`.
+11. Set up the model server: `scripts/ygg-models.sh setup --price IN:OUT`. Then add the server to your `factory.yaml`:
+    `scripts/ygg-models.sh endpoint` prints its entry for `endpoints`. Add `efforts` to a model that takes an effort. A role
+    without `reasoning` gets the highest one. Before a run, load the model: `scripts/ygg-models.sh load NAME`.
 12. Prove the host: `scripts/ygg-smoke-pi.sh --build`. It needs no credentials and no money.
 
 ## The first factory.yaml
@@ -80,14 +82,17 @@ roles:
   planner: { agent: claude-code, model: sonnet }
   implementer: { agent: claude-code, model: sonnet }
   reviewer: { agent: claude-code, model: sonnet }
+endpoints:
+  claude: {}
 realms:
   dir: /home/example/ouroboric/products/yggdrasil/realms
 ```
 
 | Section | Set |
 | --- | --- |
-| `budget` | your own caps. The numbers are examples, and `ygg` has no defaults. They count input and output tokens, not cache reads. A role that pays for each token, such as one on OpenRouter, also needs `usd` in both caps |
-| `roles` | an agent and a model for each role that your graph names. The models are examples too |
+| `budget` | your own caps. The numbers are examples, and `ygg` has no defaults. They count input and output tokens, not cache reads. When a run can use a paid endpoint, such as `openrouter`, both caps also need `usd` |
+| `roles` | an agent and a model for each role that your graph names. The models are examples too. The name of a model does not say where it is served |
+| `endpoints` | the servers that answer for the models. `claude: {}` is what a `claude-code` role needs. For OpenRouter or a server of your own, see the page [Endpoints](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/3-using/operations/endpoints.md) of yggdrasil |
 | `realms` | the absolute path of the `realms/` folder in the `yggdrasil` checkout that you built `ygg` from, with its submodules checked out |
 
 A run also needs the graphs or libraries that it reads. `scripts/testdata/proof/factory.proof.example.yaml` is a
@@ -100,8 +105,8 @@ environment variable.
 
 | Credential | Key in `factory.yaml` | Variable without a command |
 | --- | --- | --- |
-| `claude` | `credentials.claude.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `openrouter` | `credentials.openrouter.command` | `OPENROUTER_API_KEY` |
+| `claude` | `endpoints.claude.credential.command` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `openrouter` | `endpoints.openrouter.credential.command` | `OPENROUTER_API_KEY` |
 | a tracker's token | `token.command` in the tracker's entry | the variable that `token_env` names |
 
 A `token_env` must be the name of a secret: it holds `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, or it ends
@@ -116,14 +121,17 @@ It takes all other output as part of the secret. With `pass`, use an entry that 
 refuses a config there that names a command. A home folder that is a git repository counts.
 
 1. Put each credential in your secret tool.
-2. Add the commands to your `factory.yaml`. The item names in this example are made up:
+2. Add the commands to the endpoints of your `factory.yaml`. The item names in this example are made up. An endpoint
+   other than `claude` also needs its `models`:
 
    ```yaml
-   credentials:
+   endpoints:
      claude:
-       command: [pass, show, example/claude-token]
+       credential:
+         command: [pass, show, example/claude-token]
      openrouter:
-       command: [op, read, "op://example-vault/openrouter/credential"]
+       credential:
+         command: [op, read, "op://example-vault/openrouter/credential"]
    ```
 
 3. If a tracker needs a token, add `token` to its entry. Remove `token_env` from that entry:
@@ -169,7 +177,8 @@ load it, when it is there, for the `ygg` they start: the proof run (`scripts/ygg
 yggdrasil repository load it too: `ygg-smoke-real.sh`, `ygg-smoke-realms.sh` and `ygg-smoke-loop.sh`.
 
 The proof run (`scripts/ygg-proof-run.sh`) and `scripts/experiment-frozen-task.sh` write their own `factory.yaml`,
-which names no command. Give them the credential in the credentials file or in the environment of your shell. The proof
+which names no command. With `--serve`, the proof run takes the `endpoints` of your `factory.yaml`, with their commands.
+In all other cases, give them the credential in the credentials file or in the environment of your shell. The proof
 run stops before it spends anything when `ygg doctor` says that a credential is not set, or when the file does not load.
 A dry run does not load the file. With a file, `ygg doctor` can then say `is not set` for a credential that the file
 sets.
@@ -197,8 +206,8 @@ They do not hide these values:
 **WARNING:** A credential in your shell under a name that is not the name of a secret is not hidden, also when the file
 sets the same value.
 
-**WARNING:** Do not add a command for a credential to the `factory.yaml` of a proof run before you continue the run with
-`--continue`. The script does not hide that credential in the output it keeps.
+**WARNING:** With `--serve`, an endpoint of yours can name a command. The proof run does not hide that credential in the
+output it keeps. Read `run.txt` and `report.txt` before you give them to other persons.
 
 **CAUTION:** A command in the file runs at each load. It must print the same value each time, and it must need no
 prompt. A value that changes is not hidden.

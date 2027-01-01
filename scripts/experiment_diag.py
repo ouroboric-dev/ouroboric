@@ -132,7 +132,7 @@ def diagnostics(spec, records, weights_files, judge_model=None, invalid_reruns=0
         "order_effects": _order(records),
         "weight_dominance": _dominance(spec, records, weights_files),
         "judge_overlap": {"judge": judge_model, "overlap": bool(judge_model) and any(
-            judge_model in (a.entry, a.layers["weights"].get("model")) for a in spec.arms)},
+            judge_model in (a.entry, a.model, a.layers["weights"].get("model")) for a in spec.arms)},
         "confounding": {a.name: {"layers": differing_layers(a, base), "confounded": len(differing_layers(a, base)) > 1}
                         for a in spec.arms if a.name != spec.baseline},
         "tooling_health": {"invalid_cells": sum(r["class"] == "invalid" for r in records),

@@ -48,6 +48,30 @@ check "an arm carries the model-list entry that serves it, and the entry is not 
 s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
 assert a["baseline"].entry == "qwen4-35b-a3b" and a["iq3-256k"].entry == "qwen4-ista-iq3-256k", a
 assert "entry" not in a["baseline"].layers and "entry" not in es.layer_hashes(a["baseline"])' "$FIX"
+check "an arm carries the name of its model and its run file, which are no layers either" py '
+s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
+assert a["iq3-512k"].model == "qwen4-35b" and a["iq3-512k"].serve == {"default": ["home", "claude"], "steps": {"implement": "far"}}, a["iq3-512k"]
+assert a["baseline"].model == "" and a["baseline"].serve == {"default": ["home", "claude"]}, a["baseline"]
+assert set(a["iq3-512k"].layers) == set(es.LAYERS)' "$FIX"
+check "a run file that is a name and no mapping is refused" refuses badserve 's/^    serve: .*/    serve: home/' "arm baseline: serve"
+check "a run file with another key is refused" refuses badkey 's/^    serve: .*/    serve: {defaults: [home]}/' "arm baseline: serve"
+# iq3-100k has the engine layer of the baseline and other weights.
+place='/^  iq3-100k:/,/^    weights/ s/serve: .*/serve: {default: [far]}/'
+check "an arm at another place with the baseline's engine layer is refused, and told what to write" refuses place "$place" "arms baseline and iq3-100k differ in serve"
+check "in words that say where" refuses place2 "$place" "place: other-server"
+check "so is one that differs in the place alone" refuses alone "$place; s/bbbb, quant: IQ3_XXS, source: ista/aaaa, quant: UD-IQ4_XS, source: unsloth/" "arms baseline and iq3-100k differ in serve"
+models='/^  baseline:/,/^    weights/ s/^    entry: .*/    model: a-model/; /^  iq3-100k:/,/^    weights/ s/^    entry: .*/    model: qwen4-35b/'
+check "so is another model with the baseline's weights layer, and told what to write there" refuses model "$models; s/bbbb, quant: IQ3_XXS, source: ista/aaaa, quant: UD-IQ4_XS, source: unsloth/" "arms baseline and iq3-100k differ in model, and not in the layer weights"
+sed -E "$models" "$FIX" > "$T/two.yaml"
+check "two models with their own weights on one server load, and differ in the weights alone: not confounded" py '
+import experiment_diag as ed
+s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}; one, two = a["baseline"], a["iq3-100k"]
+assert one.model and two.model and one.model != two.model and one.serve == two.serve, (one, two)
+assert ed.diagnostics(s, [], {})["confounding"]["iq3-100k"] == {"layers": ["weights"], "confounded": False}' "$T/two.yaml"
+sed -E "$place; /^  iq3-100k:/,/reasoning/ s/engine: \{/engine: {place: other-server, /" "$FIX" > "$T/said.yaml"
+check "with the place in its engine layer it loads, and two layers differ: confounded" py '
+s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
+assert es.differing_layers(a["iq3-100k"], a["baseline"]) == ["engine", "weights"]' "$T/said.yaml"
 check "differing_layers of iq3-100k is weights; of iq3-256k it is engine and weights" py '
 s = es.load_spec(sys.argv[1]); a = {x.name: x for x in s.arms}
 assert es.differing_layers(a["iq3-100k"], a["baseline"]) == ["weights"]
@@ -58,7 +82,14 @@ assert es.layer_hashes(a) == es.layer_hashes(b) and es.layer_hashes(a) != es.lay
 check "the comparability key changes with the build and with a layer, not with the arm's name" py '
 s = es.load_spec(sys.argv[1]); a = s.arms[0]; env = {"ygg_build": "b1", "lab_sha256": "l", "reviewer": "r"}
 k = es.comparability_key(s, a, env)
-assert k == es.comparability_key(s, es.Arm("renamed", a.layers), env)
+assert k == es.comparability_key(s, es.Arm("renamed", a.layers, serve=a.serve), env)
 assert k != es.comparability_key(s, a, {**env, "ygg_build": "b2"})
 assert k != es.comparability_key(s, s.arms[1], env)' "$FIX"
+check "the comparability key changes with the place and the model of an arm; an arm that names neither keeps the key it had" py '
+s = es.load_spec(sys.argv[1]); l = s.arms[0].layers; env = {"ygg_build": "b1", "lab_sha256": "l", "reviewer": "r"}
+key = lambda **kw: es.comparability_key(s, es.Arm("x", l, **kw), env)
+assert key() == "2ed5c0219c22d40c49cecd796f3a2d69696e9e14eb6084aebd719879be0c255a", key()
+assert len({key(), key(model="m"), key(serve={"default": ["home"]}), key(serve={"default": ["far"]})}) == 4
+env["serve"] = {"default": ["home"]}
+assert key() == key(serve={"default": ["home"]}) != key(serve={"default": ["far"]}), "an arm with no serve runs where the config says"' "$FIX"
 exit "$fail"

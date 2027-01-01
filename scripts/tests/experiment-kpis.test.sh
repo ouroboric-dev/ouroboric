@@ -77,4 +77,22 @@ assert got == [
      "result": "the output is a valid ygg.x/v1", "note": "ygg.x/v1"}], got
 assert "secret-model" not in json.dumps(got)
 assert ek.harness_causes("", 0) == []'
+# Two runs of the same made-up task, written by Odin before and after the endpoints (testdata/experiment/ledgers/README.md).
+L="$SCRIPTS/testdata/experiment/ledgers"
+for when in before-endpoints endpoints; do
+  M="$L/$when"
+  check "$when: the KPIs of a real record are the same, whatever the key of a role's sessions" py '
+d = load("metrics"); k = ek.cell_kpis(d, "leaf-T001", None)
+assert (k["attempts"], k["first_pass"], k["turns"], k["tokens_in"], k["harness_repairs"]) == (2, 0.0, 120, 10000, 1), k
+assert ek.classify(d, "leaf-T001", None) == ("pass", "")
+at = " at " in next(iter(d["harness"]["repaired"]))
+assert at == sys.argv[1].endswith("/endpoints") and d["usage"]["local_sessions"] == 3, d["harness"]
+small = d.get("small_requests", {"in_tokens": 0, "cost_usd": 0})  # of the run, and never of the cell'"'"'s task
+assert ("small_requests" in d) == at and k["tokens_in"] + small["in_tokens"] == d["usage"]["in_tokens"], small
+assert abs(k["cost_usd"] + small["cost_usd"] - d["usage"]["cost_usd"]) < 1e-9, k'
+  check "$when: the causes of a real ledger name no model and no endpoint" py '
+got = ek.harness_causes(open(sys.argv[1] + "/ledger.jsonl").read())
+assert [(c["event"], c["role"], c["attempt"]) for c in got] == [("output_refused", "implementer", 1), ("output_repaired", "implementer", 2)], got
+assert not any(w in json.dumps(got) for w in ("home", "rack", "maker", "local/")), got'
+done
 exit "$fail"

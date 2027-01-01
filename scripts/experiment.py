@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # The loop experiments tool (design §7): plan, smoke, run, score, report and extend an experiment.
 #   experiment.py plan   --spec FILE
-#   experiment.py smoke  --spec FILE --models FILE [--arm NAME] [--allow-not-fit]
-#   experiment.py run    --spec FILE --out DIR --weights FILE --models FILE [--reuse ask|yes|no] [--reuse-from DIR]
+#   experiment.py smoke  --spec FILE --ygg-config FILE --frozen DIR [--models FILE] [--ygg CMD] [--arm NAME] [--allow-not-fit]
+#   experiment.py run    --spec FILE --out DIR --weights FILE [--models FILE] [--reuse ask|yes|no] [--reuse-from DIR]
 #     run's real engine: --frozen DIR (project/ and factory.yaml of the free phase's pause) --ygg-config FILE (the cells'
 #     base factory.yaml) [--ygg CMD (default $YGG_CMD or ygg)] [--time-cap SECONDS (1800)] [--lab DIR] [--state DIR] [--task ID]
+#     The place of an arm is its `serve` in the spec, a run file that names endpoints of --ygg-config; else the `serve` of
+#     --ygg-config; with neither, an arm is refused when the frozen run recorded a place. --models is the list
+#     of ygg-models.sh, for an arm with an `entry` that it loads.
 #   experiment.py score  --spec FILE --out DIR --weights FILE
 #   experiment.py report --spec FILE --out DIR --weights FILE
 #   experiment.py diagnose --spec FILE --out DIR --weights FILE [--judge-model NAME]   writes OUT/diagnostics.json
@@ -79,7 +82,10 @@ def cmd_plan(a) -> int:
 
 def cmd_smoke(a) -> int:
     args = [sys.executable, "-I", str(Path(__file__).with_name("experiment-smoke.py")), "--spec", a.spec,
-            "--models", a.models]
+            "--ygg-config", a.ygg_config, "--frozen", a.frozen]
+    for flag, value in (("--models", a.models), ("--ygg", a.ygg)):
+        if value:
+            args += [flag, value]
     for arm in a.arm:
         args += ["--arm", arm]
     if a.allow_not_fit:
@@ -93,9 +99,20 @@ def cmd_run(a) -> int:
     import experiment_engine  # noqa: PLC0415
     if not a.frozen or not a.ygg_config:
         die("the real engine needs --frozen DIR (the frozen project; see experiment-freeze-proof.sh) and --ygg-config FILE")
+    if not a.models and any(arm.entry for arm in spec.arms):
+        die("an arm has an entry that ygg-models.sh loads: --models names its list")
+    try:
+        experiment_engine.operator_config(a.ygg_config)
+    except experiment_engine.ConfigRefused as e:
+        die(str(e))
     engine = experiment_engine.ExperimentEngine(
         models=a.models, frozen=a.frozen, ygg_config=a.ygg_config, ygg=a.ygg or os.environ.get("YGG_CMD", "ygg"),
         time_cap_s=a.time_cap, lab=a.lab, state=a.state, task=a.task)
+    try:
+        for arm in spec.arms:
+            engine.arm_place(arm)
+    except (experiment_engine.ConfigRefused, experiment_engine.thaw.NotFrozen) as e:
+        die(str(e))
 
     def ask(exp: str, n: int) -> bool:
         if not sys.stdin.isatty():
@@ -169,10 +186,11 @@ def main() -> int:
         return p
 
     add("plan", spec=dict(required=True))
-    add("smoke", spec=dict(required=True), models=dict(required=True), arm=dict(action="append", default=[]),
+    add("smoke", spec=dict(required=True), ygg_config=dict(required=True), frozen=dict(required=True),
+        models=dict(default=None), ygg=dict(default=None), arm=dict(action="append", default=[]),
         allow_not_fit=dict(action="store_true"))
     add("run", spec=dict(required=True), out=dict(required=True), weights=dict(required=True),
-        models=dict(required=True), reuse=dict(default="ask", choices=["ask", "yes", "no"]),
+        models=dict(default=None), reuse=dict(default="ask", choices=["ask", "yes", "no"]),
         reuse_from=dict(default=None), frozen=dict(default=None), ygg_config=dict(default=None),
         ygg=dict(default=None), time_cap=dict(default=1800, type=int), lab=dict(default=None), state=dict(default=None),
         task=dict(default=None))

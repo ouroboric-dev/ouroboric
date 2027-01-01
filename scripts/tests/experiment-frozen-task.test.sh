@@ -73,7 +73,14 @@ check "a folder that holds files is refused (exit 2)" bash -c "[ $rc -eq 2 ]"
 export FAKE_OUTPUTS="$T/src"
 runtxt() { cat "$T"/it/frozen-task-*/source/run.txt 2>/dev/null; }
 clearwork() { rm -rf -- "$T"/it/frozen-task-*; }
-clearwork; build --out "$T/f6"
+clearwork; FAKE_CALLS="$T/calls" build --out "$T/f6"
+placed() {
+  local d; d="$(echo "$T"/it/frozen-task-*/source)"
+  grep -qx 'endpoints: { claude: {} }' "$d/factory.yaml" && ! grep -qE '^(models|credentials):' "$d/factory.yaml" &&
+    [ "$(cat "$d/serve.yaml")" = "default: [claude]" ] && grep -q -- "source/factory.yaml --serve $d/serve.yaml " "$T/calls" &&
+    ! grep -q endpoints "$T/f6/factory.yaml" && [ "$(grep -c -- --serve "$T/calls")" -eq 1 ]
+}
+check "the source run's roles are at the endpoint claude, by a run file; the free phase, all scripted, names no endpoint" placed
 check "runs with no credentials file" bash -c "[ $rc -eq 0 ] && [ -f '$T/f6/frozen.txt' ]"
 check "no file: the source run's output is kept, not withheld" bash -c 'grep -q "the source run runs, without a credential" <<<"$1"' _ "$(runtxt)"
 check "no file: it says where it looked" grep -q -F "no credentials file at $T/yhome/factory.env" "$T/out"

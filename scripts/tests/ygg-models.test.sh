@@ -190,7 +190,7 @@ reset() { # a clean engine, and a list that names $W
   rm -rf "${SD:?}" "${ST:?}" "${T:?}"/*.log "${T:?}"/podman.args "${T:?}/gpu.state" "${T:?}/load.code" "${T:?}/load.body"; mkdir -p "$SD" "$W"
   rm -f "$W/chat-template.jinja" "$T/preset.out" "$T/sources.out" "$T/models.unloaded.json" "$T"/preset.run.*
   unset FAKE_RUN_EXITS FAKE_ENGINE_DOWN FAKE_ID_CLASH FAKE_IMAGE_ERR FAKE_YGG_REFUSE FAKE_NO_PROPS FAKE_RUN_CDI FAKE_NET_USERS FAKE_DL_FAIL FAKE_LIST
-  printf 'NAME=ygg-models\nNETWORK=ygg-models\nPORT=8089\nHOST_PORT=8088\nWEIGHTS=%s\nSTATE=%s\nENGINE_WEIGHTS=%s\nENGINE_STATE=%s\n' "$W" "$ST" "$EW" "$EST" >"$T/server.out"
+  printf 'NAME=ygg-models\nNETWORK=ygg-models\nPORT=8089\nHOST_PORT=1\nWEIGHTS=%s\nSTATE=%s\nENGINE_WEIGHTS=%s\nENGINE_STATE=%s\n' "$W" "$ST" "$EW" "$EST" >"$T/server.out"
   printf '{"data":[{"id":"qwen3.8-27b","status":{"value":"unloaded","preset":"version = 1\n[qwen]\nmodel = x"}}]}' >"$T/models.json"
   printf '{"data":[{"id":"qwen3.8-27b","status":{"value":"loaded","preset":"version = 1\n[qwen]\nmodel = x"}}]}' >"$T/models.after.json"
 }
@@ -224,13 +224,13 @@ if shard start; then
 # --- start
 reset; touch "$SD/image"
 run bash "$M" --models "$LIST" start
-check "start: exits 0 and says where the server is" eval '[ $rc = 0 ] && has "http://127.0.0.1:8088"'
+check "start: exits 0 and says where the server is" eval '[ $rc = 0 ] && has "http://127.0.0.1:1"'
 check "start: podman run gets the GPU, the name, the internal network, and detaches" \
   eval 'runline | grep -q -F -- "--device nvidia.com/gpu=all" && runline | grep -q -F -- "--name ygg-models" && runline | grep -q -F -- "--network ygg-models" && runline | grep -q -F -- " -d "'
 check "start: both mounts are read-only, use the engine-side paths, and the weights path keeps its space as one argument" \
-  eval 'arg_pair -v "$EW:/models:ro,Z" && arg_pair -v "$EST:/etc/ygg-models:ro,Z" && ! arg_pair -v "$W:/models:ro,Z" && arg_pair -p 127.0.0.1:8088:8080 && arg_pair -e YGG_MODELGATE_PORT=8089'
+  eval 'arg_pair -v "$EW:/models:ro,Z" && arg_pair -v "$EST:/etc/ygg-models:ro,Z" && ! arg_pair -v "$W:/models:ro,Z" && arg_pair -p 127.0.0.1:1:8080 && arg_pair -e YGG_MODELGATE_PORT=8089'
 check "start: the only published port is 127.0.0.1:<host_port>:8080" \
-  eval '[ "$(runline | grep -o -- "-p [^ ]*")" = "-p 127.0.0.1:8088:8080" ] && ! runline | grep -q -E -- "--publish|-P "'
+  eval '[ "$(runline | grep -o -- "-p [^ ]*")" = "-p 127.0.0.1:1:8080" ] && ! runline | grep -q -E -- "--publish|-P "'
 check "start: the gate learns its port from the environment" eval 'runline | grep -q -F -- "-e YGG_MODELGATE_PORT=8089"'
 check "start: the preset from ygg is in the state folder" \
   eval '[ "$(cat "$ST/preset.ini")" = "$(printf "version = 1\n[qwen3.8-27b]\nmodel = /models/model.gguf")" ]'
@@ -379,15 +379,15 @@ check "status: exit 3 when the container is absent" eval '[ $rc = 3 ] && has "no
 reset; up
 run bash "$M" --models "$LIST" status
 check "status: running, nothing loaded (the body holds raw newlines in strings)" \
-  eval '[ $rc = 0 ] && [ "$(cat "$T/out")" = "running on http://127.0.0.1:8088, loaded: none" ]'
+  eval '[ $rc = 0 ] && [ "$(cat "$T/out")" = "running on http://127.0.0.1:1, loaded: none" ]'
 cp "$T/models.after.json" "$T/models.json"
 run bash "$M" --models "$LIST" status
 check "status: names the loaded model" \
-  eval '[ $rc = 0 ] && [ "$(cat "$T/out")" = "running on http://127.0.0.1:8088, loaded: qwen3.8-27b" ]'
+  eval '[ $rc = 0 ] && [ "$(cat "$T/out")" = "running on http://127.0.0.1:1, loaded: qwen3.8-27b" ]'
 rm -f "$SD/up"
 run bash "$M" --models "$LIST" status
 check "status: a container that is up but does not answer yet says so, and exits 0" \
-  eval '[ $rc = 0 ] && has "running on http://127.0.0.1:8088, loaded: unknown"'
+  eval '[ $rc = 0 ] && has "running on http://127.0.0.1:1, loaded: unknown"'
 reset; touch "$SD/container"; echo false >"$SD/running"
 run bash "$M" --models "$LIST" status
 check "status: a stopped container is not running (exit 3)" eval '[ $rc = 3 ]'
@@ -400,7 +400,7 @@ if shard load; then
 reset; up
 run bash "$M" --models "$LIST" load qwen3.8-27b
 check "load: posts the model and waits until it is loaded" \
-  eval '[ $rc = 0 ] && grep -q -F "POST http://127.0.0.1:8088/models/load {\"model\":\"qwen3.8-27b\"}" "$T/curl.log" && has "loaded"'
+  eval '[ $rc = 0 ] && grep -q -F "POST http://127.0.0.1:1/models/load {\"model\":\"qwen3.8-27b\"}" "$T/curl.log" && has "loaded"'
 cp "$T/models.after.json" "$T/models.json"; : >"$T/curl.log"
 run bash "$M" --models "$LIST" load qwen3.8-27b
 check "load: a model that is loaded already posts nothing" eval '[ $rc = 0 ] && ! grep -q POST "$T/curl.log"'
@@ -440,7 +440,7 @@ $TPL_OLD
 {%- endif %}
 B"
 run bash "$M" --models "$LIST" template qwen3.8-27b
-check "template: asks the server for /props?model=NAME" eval '[ $rc = 0 ] && grep -q -F "GET http://127.0.0.1:8088/props?model=qwen3.8-27b" "$T/curl.log"'
+check "template: asks the server for /props?model=NAME" eval '[ $rc = 0 ] && grep -q -F "GET http://127.0.0.1:1/props?model=qwen3.8-27b" "$T/curl.log"'
 check "template: saves the fixed template in the host weights folder, with the system turn in place of the raise" \
   eval '[ -f "$W/chat-template.jinja" ] && ! grep -q "System message must be" "$W/chat-template.jinja" && grep -q -F "<|im_start|>system" "$W/chat-template.jinja" && head -n 1 "$W/chat-template.jinja" | grep -qx A'
 check "template: no temporary file is left, and it tells to uncomment chat-template-file, then stop and start" \

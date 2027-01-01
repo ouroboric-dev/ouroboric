@@ -56,12 +56,20 @@
 #                                             unless that line is found exactly once) and save it as
 #                                             <WEIGHTS>/chat-template.jinja, which the list's `chat-template-file:
 #                                             /models/chat-template.jinja` uses at the next start (stop, then start)
+#   ygg-models.sh [--models FILE] [--folder DIR] endpoint    print the server as an endpoint, for the `endpoints` of
+#                                             DIR/factory.yaml: its address on this host, `paid: false`, `private: true`,
+#                                             and each model of FILE with its context, output and price. With `parallel`
+#                                             above 1 in its args, and no `kv-unified`, llama-server divides the context
+#                                             among the requests: the entry has that part, and says so. It reads the list
+#                                             alone: it asks no engine and no server, and changes nothing. FILE can't say
+#                                             which words of effort a model takes and whether it reads images, so the
+#                                             entry has neither, and it says so on standard error. Needs uv (PyYAML)
 # DIR is the work folder (--folder, YGG_FOLDER, then config.yaml: lib/ygg-home.sh). It holds factory.yaml, which names
 # the engine (sandbox.engine): it is passed to ygg-engine.sh and ygg-gpu.sh as --folder, and `ygg models server` and
 # `ygg models build` read DIR/factory.yaml. The engine runs on this host and sees its paths as they are; where
 # factory.yaml still has `sandbox.mounts`, both the weights and the state folder of the list must be under one of them.
 # FILE is the operator's model list (default $YGG_HOME/models.yaml, ~/.ygg/models.yaml; an example is
-# scripts/testdata/models/models.example.yaml). This script never parses it: `ygg models server --config
+# scripts/testdata/models/models.example.yaml). Only `endpoint` parses it, once ygg has taken it: `ygg models server --config
 # DIR/factory.yaml FILE` prints the server's eight lines NAME=, NETWORK=, PORT=, HOST_PORT=, WEIGHTS=, STATE=,
 # ENGINE_WEIGHTS=, ENGINE_STATE= (read as data, never evaluated; the last two are the folders as the engine sees
 # them, mapped through sandbox.mounts; this script checks and writes the host ones),
@@ -95,7 +103,7 @@ load_timeout="${YGG_MODELS_TIMEOUT:-300}"
 poll="${YGG_MODELS_POLL:-1}"
 
 usage() {
-  echo "usage: ygg-models.sh [--models FILE] [--folder DIR] start|stop|status|load NAME|template NAME" >&2
+  echo "usage: ygg-models.sh [--models FILE] [--folder DIR] start|stop|status|load NAME|template NAME|endpoint" >&2
   echo "       ygg-models.sh [--models FILE] [--folder DIR] setup [--weights DIR] [--state DIR] [--price IN:OUT[:CACHE_READ]] [--model NAME]" >&2
   echo "       ygg-models.sh [--models FILE] [--folder DIR] clean [--state] [--weights]" >&2
   exit 2
@@ -117,7 +125,7 @@ dir="$(ygg_folder "$dir")" || exit 2
 cmd="$1"; shift
 new_weights="" new_state="" price="" want_model="" clean_state="" clean_weights=""
 case "$cmd" in
-  start | stop | status) [ $# -eq 0 ] || usage ;;
+  start | stop | status | endpoint) [ $# -eq 0 ] || usage ;;
   load | template) [ $# -eq 1 ] || usage ;;
   setup)
     while [ $# -gt 0 ]; do
@@ -252,6 +260,22 @@ if t.count(old) == 0 and t.count(new) >= 1:
 if t.count(old) != 1:
     sys.exit("ygg-models: did not find the line that refuses later system messages in the chat template exactly once; check the template by hand")
 open(sys.argv[1], "w").write(t.replace(old, new))
+'
+
+# The list as the entry of an endpoint. Reads argv[1], the list, and argv[2], the address of the server.
+entry='
+import json, sys, yaml
+models = yaml.safe_load(open(sys.argv[1]))["models"]
+print(f"endpoints:\n  home:\n    url: {sys.argv[2]}/v1\n    paid: false\n    private: true\n    models:")
+for name, m in sorted(models.items()):
+    sizes, args, note = [m["context"], m["output"]], m.get("args") or {}, ""
+    n = int(args.get("parallel") or 1) if str(args.get("parallel") or 1).isdigit() else 1
+    shared = str(args.get("kv-unified", "false")).lower() not in ("false", "off", "0", "no", "disabled")
+    if n > 1 and not shared:
+        note = f"  # the {sizes[0]} of the list divided by its parallel {n}, which each request can use at least"
+        sizes[0] = max(1, sizes[0] // n)
+    price = ", ".join(f"{k}: {v}" for k, v in m["price"].items())
+    print(f"      {json.dumps(name)}: {{ context: {sizes[0]}, output: {sizes[1]}, price: {{ {price} }} }}{note}")
 '
 
 # do_stop: stop and remove the container; sets stop_result to stopped or absent.
@@ -661,6 +685,10 @@ case "$cmd" in
   stop)
     do_stop
     if [ "$stop_result" = absent ]; then echo "not running"; else echo "stopped $name"; fi
+    ;;
+  endpoint)
+    uv run --no-project --quiet --with PyYAML==6.0.4 python -I -c "$entry" "$list" "$url" || die "the entry could not be made from $list"
+    echo "ygg-models: add to a model, when they are true of it, efforts: [low, medium, high] (the words of effort it takes) and images: true (it reads pictures)" >&2
     ;;
   template)
     do_template "$1"

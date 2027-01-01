@@ -13,18 +13,32 @@ into Mimir except through `scripts/experiment-record.py`. The design is in yggdr
 
 Ask one question at a time. You need: the question the experiment answers, the frozen task (id and version, from Mimir's
 `loop-tasks/`), the baseline (the operator's current setup) and each arm. For each arm, only what differs: its weights, engine,
-harness or reasoning layer, and its `entry:` in the operator's model list. Say when an arm differs in more than one layer: the
-result will not say which change mattered. Fast mode (one cell for each arm, verdicts marked `screening:`) is for a first look;
+harness or reasoning layer, and three words that are no layer:
+
+- `entry:`, its entry in the operator's model list, when `scripts/ygg-models.sh` loads its model.
+- `model:`, when the endpoints of the config give the model another name than the entry.
+- `serve:`, its run file: which endpoint serves which step (`ygg run --serve`). It is the place of the arm. An arm without it runs
+  where the `serve` of the operator's config says; with neither, it is refused when the frozen run recorded a place.
+
+Two arms must differ in a layer, so an arm at another endpoint says so in its engine layer, in words that name no endpoint,
+such as `place: other-server`. An arm with another `model:` says in its weights layer what that is. The scripts refuse a spec
+whose arms differ in `serve` and not in the engine layer, or in `model` and not in the weights layer. When the engine layer
+already differs in something else, such as the context, the scripts do not miss the line `place:`, so ask for it yourself. For the
+same weights at two contexts, give each arm its own `entry:` and no `model:`: two `model:` names would be a difference in the weights. Mimir
+keeps the spec as it is, with these three words: tell the operator so before they choose names of endpoints that others may read. Say
+when an arm differs in more than one layer: the result will not say which change mattered. Fast mode (one cell for each arm, verdicts marked `screening:`) is for a first look;
 full mode needs 6 baseline cells and 3 for each other arm. Ask for the weights file and put its sha256 in `weights_sha256`
 **before** any cell runs. Keep the spec and the weights outside any committed folder until the experiment is recorded.
 
 ## 2. Check, smoke, run
 
 1. `scripts/experiment.py plan --spec experiment.yaml` prints the seeded order of the cells. Show it.
-2. `scripts/experiment-smoke.py --spec experiment.yaml --models MODELS.yaml` loads each arm's candidate once. Read each line:
+2. `scripts/experiment-smoke.py --spec experiment.yaml --ygg-config FACTORY.yaml --frozen FROZEN --models MODELS.yaml` asks ygg
+   whether each arm has a place, and loads each arm's candidate once (`--models` only when an arm has an `entry:`). Read each line:
    `FAIL` stops the experiment; `DOES NOT FIT` is reported and not scored (pass `--allow-not-fit` only if the operator says so).
-3. `scripts/experiment.py run --spec experiment.yaml --out DIR --weights WEIGHTS.yaml --models MODELS.yaml`. It asks before
-   it reuses baseline cells of an earlier experiment: relay that question, never answer it yourself.
+3. `scripts/experiment.py run --spec experiment.yaml --out DIR --weights WEIGHTS.yaml --ygg-config FACTORY.yaml --frozen FROZEN
+   --models MODELS.yaml`. FACTORY.yaml is the operator's config with its `endpoints`; it stays outside every
+   repository. The run asks before it reuses baseline cells of an earlier experiment: relay that question, never answer it yourself.
 
 Ask the operator when: the run asks whether to reuse a baseline; the smoke ends in `FAIL`; the baseline passes fewer than 2 of 3
 cells (exit 1); a cell stops for a reason that is not a result (a stop the scripts do not name).

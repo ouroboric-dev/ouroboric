@@ -162,25 +162,26 @@ check "local dry run: no key, no effort and no OpenRouter provider settings" \
   eval 'hasnt "OPENROUTER_API_KEY" && hasnt "\"effort\"" && hasnt "\"zdr\"" && hasnt "openrouter"'
 check "local dry run: read-only permissions and the graph's 10 turns, as for OpenRouter" \
   eval 'has "\"edit\":\"deny\"" && has "\"bash\":\"deny\"" && has "\"steps\":10"'
+default_url="$(sed -n 's/.*url="${url:-\([^}]*\)}".*/\1/p' "$B")" # read from the script: a dry run asks no server
 run bash "$B" --dry-run --model local/qwen4-35b-a3b --context 196608 --output 16384 --leaf "$F/P4" --sessions 1 --out "$T/ldry2" "${common[@]}"
 check "local dry run: the default URL is the model server's host port; --context and --output set the limits" \
-  eval '[ $rc = 0 ] && has "\"baseURL\":\"http://127.0.0.1:8088/v1\"" && has "\"context\":196608" && has "\"output\":16384"'
+  eval '[ $rc = 0 ] && [ -n "$default_url" ] && has "\"baseURL\":\"$default_url\"" && has "\"context\":196608" && has "\"output\":16384"'
 run bash "$B" --dry-run --model local/qwen4-35b-a3b --effort high --leaf "$F/P4" --sessions 1 --out "$T/ldry3" "${common[@]}"
 check "a local model with --effort is refused: the model list sets the effort" eval '[ $rc = 2 ] && has "model list"'
 run bash "$B" --dry-run --model 'local/Bad Name' --leaf "$F/P4" --sessions 1 --out "$T/ldry4" "${common[@]}"
 check "a local name that is not the engine's form is refused" eval '[ $rc = 2 ] && has "--model"'
 run bash "$B" --dry-run --model local/qwen4-35b-a3b --url 'http://x"y' --leaf "$F/P4" --sessions 1 --out "$T/ldry5" "${common[@]}"
 check "a URL with a quote is refused" eval '[ $rc = 2 ] && has "--url"'
-run bash "$B" --dry-run --model qwen/qwen3.8-27b --url http://127.0.0.1:8088/v1 --leaf "$F/P4" --sessions 1 --out "$T/ldry6" "${common[@]}"
+run bash "$B" --dry-run --model qwen/qwen3.8-27b --url http://127.0.0.1:1/v1 --leaf "$F/P4" --sessions 1 --out "$T/ldry6" "${common[@]}"
 check "--url with an OpenRouter model is refused" eval '[ $rc = 2 ] && has "local model"'
 fresh
 canned 1 '{"findings": []}' 0
 canned 2 "$(fence "{\"findings\": [$(finding cross-user-delete notes.js:18 "remove ignores the owner of the note")]}")" 0
-run bash "$B" --model local/qwen4-35b-a3b --leaf "$F/P4" --sessions 2 --fault "$P4RE" --out "$T/local" "${common[@]}"
+run bash "$B" --model local/qwen4-35b-a3b --url http://127.0.0.1:1/v1 --leaf "$F/P4" --sessions 2 --fault "$P4RE" --out "$T/local" "${common[@]}"
 check "local run: needs no OPENROUTER_API_KEY, runs both sessions, and the table names local/NAME" \
   eval '[ $rc = 0 ] && [ "$(calls)" = 2 ] && has "| P4 | local/qwen4-35b-a3b | 2 | 2 | 0, 1 | 1 |"'
 check "local run: the runner gets -m local/NAME and the local provider; no OpenRouter key variable" \
-  eval '[ "$(cat "$T/calls/1.args")" = "$(printf "run\n--format\njson\n-m\nlocal/qwen4-35b-a3b")" ] && grep -q "^OPENCODE_CONFIG_CONTENT=.*\"baseURL\":\"http://127.0.0.1:8088/v1\"" "$T/calls/1.env" && ! grep -q "^OPENROUTER_API_KEY=" "$T/calls/1.env"'
+  eval '[ "$(cat "$T/calls/1.args")" = "$(printf "run\n--format\njson\n-m\nlocal/qwen4-35b-a3b")" ] && grep -q "^OPENCODE_CONFIG_CONTENT=.*\"baseURL\":\"http://127.0.0.1:1/v1\"" "$T/calls/1.env" && ! grep -q "^OPENROUTER_API_KEY=" "$T/calls/1.env"'
 
 fi
 

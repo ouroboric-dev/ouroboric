@@ -8,6 +8,16 @@ style: direction
 
 # Change proposal: which scripts become ygg commands
 
+> **Changed by yggdrasil's change
+> [model-endpoints](https://github.com/ouroboric-dev/yggdrasil/blob/main/docs/2-engineering/changes/2026-12-29-model-endpoints/proposal.md)
+> (2026-12-29).** A model server is an endpoint of `factory.yaml`, whoever starts it. So the parts here about models change:
+>
+> - `ygg doctor` has no `--models` section. It asks each endpoint for its list of models.
+> - `ygg doctor --gpu` needs no model list. Without the flag, `ygg doctor` checks the GPU only where there is a list.
+> - `ygg-models.sh` is not to become `ygg models …`. It moves to a server of the company's own, in this repository. The
+>   `ygg models` commands that exist stay until the last step of that change (M6), which removes them.
+> - `ygg endpoint models NAME` is new. It prints the entries of the models that an endpoint lists.
+
 ## Bottom line
 
 Port the scripts that answer "is my machine ready?" and "what did my run do?" into `ygg`: they act on

@@ -33,14 +33,14 @@ export YGG_ENGINE_CHECK=0 # the engine environment has its own test (ygg-engine.
 # --- part 1: the stand-in server ---
 SI="$T/standin"
 mkdir -p "$SI"
-python3 -I "$F/standin.py" --model standin --router-port 0 --gate-port 0 --bind 127.0.0.1 --submit-file "$F/submit.json" >"$SI/ports" 2>"$SI/err" &
+python3 -I "$F/standin.py" --model standin --counts-port 0 --gate-port 0 --bind 127.0.0.1 --submit-file "$F/submit.json" >"$SI/ports" 2>"$SI/err" &
 SI_PID=$!
 for _ in $(seq 1 50); do [ -s "$SI/ports" ] && break; sleep 0.1; done
 cat >"$SI/client.py" <<'PY'
 import json, sys, urllib.error, urllib.request
 ports = json.loads(open(sys.argv[1]).read())
 gate = "http://127.0.0.1:%d" % ports["gate"]
-router = "http://127.0.0.1:%d" % ports["router"]
+counts = "http://127.0.0.1:%d" % ports["counts"]
 bad = []
 def call(base, path, body=None, method=None, raw=None):
     data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
@@ -59,11 +59,12 @@ def chat(prompt, extra=None, tools=True, stream=False, model="standin", more=())
     if tools: body["tools"] = [tool]
     if stream: body["stream"] = True
     return call(gate, "/v1/chat/completions", body)
-# the router: the model is listed as loaded, and loads
-st, out = call(router, "/models")
-expect("router lists the model as loaded", st == 200 and json.loads(out)["data"][0] == {"id": "standin", "object": "model", "status": {"value": "loaded", "failed": False}})
-expect("router loads", call(router, "/models/load", {"model": "standin"})[0] == 200)
-expect("the router does not answer a chat request", call(router, "/v1/chat/completions", {})[0] == 404)
+expect("the counts' port answers nothing else", call(counts, "/v1/chat/completions", {})[0] in (404, 501) and call(counts, "/models")[0] == 404)
+expect("the gate does not give the counts", call(gate, "/counts")[0] == 403)
+# the small request of ygg's gateway, before the first session: one message, one tool of its own, one token
+note = {"type": "function", "function": {"name": "note", "parameters": {"type": "object"}}}
+st, out = call(gate, "/v1/chat/completions", {"model": "standin", "messages": [{"role": "user", "content": "hi"}], "tools": [note], "max_tokens": 1})
+expect("the small request gets one whole answer", st == 200 and json.loads(out)["choices"][0]["finish_reason"] and "usage" in json.loads(out))
 # session A: one request, a tool call (not a stream)
 st, out = chat("prompt A")
 m = json.loads(out)["choices"][0]
@@ -86,11 +87,11 @@ st, out = chat("prompt C", tools=False)
 expect("C: plain text", st == 200 and json.loads(out)["choices"][0]["finish_reason"] == "stop")
 # refusals: the gate answers POST /v1/chat/completions of the allowed model, and nothing else
 expect("a GET is refused", call(gate, "/v1/chat/completions")[0] == 403)
-expect("another path is refused", call(gate, "/models", {"model": "standin"})[0] == 403)
+expect("another path is refused", call(gate, "/v1/models", {"model": "standin"})[0] == 403)
 expect("another model is refused", chat("prompt D", model="other")[0] == 403)
 expect("a body that is not JSON is refused", call(gate, "/v1/chat/completions", raw=b"nope")[0] == 400)
 expect("a body that is not an object is refused", call(gate, "/v1/chat/completions", raw=b"[1]")[0] == 400)
-st, out = call(router, "/counts")
+st, out = call(counts, "/counts")
 c = json.loads(out)
 by = {s["id"]: s for s in c["sessions"]}
 expect("three sessions, in the order of their first request", len(c["sessions"]) == 3 and [s["requests"] for s in c["sessions"]] == [1, 2, 1])
@@ -99,7 +100,8 @@ expect("A: one request, the user's message last, no tool result", a["requests"] 
 expect("A: the tools it listed and the fields of its first request", a["tools"] == ["ygg_submit"] and a["fields"] == ["max_tokens", "messages", "model", "tools"])
 expect("B: the request after the tool's result is counted and flagged", b["requests"] == 2 and b["last_roles"] == ["user", "tool"] and b["after_tool"] and b["streams"] == [True, False])
 expect("C: no submit tool is flagged", cc["no_submit_tool"] and cc["tools"] == [])
-expect("the total and the refusals", c["total"] == 4 and c["refused"] == 5)
+expect("the total and the refusals", c["total"] == 4 and c["refused"] == 6)
+expect("the small request is counted, and is no session", c["small"] == 1)
 if bad:
     print("\n".join(bad)); sys.exit(1)
 PY
@@ -115,7 +117,7 @@ new_case() {
   C="$(mktemp -d "$T/case.XXXXXX")"; mkdir -p "$C/it" "$C/fake"
   printf 'sandbox:\n  engine: unix://%s/engine.sock\n' "$C" >"$C/it/factory.yaml"
   export FAKE_DIR="$C/fake" FAKE_ARGS_LOG="$C/args"; : >"$C/args"
-  unset FAKE_AFTER_TOOL FAKE_BAD_MODEL FAKE_STREAM FAKE_RETRY FAKE_NO_OUTPUT FAKE_OTHER_OUTPUT FAKE_DIRTY FAKE_NO_SETTLED FAKE_ADAPTER FAKE_NO_TOOL FAKE_RUN_RC FAKE_PULL_FAIL FAKE_RUN_FAIL FAKE_NO_ANSWER FAKE_SECOND_SESSION
+  unset FAKE_AFTER_TOOL FAKE_BAD_MODEL FAKE_STREAM FAKE_RETRY FAKE_NO_OUTPUT FAKE_OTHER_OUTPUT FAKE_DIRTY FAKE_NO_SETTLED FAKE_ADAPTER FAKE_NO_TOOL FAKE_RUN_RC FAKE_PULL_FAIL FAKE_RUN_FAIL FAKE_NO_ANSWER FAKE_SECOND_SESSION FAKE_NO_SMALL
 }
 run() {
   hermetic_path_ok "$PATH" || { echo "FAIL the test's PATH leaves its folder: $PATH"; exit 3; }
@@ -142,8 +144,7 @@ mk_umbrella() { # mk_umbrella DIR
 mk_umbrella "$U"
 
 # The stub podman. Every call is one line of FAKE_DIR/podman.calls. `run -d` starts the stand-in as a process of the
-# test, on the host port the script asked for, with the gate on a port the system picks (written to FAKE_DIR/gate), in
-# place of a container; `rm -f` stops it. FAKE_PULL_FAIL: the image is missing and cannot be pulled. FAKE_RUN_FAIL: the
+# test, on the two host ports the script asked for, in place of a container; `rm -f` stops it. FAKE_PULL_FAIL: the image is missing and cannot be pulled. FAKE_RUN_FAIL: the
 # stand-in does not start. FAKE_NO_ANSWER: it starts and never answers.
 cat >"$T/bin/podman" <<'EOF'
 #!/usr/bin/env bash
@@ -160,28 +161,30 @@ case "$1 ${2:-}" in
     # FAKE_NO_CGROUP: an engine without the memory and pids controllers (rootless Podman on WSL2) refuses the limits.
     case " $* " in *" --memory "* | *" --pids-limit "*) [ -z "${FAKE_NO_CGROUP:-}" ] || { echo "crun: open memory.max: No such file or directory" >&2; exit 126; } ;; esac
     [ -z "${FAKE_NO_ANSWER:-}" ] || exit 0
-    host="" src="" i=0; args=("$@")
+    host="" port="" src="" i=0; args=("$@")
     for a in "${args[@]}"; do
-      case "$a" in 127.0.0.1:*:8080) host="${a#127.0.0.1:}"; host="${host%:8080}" ;; *:/standin:ro) src="${a%:/standin:ro}" ;; esac
+      case "$a" in 127.0.0.1:*:8080) host="${a#127.0.0.1:}"; host="${host%:8080}" ;; 127.0.0.1:*:8089) port="${a#127.0.0.1:}"; port="${port%:8089}" ;; *:/standin:ro) src="${a%:/standin:ro}" ;; esac
       i=$((i + 1))
     done
-    [ -n "$host" ] && [ -d "$src" ] || { echo "stub podman: no host port or standin folder" >&2; exit 125; }
-    python3 -I "$src/standin.py" --model standin --router-port "$host" --gate-port 0 --bind 127.0.0.1 --submit-file "$src/submit.json" >"$FAKE_DIR/ports" 2>"$FAKE_DIR/standin.err" &
+    [ -n "$host" ] && [ -n "$port" ] && [ -d "$src" ] || { echo "stub podman: no host port or standin folder" >&2; exit 125; }
+    python3 -I "$src/standin.py" --model standin --counts-port "$host" --gate-port "$port" --bind 127.0.0.1 --submit-file "$src/submit.json" >"$FAKE_DIR/ports" 2>"$FAKE_DIR/standin.err" &
     echo $! >"$FAKE_DIR/pid"
     for _ in $(seq 1 50); do [ -s "$FAKE_DIR/ports" ] && break; sleep 0.1; done
-    jq -r .gate "$FAKE_DIR/ports" >"$FAKE_DIR/gate"
     echo "container-id" ;;
 esac
 exit 0
 EOF
 chmod +x "$T/bin/podman"
 
-# The stub ygg. `run` plays what a pi session does: it reads the model list of the config as Odin does, asks the
-# router for the model, and sends the gate one chat request of the model with the tool ygg_submit, then writes what a
+# The stub ygg. `run` plays what a pi session does: it reads the address of the endpoint in the config,
+# sends it the small request as a run does before its first session, and then one chat request of the model with the tool ygg_submit, then writes what a
 # real run leaves. FAKE_AFTER_TOOL: the session goes on after the tool's result (terminate did not work). FAKE_BAD_MODEL:
 # it asks for another model. FAKE_STREAM: it asks for a stream. FAKE_NO_TOOL: it lists no tool. FAKE_SECOND_SESSION: a
 # second conversation. FAKE_RETRY: a retry event. FAKE_NO_OUTPUT: no output kept. FAKE_OTHER_OUTPUT: another document.
 # FAKE_DIRTY: an error stop in the transcript. FAKE_NO_SETTLED: no agent_settled. FAKE_ADAPTER: the ledger names it.
+# FAKE_ENDPOINT, FAKE_OWN_MODEL: so does it. FAKE_PAID: the session was paid. FAKE_NO_ENDPOINT: a ledger from before the endpoints.
+# The lines of the ledger are those of testdata/pi/ledger.jsonl, which Odin wrote (testdata/experiment/ledgers/README.md).
+# FAKE_NO_SMALL_LINE, FAKE_SMALL_RESULT: the ledger has no line of the small request, or another result in it.
 # FAKE_RUN_RC: the run's exit.
 cat >"$T/bin/fake-ygg" <<'EOF'
 #!/usr/bin/env bash
@@ -189,29 +192,30 @@ case "${1:-} ${2:-}" in "run --"* | "run approve" | "run reject" | "run resume" 
 set -eu
 echo "$*" >>"$FAKE_ARGS_LOG"
 [ "$1" = run ] || { echo "built"; exit 0; }
-proj='' cfg=''
-while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --config) cfg="$2" ;; esac; shift; done
-python3 -I - "$proj" "$cfg" <<'PY'
+proj='' cfg='' serve=''
+while [ $# -gt 0 ]; do case "$1" in --project) proj="$2" ;; --config) cfg="$2" ;; --serve) serve="$2" ;; esac; shift; done
+python3 -I - "$proj" "$cfg" "$serve" "$FAKE_LEDGER" <<'PY'
 import json, os, re, sys, urllib.request
-proj, cfg = sys.argv[1:3]
+proj, cfg, serve, kept = sys.argv[1:5]
 env = os.environ.get
 text = open(cfg).read()
-assert text.count("agent: pi, model: local/standin") == 5, "every role is pi on local/standin"
-lst = open(re.search(r"^models:\n  file: (.*)$", text, re.M).group(1)).read()
-host_port = int(re.search(r"host_port: (\d+)", lst).group(1))
-gate_port = int(open(os.path.join(env("FAKE_DIR"), "gate")).read())
+assert text.count("agent: pi, model: standin }") == 5, "every role is pi on standin"
+assert open(serve).read() == "default: [stand-in]\n", "the run file sends every step to the stand-in"
+url = re.search(r"^  stand-in:\n    url: (http://127\.0\.0\.1:\d+/v1)$", text, re.M).group(1)
 def call(url, body=None):
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=5) as r: return r.status, r.read().decode()
     except urllib.error.HTTPError as e: return e.code, e.read().decode()
-assert json.loads(call("http://127.0.0.1:%d/models" % host_port)[1])["data"][0]["status"]["value"] == "loaded"
+if not env("FAKE_NO_SMALL"):
+    small = {"model": "standin", "messages": [{"role": "user", "content": "hi"}], "tools": [{"type": "function", "function": {"name": "note"}}], "max_tokens": 1}
+    assert call(url + "/chat/completions", small)[0] == 200
 tool = {"type": "function", "function": {"name": "ygg_submit"}}
 def chat(prompt, extra=()):
     body = {"model": "other" if env("FAKE_BAD_MODEL") else "standin", "messages": [{"role": "user", "content": prompt}, *extra], "max_tokens": 100}
     if not env("FAKE_NO_TOOL"): body["tools"] = [tool]
     if env("FAKE_STREAM"): body["stream"] = True
-    return call("http://127.0.0.1:%d/v1/chat/completions" % gate_port, body)
+    return call(url + "/chat/completions", body)
 chat("the prompt of the note")
 if env("FAKE_AFTER_TOOL"):
     chat("the prompt of the note", [{"role": "assistant", "content": None, "tool_calls": []}, {"role": "tool", "content": "accepted"}])
@@ -221,14 +225,19 @@ rid = "20261220-000001-aaaaaa"
 R = os.path.join(proj, ".factory", "runs", rid)
 os.makedirs(os.path.join(R, "transcripts")); os.makedirs(os.path.join(R, "outputs"))
 adapter = env("FAKE_ADAPTER", "pi")
-def ev(**k): return json.dumps(dict({"schema": "ygg.ledger/v1", "ygg.run.id": rid}, **k)) + "\n"
 with open(os.path.join(R, "ledger.jsonl"), "w") as f:
-    f.write(ev(event="run_started"))
-    base = {"ygg.node.id": "note", "ygg.attempt": 1, "gen_ai.agent.name": "retrospective", "gen_ai.request.model": "local/standin", "ygg.agent.adapter": adapter}
-    f.write(ev(event="node_started", **base))
-    if env("FAKE_RETRY"): f.write(ev(event="retry", **base))
-    f.write(ev(event="node_finished", **dict(base, **{"gen_ai.usage.input_tokens": 120, "gen_ai.usage.output_tokens": 20, "ygg.usage.turns": 1, "ygg.result": "ok"})))
-    f.write(ev(event="run_finished", **{"ygg.result": "done"}))
+    for line in open(kept):
+        e = json.loads(line)
+        e["ygg.run.id"] = rid
+        if "ygg.agent.adapter" in e:
+            e.update({"ygg.agent.adapter": adapter, "ygg.endpoint.name": env("FAKE_ENDPOINT", "stand-in"),
+                      "ygg.endpoint.model": env("FAKE_OWN_MODEL", "standin"), "ygg.endpoint.paid": bool(env("FAKE_PAID"))})
+            if env("FAKE_NO_ENDPOINT"): e = {k: v for k, v in e.items() if not k.startswith("ygg.endpoint.")}
+        if e["event"] == "small_request":
+            if env("FAKE_SMALL_RESULT"): e["ygg.result"] = env("FAKE_SMALL_RESULT")
+            if env("FAKE_NO_SMALL_LINE"): continue
+        f.write(json.dumps(e) + "\n")
+        if e["event"] == "node_started" and env("FAKE_RETRY"): f.write(json.dumps(dict(e, event="retry")) + "\n")
 doc = {"went_well": [], "went_wrong": [], "suggestions": []}
 if env("FAKE_OTHER_OUTPUT"): doc["went_well"] = [{"text": "x"}]
 if not env("FAKE_NO_OUTPUT"): json.dump(doc, open(os.path.join(R, "outputs", "note.json"), "w"))
@@ -244,7 +253,7 @@ echo "Run is done."
 exit "${FAKE_RUN_RC:-0}"
 EOF
 chmod +x "$T/bin/fake-ygg"
-export YGG_CMD="$T/bin/fake-ygg"
+export YGG_CMD="$T/bin/fake-ygg" FAKE_LEDGER="$HERE/../testdata/pi/ledger.jsonl"
 printf '#!/bin/sh\necho 0.89.0\n' >"$T/bin/devcontainer"; chmod +x "$T/bin/devcontainer"
 stopped() { # the stand-in's process is gone (a signal takes a moment)
   local p
@@ -260,7 +269,8 @@ check "a good run: smoke-pi: PASS" has "smoke-pi: PASS"
 check "a good run: no FAIL line" hasnt "FAIL  "
 check "ygg ran once" runs 1
 check "the run ended done" passes "ygg run ended done"
-check "the ledger holds the session of the node on pi and local/standin" passes "the ledger holds the session of the node note on the adapter pi and the model local/standin"
+check "the ledger holds the session of the node on pi and standin" passes "the ledger holds the session of the node note on the adapter pi and the model standin"
+check "the small request came, and is no session" passes "ygg asked the endpoint once with its small request"
 check "the accepted ygg_submit is in the run" passes "an accepted ygg_submit is in the run"
 check "terminate ended the session after one request" passes "terminate ended the session: the stand-in saw 1 request"
 check "the transcript is clean" passes "the transcript is clean"
@@ -272,16 +282,20 @@ check "the report is kept" grep -q '^PASS  ' "$W/report.txt"
 check "the project is Example Studio's" grep -q '^owner: example-studio$' "$W/project/umbrella.yaml"
 check "the graph is the smoke's, committed in a repository of its own" bash -c 'git -C "$1/graph" ls-files | grep -q "^graph.yaml$" && [ -n "$(git -C "$1/graph" rev-parse HEAD)" ]' _ "$W"
 check "the run is of that graph, with the smoke's brief" grep -q -F -- "--graph $W/graph --brief $F/brief.md" "$C/args"
-check "every role is pi on local/standin" [ "$(grep -c 'agent: pi, model: local/standin' "$W/factory.yaml")" -eq 5 ]
+check "every role is pi on standin" [ "$(grep -c 'agent: pi, model: standin }' "$W/factory.yaml")" -eq 5 ]
 check "no other agent" bash -c '! grep -E "agent: (claude-code|opencode|scripted)" "$1"' _ "$W/factory.yaml"
-check "the config names the model list of the folder" grep -q -F "  file: $W/models.yaml" "$W/factory.yaml"
-check "the model list names the stand-in's server and network" bash -c 'grep -q -E "^  name: smoke-pi-models-[0-9]+-[0-9]+$" "$1" && grep -q -E "^  network: smoke-pi-net-[0-9]+-[0-9]+$" "$1" && grep -q "^  port: 8089$" "$1"' _ "$W/models.yaml"
-check "the model list holds one model, standin, with a price" bash -c 'grep -q "^  standin:$" "$1" && grep -q "price: { input: 0.10, output: 0.40 }" "$1"' _ "$W/models.yaml"
-check "the model list's folders are the smoke's own" bash -c 'grep -q "weights: $2/models/weights" "$1" && grep -q "state: $2/models/state" "$1"' _ "$W/models.yaml" "$W"
+the_endpoint() { # one endpoint, on this machine, unpaid and private, with the sizes of its one model
+  local port; port="$(sed -n 's|^    url: http://127\.0\.0\.1:\([0-9]*\)/v1$|\1|p' "$W/factory.yaml")"
+  [ -n "$port" ] && grep -q -- "-p 127.0.0.1:$port:8089 " "$C/fake/podman.calls" && [ "$(grep -c '^  [a-z-]*:$' <(sed -n '/^endpoints:/,/^[a-df-z]/p' "$W/factory.yaml"))" -eq 1 ] &&
+    grep -qx '    paid: false' "$W/factory.yaml" && grep -qx '    private: true' "$W/factory.yaml" && grep -qx '    models: { standin: { context: 8192, output: 2048 } }' "$W/factory.yaml"
+}
+check "the config's one endpoint is the stand-in, at the port published for it" the_endpoint
+check "nothing of the old form is there: no model list, no credentials, no price" bash -c '! grep -qE "^(models|credentials):|local/|price" "$1/factory.yaml" && [ ! -e "$1/models.yaml" ]' _ "$W"
+check "the place is a run file" bash -c '[ "$(cat "$1/serve.yaml")" = "default: [stand-in]" ] && grep -q -F -- "--serve $1/serve.yaml" "$2"' _ "$W" "$C/args"
 check "the operator's engine" grep -q -F "engine: unix://$C/engine.sock" "$W/factory.yaml"
 check "the operator's factory.yaml is as it was" [ "$(wc -l <"$C/it/factory.yaml")" -eq 2 ]
-check "the folder holds nothing of a host model server (no host port but its own, on 127.0.0.1)" bash -c '! grep -q -E "8088|ygg-models" "$1" "$2"' _ "$W/models.yaml" "$W/factory.yaml"
-check "the internal network was created, with the stand-in on it, publishing on 127.0.0.1 only" bash -c 'grep -q "^network create --internal smoke-pi-net-" "$1/podman.calls" && grep -q -E "^run -d --name smoke-pi-models-[0-9]+-[0-9]+ --network smoke-pi-net-[0-9]+-[0-9]+ -p 127\.0\.0\.1:[0-9]+:8080 " "$1/podman.calls"' _ "$C/fake"
+check "the folder holds nothing of a host model server (no host port but its own, on 127.0.0.1)" bash -c '! grep -q -E "80[8]8|ygg-models" "$1"' _ "$W/factory.yaml"
+check "the internal network was created, with the stand-in on it, publishing on 127.0.0.1 only" bash -c 'grep -q "^network create --internal smoke-pi-net-" "$1/podman.calls" && grep -q -E "^run -d --name smoke-pi-models-[0-9]+-[0-9]+ --network smoke-pi-net-[0-9]+-[0-9]+ -p 127\.0\.0\.1:[0-9]+:8080 -p 127\.0\.0\.1:[0-9]+:8089 " "$1/podman.calls"' _ "$C/fake"
 check "the stand-in's container is hardened and mounts only its own folder, read-only" bash -c 'l="$(grep "^run -d" "$1/podman.calls")"; case "$l" in *"--cap-drop=ALL"*"--read-only"*"-v $2/it/"*"/standin:/standin:ro"*) exit 0 ;; *) exit 1 ;; esac' _ "$C/fake" "$C"
 check "the container and the network were removed" bash -c 'grep -q "^rm -f -t 0 smoke-pi-models-" "$1/podman.calls" && grep -q "^network rm smoke-pi-net-" "$1/podman.calls"' _ "$C/fake"
 check "the stand-in process ended" stopped
@@ -315,10 +329,20 @@ new_case; FAKE_NO_TOOL=1 smoke
 check "a request that lists no ygg_submit fails the terminate check" fails "terminate ended the session"
 new_case; FAKE_SECOND_SESSION=1 smoke
 check "a second conversation fails the terminate check (one session expected)" fails "terminate ended the session"
+new_case; FAKE_NO_SMALL=1 smoke
+check "a run that did not ask the endpoint first fails" fails "ygg asked the endpoint once with its small request"
+for how in FAKE_NO_SMALL_LINE=1 FAKE_SMALL_RESULT=no_answer; do
+  new_case; export "${how?}"; smoke; unset "${how%%=*}"
+  check "a ledger without the line of a small request that passed fails ($how)" fails "ygg asked the endpoint once with its small request"
+done
 new_case; FAKE_RETRY=1 smoke
 check "a retry in the ledger fails the ledger check" fails "the ledger holds the session of the node note"
 new_case; FAKE_ADAPTER=opencode smoke
 check "a ledger that names another adapter fails" fails "the ledger holds the session of the node note on the adapter pi"
+for how in FAKE_ENDPOINT=home FAKE_OWN_MODEL=other FAKE_PAID=1 FAKE_NO_ENDPOINT=1; do
+  new_case; export "${how?}"; smoke; unset "${how%%=*}"
+  check "a ledger that does not say the stand-in served the session, unpaid, fails ($how)" fails "the ledger holds the session of the node note on the adapter pi"
+done
 new_case; FAKE_NO_OUTPUT=1 smoke
 check "no kept output fails the accepted-submit check" fails "an accepted ygg_submit is in the run"
 new_case; FAKE_OTHER_OUTPUT=1 smoke
